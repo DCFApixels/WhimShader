@@ -19,11 +19,14 @@ namespace DCFApixels.WhimShader
         readonly GraphData graph;
         readonly MaterialGraphView graphView;
         readonly Action changed;
+        readonly Action<AbstractShaderProperty> localEdit;
         readonly ScrollView definitions = new(ScrollViewMode.Vertical);
         readonly ScrollView inspectorRoot = new(ScrollViewMode.Vertical);
         readonly VisualElement inspector = new();
         readonly Foldout selectedNodeInspector = new() { text = "Selected Node", value = true };
-        readonly List<Action> refreshValues = new();
+        readonly Dictionary<AbstractShaderProperty, List<Action>> refreshValues = new();
+        readonly Dictionary<string, Foldout> propertyBlocks = new();
+        readonly Dictionary<string, VisualElement> inspectorFields = new();
         readonly Dictionary<string, bool> definitionExpanded = new();
         readonly Dictionary<string, bool> foldoutExpanded = new();
         readonly Dictionary<string, string> activeTabs = new();
@@ -33,15 +36,15 @@ namespace DCFApixels.WhimShader
         internal static Func<AbstractShaderProperty, bool> CanConvertExtensionToConcrete { get; set; }
         WhimShaderParameterLayout layout;
         string signature, selectedId;
-        bool disposed, queued, rebuilding;
-        IVisualElementScheduledItem refreshTask;
+        bool disposed, queued, rebuilding, rebuildFields;
         internal VisualElement Inspector => inspectorRoot;
 
-        internal WhimShaderParametersPanel(GraphData graph, MaterialGraphView graphView, Action changed)
+        internal WhimShaderParametersPanel(GraphData graph, MaterialGraphView graphView, Action changed, Action<AbstractShaderProperty> localEdit)
         {
             this.graph = graph ?? throw new ArgumentNullException(nameof(graph));
             this.graphView = graphView ?? throw new ArgumentNullException(nameof(graphView));
             this.changed = changed ?? (() => { });
+            this.localEdit = localEdit;
             name = "whimshader-parameters";
             AddToClassList("whimshader-parameters-panel");
             inspectorRoot.AddToClassList("whimshader-parameters-panel"); inspectorRoot.name = "whimshader-parameter-inspector";
@@ -60,7 +63,6 @@ namespace DCFApixels.WhimShader
             definitions.AddToClassList("whimshader-parameter-scroll");
             graphView.RegisterCallback<DragUpdatedEvent>(GraphDragUpdated, TrickleDown.TrickleDown);
             graphView.RegisterCallback<DragPerformEvent>(GraphDragPerform, TrickleDown.TrickleDown);
-            refreshTask = schedule.Execute(Refresh).Every(200);
             Refresh();
         }
 
@@ -88,6 +90,7 @@ namespace DCFApixels.WhimShader
         internal void Refresh()
         {
             if (disposed || rebuilding) return;
+            using var timing = WhimShaderPerformance.MeasurePanel(graph, false);
             RefreshNodeHoverBindings();
             var current = AllInputs().ToList();
             bool replaced = current.Count != renderedInputs.Count;
@@ -98,15 +101,25 @@ namespace DCFApixels.WhimShader
             Rebuild(current, next);
         }
 
-        void Rebuild(List<ShaderInput> inputs, string next)
+        void Rebuild(List<ShaderInput> inputs, string next, bool layoutOnly = false)
         {
             rebuilding = true;
             try
             {
-                DisposeDrawers(); refreshValues.Clear();
+                var model = WhimShaderParameterLayoutNode.Find(graph)?.layout?.Copy() ?? WhimShaderParameterLayout.FromGraph(graph);
+                model.Normalize(graph);
+                // Group edits leave property instances and their control contracts intact.
+                // Never retain native drawers across replacement, undo or input changes.
+                bool retain = layoutOnly && model.Supported && layout?.Supported == true &&
+                    !graph.keywords.Any() && !graph.dropdowns.Any() && inputs.SequenceEqual(renderedInputs) &&
+                    model.items.Where(i => i.kind == WhimShaderParameterItemKind.Parameter)
+                        .All(i => propertyBlocks.ContainsKey(i.id) && layout.Find(i.id)?.propertyId == i.propertyId);
+                if (!retain)
+                {
+                    DisposeDrawers(); refreshValues.Clear(); propertyBlocks.Clear(); inspectorFields.Clear();
+                }
                 definitions.Clear(); inspector.Clear();
-                layout = WhimShaderParameterLayoutNode.Find(graph)?.layout?.Copy() ?? WhimShaderParameterLayout.FromGraph(graph);
-                layout.Normalize(graph);
+                layout = model;
                 renderedInputs.Clear(); renderedInputs.AddRange(inputs);
                 signature = next;
                 if (!layout.Supported)
@@ -122,15 +135,35 @@ namespace DCFApixels.WhimShader
             finally { rebuilding = false; }
         }
 
-        void RefreshValues() { foreach (var refresh in refreshValues) refresh(); }
+        void RefreshValues(AbstractShaderProperty property = null)
+        {
+            if (property != null)
+            {
+                if (refreshValues.TryGetValue(property, out var fields))
+                    foreach (var refresh in fields) refresh();
+                return;
+            }
+            foreach (var fields in refreshValues.Values)
+                foreach (var refresh in fields) refresh();
+        }
         void QueueRebuild()
+        {
+            rebuildFields = true;
+            QueueLayout();
+        }
+
+        void QueueLayout()
         {
             if (disposed || queued) return;
             queued = true;
             schedule.Execute(() =>
             {
                 queued = false;
-                if (!disposed) Rebuild(AllInputs().ToList(), Fingerprint());
+                if (disposed) return;
+                using var timing = WhimShaderPerformance.MeasurePanel(graph, false);
+                bool retain = !rebuildFields;
+                rebuildFields = false;
+                Rebuild(AllInputs().ToList(), Fingerprint(), retain);
             });
         }
 
@@ -157,15 +190,41 @@ namespace DCFApixels.WhimShader
             graph.owner.RegisterCompleteObjectUndo(label);
             var model = WritableLayout(); edit(model); model.Normalize(graph);
             WhimShaderParameterLayoutNode.Find(graph).Dirty(ModificationScope.Layout);
-            changed(); QueueRebuild();
+            localEdit(null); QueueLayout();
         }
 
-        void EditValue(AbstractShaderProperty property, string label, Action edit)
+        // Reference, name, exposure and compile-time options still require validation.
+        void EditDefinition(AbstractShaderProperty property, string label, Action edit)
         {
             if (disposed || graph.owner == null || !ReferenceEquals(Property(property.objectId), property)) return;
             graph.owner.RegisterCompleteObjectUndo(label); edit();
             NotifyProperty(property, ModificationScope.Graph);
             signature = Fingerprint(); RefreshValues(); changed();
+        }
+
+        void EditValue(AbstractShaderProperty property, string label, Action edit)
+        {
+            if (!WhimShaderPreviewProperties.IsUniform(property))
+            {
+                EditDefinition(property, label, edit);
+                return;
+            }
+            if (disposed || graph.owner == null || !ReferenceEquals(Property(property.objectId), property)) return;
+            graph.owner.RegisterCompleteObjectUndo(label);
+            edit();
+            ValueChanged(property);
+        }
+
+        internal void ValueChanged(AbstractShaderProperty property)
+        {
+            // Some native consumers (e.g. Switch) can escalate a value edit to a topology edit.
+            // Honour their notification, and cover property nodes not registered as observers.
+            var observers = property.InputObservers.ToArray();
+            foreach (var observer in observers) observer.OnShaderInputUpdated(ModificationScope.Node);
+            foreach (var node in graph.GetNodes<PropertyNode>())
+                if (node.property == property && !observers.Contains(node)) node.Dirty(ModificationScope.Node);
+            localEdit(property);
+            RefreshValues(property);
         }
 
         void NotifyProperty(AbstractShaderProperty property, ModificationScope scope)
@@ -202,6 +261,8 @@ namespace DCFApixels.WhimShader
 
         VisualElement ValueField(AbstractShaderProperty property, string label)
         {
+            if (!refreshValues.TryGetValue(property, out var fields))
+                refreshValues.Add(property, fields = new List<Action>());
             if (property is IShaderPropertyDrawer extension)
             {
                 // Native extensions (including LUT properties) take priority over their Texture2D base class.
@@ -217,14 +278,20 @@ namespace DCFApixels.WhimShader
                     previous = next; content.Clear(); var sheet = new PropertySheet(); content.Add(sheet);
                     extension.HandlePropertyField(sheet, undo => graph.owner.RegisterCompleteObjectUndo(undo), (rebuild, scope) =>
                     {
+                        if (!rebuild && scope == ModificationScope.Node && property is WhimLutShaderProperty)
+                        {
+                            previous = property.Serialize();
+                            ValueChanged(property);
+                            return;
+                        }
                         NotifyProperty(property, scope); changed();
                         if (rebuild) QueueRebuild();
                         else { previous = property.Serialize(); signature = Fingerprint(); RefreshValues(); }
                     });
                 }
-                Sync(); refreshValues.Add(Sync); return root;
+                Sync(); fields.Add(Sync); return root;
             }
-            return WhimShaderPropertyFields.Create(property, label, (undo, edit) => EditValue(property, undo, edit), refreshValues) ?? NativeSettings(property);
+            return WhimShaderPropertyFields.Create(property, label, (undo, edit) => EditValue(property, undo, edit), fields) ?? NativeSettings(property);
         }
 
         void BuildAddMenu(DropdownMenu menu)
@@ -284,7 +351,7 @@ namespace DCFApixels.WhimShader
             Undo.CollapseUndoOperations(undo); changed(); QueueRebuild();
         }
 
-        void AddGroup(WhimShaderParameterItemKind kind)
+        internal void AddGroup(WhimShaderParameterItemKind kind)
         {
             string parent = InsertionParent(kind);
             if (!CanEdit || !layout.CanParent(kind, parent)) return;
@@ -328,7 +395,7 @@ namespace DCFApixels.WhimShader
         public void Dispose()
         {
             if (disposed) return;
-            disposed = true; refreshTask?.Pause(); DisposeDrawers(); DisposeNodeHoverBindings();
+            disposed = true; DisposeDrawers(); DisposeNodeHoverBindings();
             graphView.UnregisterCallback<DragUpdatedEvent>(GraphDragUpdated, TrickleDown.TrickleDown);
             graphView.UnregisterCallback<DragPerformEvent>(GraphDragPerform, TrickleDown.TrickleDown);
         }

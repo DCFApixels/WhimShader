@@ -92,9 +92,9 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        void RefreshNodeHoverBindings()
+        internal void RefreshNodeHoverBindings()
         {
-            var current = graphView.Query<PropertyNodeView>().ToList();
+            var current = new HashSet<PropertyNodeView>(graphView.Query<PropertyNodeView>().ToList());
             foreach (var view in nodeHover.Keys.Where(x => !current.Contains(x)).ToList())
             { nodeHover[view].Dispose(); nodeHover.Remove(view); }
             foreach (var view in current)

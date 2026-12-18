@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Editing a uniform in Parameters or Inspector now updates its fields and dependent previews. Moving parameters between groups reuses compatible fields. Simple validated live patches can preserve existing node instances and Undo history.
+- Static channel and Flat/Height changes reuse the rendered result. Idle graph windows skip unchanged node and parameter work, and the node palette reuses its catalog until the graph or project changes.
+- Hovering a connected port label now highlights its branch using a cached index of incoming and outgoing wires.
+- Added Inspector benchmarks for 28 to 300 nodes with adjustable branch count and chain length, pixel hash comparisons between runs, and regression coverage for color, textures, LUTs, layout, Height and Undo/Redo.
+- In [matched Unity runs](Documentation~/Performance.md#matched-unity-runs-19-december-2026), 30 Inspector Float edits required 120 preview draws, down from 750. All 400 pixel hashes matched. Median final preview latency after rewiring rose from 79 to 100 ms.
+
 - WhimShader preview updates now follow changed inputs through their dependent branches when connecting or disconnecting nodes. Independent previews stay cached, including the final image for edits outside the output path. Reusing a native preview material no longer consumes a shader build slot.
 
 - Fixed shared vertex and fragment branches and kept derivative-dependent nodes, including Rounded Polygon, out of vertex paths. The authoring API now rejects undefined enum values and ambiguous unsaved creation requests.

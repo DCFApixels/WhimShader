@@ -59,7 +59,7 @@ namespace DCFApixels.WhimShader
             Require(!reader.Read(), "Unexpected text after request."); return value;
         }
         internal static void Require(bool value, string message, string code = "invalid_request") { if (!value) throw new ApiException(code, message); }
-        sealed class ApiException : Exception { internal readonly string code; internal ApiException(string code, string text) : base(text) { this.code = code; } }
+        internal sealed class ApiException : Exception { internal readonly string code; internal ApiException(string code, string text) : base(text) { this.code = code; } }
         internal static void Keys(JObject value, params string[] names)
         {
             foreach (var p in value.Properties()) Require(names.Contains(p.Name), "Unknown field: " + p.Name);
@@ -184,7 +184,13 @@ namespace DCFApixels.WhimShader
                 string next = Revision(candidate);
                 if (!dryRun)
                 {
-                    if (session.window != null) { session.window.AuthoringApply(candidate, save, op == "arrange"); next = Revision(session.window.Graph); }
+                    if (session.window != null)
+                    {
+                        bool local = op == "patch" && (layout is "new" or "none") && moving.Count == 0 &&
+                            CanApplyLocally(session.graph, candidate, request);
+                        session.window.AuthoringApply(candidate, save, op == "arrange", local ? request : null, next);
+                        next = Revision(session.window.Graph);
+                    }
                     else
                     {
                         string json = MultiJson.Serialize(candidate);
@@ -276,7 +282,7 @@ namespace DCFApixels.WhimShader
             if (request["nodes"] is JObject nodes)
             {
                 Require(nodes.Count <= MaxNodes, "Too many nodes.");
-                using var catalog = new CatalogScope(graph);
+                using var catalog = OnlyInputs(nodes) ? null : new CatalogScope(graph);
                 foreach (var item in nodes.Properties())
                 {
                     var spec = item.Value is JValue { Type: JTokenType.String } ? new JObject { ["type"] = item.Value } : item.Value as JObject;
@@ -287,6 +293,7 @@ namespace DCFApixels.WhimShader
                     var n = Names(graph).TryGetValue(item.Name, out var existing) ? graph.GetNodeFromId(existing) : NativeReference(graph, item.Name);
                     if (n == null)
                     {
+                        Require(catalog != null, "Unknown input target: " + item.Name);
                         if (spec["property"] != null)
                         {
                             var prop = FindProperty(graph, (string)spec["property"]);
@@ -310,7 +317,49 @@ namespace DCFApixels.WhimShader
                     n.drawState = draw;
                     if (spec["preview"] != null) n.previewExpanded = (bool)spec["preview"];
                 }
-                // Resolve wires after every alias exists, allowing forward references.
+            }
+            ApplyInputs(graph, request);
+        }
+
+        static bool OnlyInputs(JObject nodes) => nodes.Properties().All(item =>
+            item.Value is JObject { Count: 1 } spec && spec["in"] is JObject);
+
+        // A simple live patch can replay validated assignments on the original instances. The
+        // candidate still owns validation, layout, cycle checks and the full-replacement fallback.
+        static bool CanApplyLocally(GraphData graph, GraphData candidate, JObject request)
+        {
+            if (request["shaderSettings"] != null || request["remove"] != null ||
+                request["nodes"] is JObject nodes && !OnlyInputs(nodes)) return false;
+            if (request["parameters"] is not JObject parameters) return true;
+            if (graph.properties.Count() != candidate.properties.Count()) return false;
+            foreach (var item in parameters.Properties())
+            {
+                if (item.Value is not JObject { Count: 1 } spec || spec["value"] == null) return false;
+                var matches = graph.properties.Where(p => p.objectId == item.Name || p.referenceName == item.Name ||
+                    p.displayName == item.Name).ToArray();
+                if (matches.Length != 1 || !WhimShaderPreviewProperties.IsUniform(matches[0]) ||
+                    FindProperty(graph, item.Name) != matches[0]) return false;
+            }
+            return true;
+        }
+
+        internal static void ApplyLocal(GraphData graph, JObject request, WhimShaderParametersPanel panel)
+        {
+            if (request["parameters"] is JObject parameters)
+                foreach (var item in parameters.Properties())
+                {
+                    var property = FindProperty(graph, item.Name);
+                    PropertyValue(property, item.Value["value"]);
+                    panel.ValueChanged(property);
+                }
+            ApplyInputs(graph, request);
+        }
+
+        static void ApplyInputs(GraphData graph, JObject request)
+        {
+            // Resolve wires after every alias exists, allowing forward references.
+            if (request["nodes"] is JObject nodes)
+            {
                 foreach (var item in nodes.Properties())
                     if (item.Value is JObject spec && spec["in"] is JObject inputs)
                         foreach (var input in inputs.Properties()) Input(graph, Port(Resolve(graph, item.Name), input.Name, false), input.Value);

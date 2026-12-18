@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.Experimental.GraphView;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
+using UnityEditor.ShaderGraph.Internal;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEditor.ShaderGraph.Drawing.Inspector;
 using UnityEngine;
@@ -27,6 +28,11 @@ namespace DCFApixels.WhimShader
         readonly HashSet<AbstractMaterialNode> current = new();
         readonly List<AbstractMaterialNode> removed = new();
         readonly HashSet<AbstractMaterialNode> affected = new();
+        readonly HashSet<AbstractShaderProperty> changedProperties = new();
+        bool reconcile;
+        internal bool HasPresentationChanges { get; private set; }
+        internal void ParameterChanged(AbstractShaderProperty property) => changedProperties.Add(property);
+
         readonly List<MaterialSlot> finalSlots = new();
         readonly Entry final;
         readonly Action changed;
@@ -43,6 +49,7 @@ namespace DCFApixels.WhimShader
         internal GraphData Graph => graph;
         internal GraphEditorView Editor => editor;
         internal int ShaderBuildCount { get; private set; }
+        internal int HeightDispatches => renderer.HeightDispatches;
         internal int RawRenderCount { get; private set; }
         internal int DisplayRenderCount { get; private set; }
         internal int DisplayRevision(AbstractMaterialNode node) => node == null ? final.revision :
@@ -119,13 +126,15 @@ namespace DCFApixels.WhimShader
         void SetFinalSettings(WhimShaderNodePreviewSettings value)
         {
             WhimShaderNodePresentationMetadata.WriteFinal(graph, value);
+            HasPresentationChanges = true;
             settingsDirty = true;
             changed?.Invoke();
         }
 
-        void PresentationChanged() { settingsDirty = true; changed?.Invoke(); }
+        void PresentationChanged() { HasPresentationChanges = settingsDirty = true; changed?.Invoke(); }
         void OnUndo()
         {
+            reconcile = true;
             propertiesDirty = topologyDirty = settingsDirty = true;
             InvalidateAll(true);
         }
@@ -186,11 +195,13 @@ namespace DCFApixels.WhimShader
         void OnModified(AbstractMaterialNode node, ModificationScope scope)
         {
             if (disposed) return;
-            if (node is WhimShaderNodePresentationMetadata) { settingsDirty = true; return; }
+            if (node is WhimShaderNodePresentationMetadata) { HasPresentationChanges = settingsDirty = true; return; }
             if (scope == ModificationScope.Layout) return;
             HasNodeChanges = true;
             bool code = scope == ModificationScope.Graph || scope == ModificationScope.Topological;
-            propertiesDirty = true;
+            if (!code && node is PropertyNode { property: { } property })
+                changedProperties.Add(property);
+            else propertiesDirty = true;
             topologyDirty |= code;
             if (final.dependencies.Contains(node)) final.Invalidate(code);
             foreach (var entry in entries.Values)
@@ -294,8 +305,16 @@ namespace DCFApixels.WhimShader
             updating = true;
             try
             {
-                SynchronizeNodes();
-                SynchronizePresentations();
+                bool structure = reconcile || graph.addedNodes.Any() || graph.removedNodes.Any();
+                if (structure || graph.addedInputs.Any() || graph.removedInputs.Any()) SynchronizeNodes();
+                else if (graph.addedEdges.Any() || graph.removedEdges.Any()) InvalidateConnections();
+                if (structure)
+                {
+                    reconcile = false;
+                    presentation.Refresh();
+                    SynchronizePresentations();
+                }
+                else presentation.ApplyChanges(graph);
                 BindNative(final, editor.previewManager.masterRenderData);
                 if (!ReferenceEquals(final.node, graph.outputNode))
                 { final.node = graph.outputNode; final.Invalidate(true); topologyDirty = settingsDirty = true; }
@@ -312,21 +331,26 @@ namespace DCFApixels.WhimShader
                 UpdateEntry(final, ref buildBudget);
                 foreach (var entry in entries.Values) UpdateEntry(entry, ref buildBudget);
             }
-            finally { HasNodeChanges = false; updating = false; }
+            finally { HasNodeChanges = HasPresentationChanges = false; updating = false; }
         }
 
         bool RefreshProperties()
         {
-            if (propertiesDirty)
+            if (propertiesDirty || changedProperties.Count != 0)
             {
-                propertiesDirty = false;
-                try { properties.Rebuild(graph, temporaryBlocks); propertiesValid = true; }
+                try
+                {
+                    if (propertiesDirty || !propertiesValid || !properties.TryUpdate(changedProperties))
+                        properties.Rebuild(graph, temporaryBlocks);
+                    propertiesValid = true;
+                }
                 catch (Exception error)
                 {
                     propertiesValid = false;
                     final.Fail(error.Message);
                     foreach (var entry in entries.Values) entry.Fail(error.Message);
                 }
+                finally { propertiesDirty = false; changedProperties.Clear(); }
             }
             if (propertiesValid) properties.SetTime(frameTime);
             return propertiesValid;
@@ -378,14 +402,15 @@ namespace DCFApixels.WhimShader
                     if (entry.ownsSource) properties.ApplyMaterialOnlyProperties(material);
                     renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw, entry.isFinal && !graph.isSubGraph);
                     RawRenderCount++;
-                    entry.rawDirty = false; entry.displayDirty = true;
+                    entry.rawDirty = false; entry.heightDirty = entry.displayDirty = true;
                 }
                 if (entry.displayDirty)
                 {
                     renderer.Render(entry.raw, entry.display, entry.settings.mode, entry.settings.EffectiveMask,
                         entry.settings.heightChannel, entry.settings.heightScale, entry.settings.heightTexture,
                         entry.settings.highlightOutOfRange, encodeGamma: entry.isFinal,
-                        canvasSize: new Vector2Int(entry.raw.width, entry.raw.height));
+                        canvasSize: new Vector2Int(entry.raw.width, entry.raw.height), updateHeight: entry.heightDirty);
+                    entry.heightDirty = entry.settings.mode != WhimShaderPreviewMode.Height;
                     DisplayRenderCount++; entry.revision++; entry.displayDirty = false;
                     entry.image.image = entry.display; entry.image.tintColor = Color.white; entry.image.MarkDirtyRepaint();
                 }
@@ -538,7 +563,7 @@ namespace DCFApixels.WhimShader
             internal readonly HashSet<AbstractMaterialNode> dependencies = new();
             internal WhimShaderNodePreviewSettings settings;
             bool hasSettings;
-            internal bool codeDirty = true, rawDirty = true, displayDirty = true, timed, compiling, ownsSource;
+            internal bool codeDirty = true, rawDirty = true, displayDirty = true, heightDirty = true, timed, compiling, ownsSource;
             internal int compilePass;
             internal int revision;
             internal PreviewRenderData native;
@@ -580,6 +605,7 @@ namespace DCFApixels.WhimShader
                     displayDirty = true;
                     if (error != null) Invalidate(true);
                 }
+                heightDirty |= !hasSettings || value.heightScale != settings.heightScale || value.heightChannel != settings.heightChannel;
                 if (!hasSettings || value.EffectiveMask != settings.EffectiveMask || value.heightChannel != settings.heightChannel ||
                     value.heightScale != settings.heightScale || value.heightTexture != settings.heightTexture ||
                     value.highlightOutOfRange != settings.highlightOutOfRange)

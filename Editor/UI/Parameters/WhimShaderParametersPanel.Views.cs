@@ -20,6 +20,11 @@ namespace DCFApixels.WhimShader
 
         VisualElement Definition(WhimShaderParameterItem item)
         {
+            if (propertyBlocks.TryGetValue(item.id, out var retained))
+            {
+                retained.EnableInClassList("whimshader-parameter-block--selected", selectedId == item.id);
+                return retained;
+            }
             var property = item.kind == WhimShaderParameterItemKind.Parameter ? Property(item.propertyId) : null;
             var foldout = new Foldout
             {
@@ -45,7 +50,7 @@ namespace DCFApixels.WhimShader
                 exposed.SetEnabled(property.isExposable && !property.isAlwaysExposed && (!graph.isSubGraph || property.promoteToFinalShader));
                 exposed.RegisterValueChangedCallback(evt =>
                 {
-                    EditValue(property, "Change Exposed Parameter", () =>
+                    EditDefinition(property, "Change Exposed Parameter", () =>
                     {
                         if (!property.overrideHLSLDeclaration || property.hlslDeclarationOverride == HLSLDeclaration.DoNotDeclare)
                         { property.hlslDeclarationOverride = property.GetDefaultHLSLDeclaration(); property.overrideHLSLDeclaration = true; }
@@ -55,6 +60,7 @@ namespace DCFApixels.WhimShader
                 });
                 foldout.Add(exposed);
                 PropertyDefinition(foldout, property);
+                propertyBlocks.Add(item.id, foldout);
             }
             else
             {
@@ -94,7 +100,7 @@ namespace DCFApixels.WhimShader
                 var end = new VisualElement(); end.AddToClassList("whimshader-parameter-group-drop");
                 AddDropTarget(end, item.id, null, allowInside: true); foldout.Add(end);
             }
-            header.AddManipulator(new ContextualMenuManipulator(evt => { ItemMenu(evt.menu, item); evt.StopPropagation(); }));
+            header.AddManipulator(new ContextualMenuManipulator(evt => { if (layout.Find(item.id) is { } current) ItemMenu(evt.menu, current); evt.StopPropagation(); }));
             AddDropTarget(header, item.parentId, item.id, allowInside: property == null);
             return foldout;
         }
@@ -113,7 +119,7 @@ namespace DCFApixels.WhimShader
             name.AddToClassList(BaseField<string>.alignedFieldUssClassName); name.SetEnabled(property.isRenamable);
             name.RegisterValueChangedCallback(evt =>
             {
-                EditValue(property, "Rename Shader Parameter", () => property.SetDisplayNameAndSanitizeForGraph(graph, evt.newValue));
+                EditDefinition(property, "Rename Shader Parameter", () => property.SetDisplayNameAndSanitizeForGraph(graph, evt.newValue));
                 name.SetValueWithoutNotify(property.displayName); QueueRebuild();
             });
             container.Add(name);
@@ -121,7 +127,7 @@ namespace DCFApixels.WhimShader
             reference.AddToClassList(BaseField<string>.alignedFieldUssClassName); reference.SetEnabled(property.isReferenceRenamable);
             reference.RegisterValueChangedCallback(evt =>
             {
-                EditValue(property, "Change Parameter Reference", () => property.SetReferenceNameAndSanitizeForGraph(graph, evt.newValue));
+                EditDefinition(property, "Change Parameter Reference", () => property.SetReferenceNameAndSanitizeForGraph(graph, evt.newValue));
                 reference.SetValueWithoutNotify(property.referenceNameForEditing);
             });
             container.Add(reference);
@@ -163,7 +169,7 @@ namespace DCFApixels.WhimShader
             return path;
         }
 
-        void MoveItem(string id, string parent, string before)
+        internal void MoveItem(string id, string parent, string before)
         {
             if (!layout.CanMove(id, parent, before)) return;
             EditLayout("Move Parameter Item", model => model.Move(id, parent, before));
@@ -179,8 +185,13 @@ namespace DCFApixels.WhimShader
         {
             if (item.kind == WhimShaderParameterItemKind.Parameter)
             {
-                var property = Property(item.propertyId);
-                if (property != null) parent.Add(ValueField(property, property.displayName));
+                if (!inspectorFields.TryGetValue(item.id, out var field))
+                {
+                    var property = Property(item.propertyId);
+                    if (property == null) return;
+                    inspectorFields.Add(item.id, field = ValueField(property, property.displayName));
+                }
+                parent.Add(field);
                 return;
             }
             if (item.kind == WhimShaderParameterItemKind.Tabs)

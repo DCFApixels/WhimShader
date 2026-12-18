@@ -7,6 +7,11 @@ public static class WhimShaderChecks
     public static Task<object> Reliability() => WhimShaderReliabilityValidation.Run();
     public static Task<object> Benchmark() => WhimShaderPerformance.Run();
     public static Task<object> Connections() => WhimShaderPerformance.CheckConnections();
+    public static Task<object> Uniforms() => WhimShaderPerformance.CheckUniforms();
+    public static Task<object> WorkloadBenchmark(int repeats, int nodes, int branches, int chain) =>
+        WhimShaderPerformance.RunPanel(repeats, nodes, branches, chain);
+    public static Task<object> PanelBenchmark(int repeats, int nodes) =>
+        WhimShaderPerformance.RunPanel(repeats, nodes);
     public static Task<object> CustomBenchmark(int repeats, int branches, int seed) =>
         WhimShaderPerformance.Run(repeats, branches, seed);
 }

@@ -24,6 +24,7 @@ namespace DCFApixels.WhimShader
         internal WhimShaderPortReplacement(IEdgeConnectorListener listener)
         { Listener = listener ?? throw new ArgumentNullException(nameof(listener)); }
 
+        internal bool DragInProgress => dragInProgress;
         internal void BeginRefresh(MaterialGraphView graphView)
         {
             // This also covers dragging an existing Edge: EdgeManipulator uses the endpoint's helper.

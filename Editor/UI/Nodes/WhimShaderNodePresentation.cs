@@ -38,9 +38,12 @@ namespace DCFApixels.WhimShader
         readonly Action changed;
         readonly Dictionary<Node, Binding> bindings = new();
         readonly List<StyleSheet> addedSheets = new();
-        readonly IVisualElementScheduledItem refreshTask;
+        readonly HashSet<Node> current = new();
+        readonly List<Node> stale = new();
+        readonly Dictionary<AbstractMaterialNode, Binding> byModel = new();
+        HashSet<AbstractMaterialNode> pending = new(), processing = new();
         readonly bool addedGraphClass;
-        bool disposed, queued, refreshing;
+        bool disposed, refreshing, retryPorts;
         WhimShaderPortReplacement portReplacement;
 
         internal string PortReplacementFailure => portReplacement?.LastFailure;
@@ -79,43 +82,76 @@ namespace DCFApixels.WhimShader
                 var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(path);
                 if (sheet != null && !graphView.styleSheets.Contains(sheet)) { graphView.styleSheets.Add(sheet); addedSheets.Add(sheet); }
             }
-            // Covers newly created/replaced views, including Undo and dynamic provider slots.
-            refreshTask = graphView.schedule.Execute(Refresh).Every(100);
             Refresh();
         }
 
         internal void Refresh()
         {
             if (disposed || refreshing) return;
+            using var timing = WhimShaderPerformance.MeasurePanel(graphView, true);
             refreshing = true;
             try
             {
                 portReplacement?.BeginRefresh(graphView);
-                var current = graphView.nodes.ToList().Where(view => view is IShaderNodeView shaderView && shaderView.node != null).ToList();
-                foreach (var view in bindings.Keys.Where(view => !current.Contains(view) || !ReferenceEquals(bindings[view].Model, ((IShaderNodeView)view).node)).ToList())
-                { bindings[view].Dispose(); bindings.Remove(view); }
+                retryPorts = portReplacement?.DragInProgress == true;
+                pending.Clear(); current.Clear(); stale.Clear(); byModel.Clear();
+                foreach (var view in graphView.nodes)
+                    if (view is IShaderNodeView { node: not null }) current.Add(view);
+                foreach (var pair in bindings)
+                    if (!current.Contains(pair.Key) || !ReferenceEquals(pair.Value.Model, ((IShaderNodeView)pair.Key).node))
+                        stale.Add(pair.Key);
+                foreach (var view in stale) { bindings[view].Dispose(); bindings.Remove(view); }
+                stale.Clear();
                 foreach (var view in current)
                 {
                     if (!bindings.TryGetValue(view, out var binding)) bindings.Add(view, binding = new Binding(this, view));
+                    byModel[binding.Model] = binding;
                     binding.Refresh();
                 }
+                current.Clear();
                 branches.Refresh();
             }
             finally { refreshing = false; }
         }
 
-        void ScheduleRefresh()
+        // Run after native views have consumed the same change lists, before Graph.ClearChanges.
+        internal void ApplyChanges(GraphData graph)
         {
-            if (disposed || queued) return;
-            queued = true;
-            graphView.schedule.Execute(() => { queued = false; Refresh(); });
+            if (disposed || refreshing) return;
+            if (retryPorts)
+            {
+                portReplacement.BeginRefresh(graphView);
+                if (!portReplacement.DragInProgress) Refresh();
+                return;
+            }
+            foreach (var edge in graph.addedEdges) Endpoints(edge);
+            foreach (var edge in graph.removedEdges) Endpoints(edge);
+            if (pending.Count == 0) return;
+            using var timing = WhimShaderPerformance.MeasurePanel(graphView, true);
+            (pending, processing) = (processing, pending);
+            try
+            {
+                portReplacement?.BeginRefresh(graphView);
+                retryPorts = portReplacement?.DragInProgress == true;
+                foreach (var node in processing)
+                    if (node != null && byModel.TryGetValue(node, out var binding)) binding.Refresh();
+                branches.Refresh();
+            }
+            finally { processing.Clear(); }
+
+            void Endpoints(IEdge edge)
+            {
+                pending.Add(edge.inputSlot.node);
+                pending.Add(edge.outputSlot.node);
+            }
         }
 
         internal WhimShaderNodePreviewSettings GetPreviewSettings(AbstractMaterialNode node) => WhimShaderNodePresentationMetadata.Read(node);
         internal void SetPreviewSettings(AbstractMaterialNode node, WhimShaderNodePreviewSettings settings)
         {
             WhimShaderNodePresentationMetadata.Write(node, settings);
-            changed?.Invoke(); Refresh();
+            changed?.Invoke();
+            if (byModel.TryGetValue(node, out var binding)) binding.RefreshPreview();
         }
 
         internal IEnumerable<WhimShaderNodePreviewContext> Previews => bindings.Values.Select(binding => binding.Preview).Where(context => context != null);
@@ -148,7 +184,7 @@ namespace DCFApixels.WhimShader
         public void Dispose()
         {
             if (disposed) return;
-            disposed = true; refreshTask.Pause();
+            disposed = true; pending.Clear(); processing.Clear(); byModel.Clear();
             foreach (var binding in bindings.Values) binding.Dispose();
             bindings.Clear();
             branches.Dispose();
@@ -254,7 +290,11 @@ namespace DCFApixels.WhimShader
                 Model.RegisterCallback(OnModified);
             }
 
-            void OnModified(AbstractMaterialNode _, ModificationScope scope) => owner.ScheduleRefresh();
+            void OnModified(AbstractMaterialNode node, ModificationScope scope)
+            {
+                if (node is PropertyNode && scope == ModificationScope.Node) return;
+                if (scope != ModificationScope.Layout || functionEditor != null) owner.pending.Add(node);
+            }
 
             internal void Refresh()
             {
@@ -282,6 +322,11 @@ namespace DCFApixels.WhimShader
                     changes.Class(nativeSurface, "whimshader-presentation-hidden");
                     if (Preview != null) Preview.NativeImage = nativeImage;
                 }
+                RefreshPreview();
+            }
+
+            internal void RefreshPreview()
+            {
                 bool supported = SupportsPreview(Model) && !redirect;
                 if (supported && previewView == null) BuildPreview();
                 if (previewView == null) return;
@@ -314,7 +359,7 @@ namespace DCFApixels.WhimShader
                 if (Model.owner?.owner == null || Model.previewExpanded == value) return;
                 Model.owner.owner.RegisterCompleteObjectUndo("Toggle Node Preview");
                 Model.previewExpanded = value; Model.owner.owner.isDirty = true;
-                owner.changed?.Invoke(); owner.Refresh();
+                owner.changed?.Invoke(); RefreshPreview();
             }
 
             void SetMessage(string text, string detail)

@@ -201,8 +201,16 @@ namespace DCFApixels.WhimShader
         {
             if (!Editable) return;
             catalogProvider.connectedPort = connectedPort; catalogProvider.target = request.target;
-            catalogProvider.GenerateNodeEntries();
-            var tree = ToSearchTree(CatalogEntries(catalogProvider, Graph));
+            // Share the palette's templates only for the same unconstrained context.
+            // CopyNodeForGraph creates a fresh instance, including dynamic property bindings.
+            List<SearchTreeEntry> tree;
+            if (connectedPort == null && request.target == null && !Graph.addedInputs.Any() && !Graph.removedInputs.Any())
+                tree = nodePalette.Entries();
+            else
+            {
+                catalogProvider.GenerateNodeEntries();
+                tree = ToSearchTree(CatalogEntries(catalogProvider, Graph));
+            }
             var root = new WhimShaderSearchDropdown.Item("Create Node", true);
             var parents = new List<WhimShaderSearchDropdown.Item> { root };
             foreach (var entry in tree.Skip(1))

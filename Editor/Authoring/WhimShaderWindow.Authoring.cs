@@ -45,7 +45,7 @@ namespace DCFApixels.WhimShader
             }
             return result;
         }
-        internal void AuthoringApply(GraphData candidate, bool save, bool positionsOnly = false)
+        internal void AuthoringApply(GraphData candidate, bool save, bool positionsOnly = false, Newtonsoft.Json.Linq.JObject local = null, string validatedRevision = null)
         {
             AuthoringEnsureReady();
             if (save) document.Check(AuthoringPath);
@@ -53,6 +53,7 @@ namespace DCFApixels.WhimShader
             graphObject.RegisterCompleteObjectUndo("Author Shader Graph");
             if (positionsOnly)
             {
+                localEdit = true;
                 foreach (var n in candidate.GetNodes<AbstractMaterialNode>().Where(n => n is not BlockNode))
                 {
                     var original = Graph.GetNodeFromId(n.objectId); var draw = original.drawState;
@@ -62,7 +63,24 @@ namespace DCFApixels.WhimShader
                 Graph.fragmentContext.position = candidate.fragmentContext.position;
                 SyncArrangedViews();
             }
-            else
+            else if (local != null)
+            {
+                // Use exactly the validated result even if native callbacks normalized a slot
+                // differently on the live graph. Never leave a partially applied patch behind.
+                bool matches;
+                try
+                {
+                    WhimShaderApi.ApplyLocal(Graph, local, parameterPanel);
+                    Graph.ValidateGraph();
+                    matches = WhimShaderApi.Revision(Graph) == validatedRevision;
+                }
+                catch (Exception error) when (error is WhimShaderApi.ApiException or InvalidOperationException or ArgumentException or FormatException)
+                { matches = false; }
+                if (!matches) ReplaceGraph();
+            }
+            else ReplaceGraph();
+
+            void ReplaceGraph()
             {
                 // ReplaceWith transfers node references. Never transfer the disposable staging graph's nodes.
                 var replacement = new GraphData { assetGuid = Graph.assetGuid, isSubGraph = Graph.isSubGraph, messageManager = new MessageManager() };
@@ -85,7 +103,7 @@ namespace DCFApixels.WhimShader
             if (moving.Count == 0) return;
             graphObject.RegisterCompleteObjectUndo(all ? "Arrange Graph" : "Arrange Selected Nodes");
             WhimShaderArrangement.Arrange(Graph, moving, AuthoringGeometry(), all);
-            SyncArrangedViews(); nextUpdate = 0;
+            localEdit = true; SyncArrangedViews(); nextUpdate = 0;
             if (all) editor.schedule.Execute(FrameGraph);
         }
         void SyncArrangedViews()

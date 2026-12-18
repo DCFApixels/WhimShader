@@ -26,6 +26,7 @@ namespace DCFApixels.WhimShader
         MeshFilter meshFilter;
         MeshRenderer meshRenderer;
         Mesh sphere, quad;
+        internal int HeightDispatches { get; private set; }
         readonly Dictionary<RenderTexture, HeightPreviewRenderer> heightRenderers = new();
         readonly List<RenderTexture> staleHeightTargets = new();
         Material displayMaterial;
@@ -92,7 +93,7 @@ namespace DCFApixels.WhimShader
         internal void Render(RenderTexture source, RenderTexture target, WhimShaderPreviewMode mode,
             int channelMask, HeightPreviewRenderer.Channel heightChannel, float heightScale = .25f,
             bool heightTexture = true, bool highlightOutOfRange = false, bool encodeGamma = true,
-            Vector2Int? canvasSize = null)
+            Vector2Int? canvasSize = null, bool updateHeight = true)
         {
             CheckMode(mode);
             CheckTexture(source, nameof(source));
@@ -135,7 +136,11 @@ namespace DCFApixels.WhimShader
                     heightRenderer = new HeightPreviewRenderer();
                     heightRenderers.Add(target, heightRenderer);
                 }
-                heightRenderer.Render(source, footprint, Mathf.Max(target.width, target.height), heightChannel, heightScale);
+                if (updateHeight || heightRenderer.Geometry == null || !heightRenderer.Geometry.IsCreated())
+                {
+                    heightRenderer.Render(source, footprint, Mathf.Max(target.width, target.height), heightChannel, heightScale);
+                    HeightDispatches++;
+                }
                 var output = heightRenderer.Display(source, channelMask & 15, heightTexture,
                     encodeGamma: encodeGamma, highlightOutOfRange: highlightOutOfRange);
                 // The source renderer's output is square. Preserve its fixed projection even if a

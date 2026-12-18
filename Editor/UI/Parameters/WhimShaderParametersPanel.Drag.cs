@@ -29,6 +29,7 @@ namespace DCFApixels.WhimShader
                 var item = layout.Find(itemId);
                 if (item != null)
                 {
+                    parent = item.parentId; // A retained header can move to a different group.
                     float fraction = (mouse.y - target.worldBound.yMin) / Mathf.Max(1, target.worldBound.height);
                     if (allowInside && fraction >= .25f && fraction <= .75f)
                     { parent = item.id; before = null; }

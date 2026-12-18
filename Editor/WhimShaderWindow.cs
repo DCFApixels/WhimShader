@@ -139,6 +139,7 @@ namespace DCFApixels.WhimShader
 
         void OnProjectChange()
         {
+            nodePalette?.Invalidate();
             if (Graph == null || string.IsNullOrEmpty(assetPath) || assetPath == AuthoringPath) return;
             assetPath = AuthoringPath;
             titleContent = new GUIContent("WhimShader — " + Path.GetFileNameWithoutExtension(assetPath), WhimShaderBranding.Icon);
@@ -147,6 +148,7 @@ namespace DCFApixels.WhimShader
 
         void DisposeView()
         {
+            localEdit = forceGraphRefresh = false;
             DisposePreviews();
             parameterPanel?.Dispose(); parameterPanel = null;
             catalogProvider?.Dispose(); catalogProvider = null;
@@ -228,7 +230,7 @@ namespace DCFApixels.WhimShader
                 colorMode.RegisterValueChangedCallback(evt => editor.UserViewSettingsChangeCheck(colorMode.index));
                 toolbar.Add(colorMode);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
-                parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged);
+                parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit);
                 DockContent(editor.inspectorView);
                 parameterPanel.SetSelectedNodeInspector(editor.inspectorView);
                 var inspector = parameterPanel.Inspector;
@@ -339,13 +341,27 @@ namespace DCFApixels.WhimShader
             if (sourceExpanded) sourceRefreshAt = 0;
         }
 
+        // A saved UI change, a preview uniform and a shader definition have different costs.
+        bool localEdit, forceGraphRefresh;
+        void OnParameterEdit(UnityEditor.ShaderGraph.Internal.AbstractShaderProperty property)
+        {
+            localEdit = graphObject.isDirty = true;
+            if (property != null)
+            {
+                previewService?.ParameterChanged(property);
+                if (sourceExpanded) sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
+            }
+            nextUpdate = 0;
+        }
+
         void OnSettingsChanged()
         {
+            forceGraphRefresh = true;
+            nextUpdate = 0;
             nodePalette?.Invalidate();
             Graph.ValidateGraph();
             graphObject.isDirty = true;
             foreach (var node in Graph.GetNodes<AbstractMaterialNode>()) node.Dirty(ModificationScope.Graph);
-            editor?.previewManager.UpdateMasterPreview(ModificationScope.Topological);
         }
 
         void OnUndoRedo() { nextUpdate = 0; }
@@ -357,7 +373,11 @@ namespace DCFApixels.WhimShader
 
         void Update()
         {
-            if (editor == null || Graph == null || rebuilding || EditorApplication.timeSinceStartup < nextUpdate) return;
+            if (editor == null || Graph == null || rebuilding) return;
+            // Let a new edit through on the next editor tick. Keep the normal cadence
+            // for animation, in-flight compilations and idle windows.
+            if (EditorApplication.timeSinceStartup < nextUpdate && previewService?.HasNodeChanges != true &&
+                !Graph.addedEdges.Any() && !Graph.removedEdges.Any()) return;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
             nextUpdate = EditorApplication.timeSinceStartup + .05;
             bool undo = graphObject.wasUndoRedoPerformed;
@@ -368,24 +388,54 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.RefreshInspectables();
                 RefreshReplacedGraph();
             }
-            if (graphObject.isDirty || undo)
+            bool inputs = Graph.addedInputs.Any() || Graph.removedInputs.Any() || Graph.movedInputs.Any();
+            bool nodes = Graph.addedNodes.Any() || Graph.removedNodes.Any();
+            bool edges = Graph.addedEdges.Any() || Graph.removedEdges.Any();
+            bool documentDirty = graphObject.isDirty || undo;
+            bool local = (localEdit || previewService?.HasPresentationChanges == true) &&
+                !forceGraphRefresh && !inputs && !undo;
+            if (documentDirty)
             {
                 hasUnsavedChanges = true;
                 graphObject.isDirty = false;
                 // Native HandleGraphChanges already propagates rewires and node edits to the master
                 // when a block or Sub Graph output is downstream of the changed input.
-                if (undo || Graph.addedInputs.Any() || Graph.removedInputs.Any() ||
-                    !(Graph.addedEdges.Any() || Graph.removedEdges.Any() || previewService?.HasNodeChanges == true))
+                if (forceGraphRefresh || undo || inputs ||
+                    !(local || edges || previewService?.HasNodeChanges == true))
                     editor.previewManager.UpdateMasterPreview(ModificationScope.Topological);
                 if (status != null) status.text = "Modified";
-                if (sourceExpanded) sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
+                if (sourceExpanded && (!local || edges || previewService?.HasNodeChanges == true))
+                    sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
             }
-            foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
-            editor.HandleGraphChanges(undo);
-            WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
+            localEdit = forceGraphRefresh = false;
+            bool structure = nodes || undo || inputs || edges || Graph.checkAutoAddRemoveBlocks ||
+                Graph.movedContexts || Graph.addedGroups.Any() || Graph.removedGroups.Any() ||
+                Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any() || Graph.parentGroupChanges.Any() ||
+                Graph.addedCategories.Any() || Graph.removedCategories.Any() || Graph.movedCategories.Any();
+            if (documentDirty || structure || previewService?.HasNodeChanges == true ||
+                messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate)
+            {
+                foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
+                editor.HandleGraphChanges(undo);
+                WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
+                if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
+                if (nodes || undo || Graph.addedNodes.Any() || Graph.removedNodes.Any())
+                {
+                    HideMetadataNodes();
+                    parameterPanel?.RefreshNodeHoverBindings();
+                    if (Graph.addedNodes.Concat(Graph.removedNodes).Any(n => n is BlockNode))
+                        nodePalette?.Invalidate();
+                }
+            }
+            else
+            {
+                // Native HandleGraphChanges builds a lookup over every graph element. There is
+                // nothing to reconcile, but compilation, animation and selection still need ticks.
+                editor.inspectorView.HandleGraphChanges();
+                editor.previewManager.RenderPreviews(this);
+            }
             nodePalette?.RefreshIfNeeded();
             UpdatePreviews();
-            HideMetadataNodes();
             Graph.ClearChanges();
             if (sourceExpanded && EditorApplication.timeSinceStartup >= sourceRefreshAt) RefreshSource();
             measureUpdate?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);

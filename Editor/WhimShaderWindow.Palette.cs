@@ -172,6 +172,12 @@ namespace DCFApixels.WhimShader
                 internal void Unbind() { userData = body.userData = null; }
             }
 
+            internal List<SearchTreeEntry> Entries()
+            {
+                RefreshIfNeeded();
+                return catalogEntries;
+            }
+
             internal void Invalidate() => dirty = true;
 
             internal void RefreshIfNeeded()

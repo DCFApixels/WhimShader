@@ -11,6 +11,11 @@ namespace DCFApixels.WhimShader
         readonly List<PreviewProperty> values = new();
         readonly List<PreviewProperty> virtualTextures = new();
 
+        internal static bool IsUniform(AbstractShaderProperty property) =>
+            property is Vector1ShaderProperty or Vector2ShaderProperty or Vector3ShaderProperty or
+                Vector4ShaderProperty or ColorShaderProperty or BooleanShaderProperty or Texture2DShaderProperty or
+                Texture2DArrayShaderProperty or Texture3DShaderProperty or CubemapShaderProperty;
+
         internal void Rebuild(GraphData graph, IEnumerable<BlockNode> temporaryBlocks)
         {
             Block.Clear(); values.Clear(); virtualTextures.Clear();
@@ -22,14 +27,31 @@ namespace DCFApixels.WhimShader
             foreach (var value in values)
             {
                 if (string.IsNullOrEmpty(value.name)) continue;
-                value.SetValueOnMaterialPropertyBlock(Block);
+                Set(value);
                 if (value.propType == PropertyType.VirtualTexture) virtualTextures.Add(value);
-                if (value.propType == PropertyType.Texture2D && value.textureValue != null)
-                {
-                    var texture = value.textureValue;
-                    Block.SetVector(value.name + "_TexelSize", new Vector4(1f / texture.width, 1f / texture.height, texture.width, texture.height));
-                }
             }
+        }
+
+        void Set(PreviewProperty value)
+        {
+            value.SetValueOnMaterialPropertyBlock(Block);
+            if (value.propType != PropertyType.Texture2D || value.textureValue == null) return;
+            var texture = value.textureValue;
+            Block.SetVector(value.name + "_TexelSize", new Vector4(1f / texture.width, 1f / texture.height, texture.width, texture.height));
+        }
+
+        internal bool TryUpdate(HashSet<AbstractShaderProperty> changes)
+        {
+            foreach (var property in changes)
+            {
+                if (!IsUniform(property)) return false;
+                var value = property.GetPreviewMaterialProperty();
+                // Clearing a texture must also clear the old texel size.
+                if (string.IsNullOrEmpty(value.name) || value.propType == PropertyType.Texture2D && value.textureValue == null)
+                    return false;
+                Set(value);
+            }
+            return true;
         }
 
         internal void SetTime(float seconds)

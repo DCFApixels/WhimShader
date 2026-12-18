@@ -68,3 +68,40 @@ The comparison used a fresh baseline and a second run after the change on the sa
 The preview service recorded 500 raw draws before and 78 after. Each edit needed the changed weight, one to three downstream sums, and the final preview. Every unrelated node retained its display revision. Native Shader Graph schedules its own compilations. The final preview still waits for those results and its p95 rose by 23 ms in this pair of runs.
 
 WhimShader takes the destinations of both added and removed edges and uses Shader Graph's propagation helpers to find downstream nodes, including implicit custom interpolator links. It rebuilds the affected dependency sets for future value and time changes. Global input changes, Undo and graph replacement keep their existing full refresh path.
+
+## Inspector, layout and presentation benchmark
+
+Run `PanelBenchmark` on the same Editor and GPU, one command at a time. Use 28, 48, 100 or 300 as the second argument. These fixtures have 4, 20, 20 and 100 Float parameters, respectively. The larger graphs pad the original four branches with disconnected Sine nodes whose previews start collapsed. The benchmark frames the active branches and requires all 24 node previews plus the final image to stay visible. This isolates editing cost from the cost of rendering hundreds of images.
+
+```powershell
+$project = (Get-Location).Path
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.PanelBenchmark --args '[20,28]' --project-path $project --timeout_ms 300000 --timeout 330 --format json
+# Once the second run finishes, compare its JSON with the baseline in PowerShell 7.
+./WhimShader~/Tests~/CompareBenchmarks.ps1 -Before $beforeReport -After $afterReport | Format-Table
+```
+
+The **parameter** test changes a real Inspector Float field. The test verifies each changed preview revision against the exact downstream set. **Layout** adds an empty group through the panel's regular transaction. **Channel** and **mode** switch final presentation. A static channel or Flat/Height edit must produce one display update and zero new material renders. Layout must produce neither. For those presentation and layout samples, `finalHash` and `editedHash` identify the raw and displayed final image. For edits to the shader they identify the raw final and edited node images.
+
+`canvasMs` and `panelMs` count time inside instrumented node and parameter refresh callbacks. These can overlap Update and do not cover all native UI Toolkit work. `durationMs` includes settling ticks. `editAllocEvents` counts main-thread GC.Alloc events in one additional synchronous Float edit outside the timing series, when available. It measures the number of events, not bytes. A missing or saturated recorder yields null.
+
+The comparison script checks graph requests without the temporary path, environment, visible preview counts, scenario order, details and pixel hashes. The baseline must contain the same measurement hooks. For measuring another implementation, keep pixel and visibility checks and adjust only the expected refresh policy if the reference deliberately redraws unrelated nodes.
+
+The **Connections** suite also covers an Inspector edit outside the final path, a validated live patch to that branch, Height geometry reuse, a real 3D refresh, parameter movement and combined value/layout Undo and Redo.
+
+The **WorkloadBenchmark** entry takes `[repeats,nodes,branches,chain]`. For example, use `[5,100,8,32]` for 48 visible previews and a 32-node chain, or `[5,48,4,20]` to exercise that chain on the first Inspector edit. Node counts are 28, 48, 100 or 300. Each branch occupies seven nodes and has six visible previews. The chain consumes otherwise spare nodes, connecting collapsed One Minus nodes between Amount0 and the first weight. Inspect the parameter detail in each sample to see which branch changed.
+
+**Uniforms** uses Color, Gradient LUT, Curve LUT and two bundled textures with different dimensions. It reads the texture alpha output and checks that changing and restoring each field restores the original final pixels, leaves unrelated revisions alone and builds no new WhimShader preview shaders. These correctness checks are independent of the matched timing runs.
+
+### Matched Unity runs, 19 December 2026
+
+Unity 6000.7.0a6, Windows Direct3D 12, RTX 5060, 1280 × 760, 1 pixel per point. The baseline used WhimShader 28d956d plus the benchmark instrumentation. Both runs left caches intact and used seed 1337. Each pair gives before → after in milliseconds. There were 20 repetitions on the 28-node graph and 5 each on the larger graphs. The five-sample p95 is the maximum.
+
+| Nodes / Float fields | Synchronous Inspector edit | Final median | All visible median | All visible p95 | Idle Update median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 28 / 4 | 90.05 → 3.59 | 197.72 → 9.93 | 1823.20 → 9.93 | 1994.06 → 13.42 | 1.35 → 0.46 |
+| 100 / 20 | 354.69 → 11.65 | 515.89 → 18.18 | 1558.55 → 18.18 | 2185.73 → 27.70 | 3.27 → 1.00 |
+| 300 / 100 | 2688.06 → 32.57 | 2910.05 → 45.51 | 4760.09 → 45.51 | 6237.41 → 46.58 | 19.97 → 2.11 |
+
+Across 30 Inspector edits, WhimShader recorded 750 → 120 raw draws. The separate allocation probes counted 21680 → 467, 34158 → 473 and 69286 → 485 events. The static channel and Flat/Height tests each went from 30 raw draws to zero, retaining all 30 display conversions. On the 300-node fixture the channel median fell from 190.21 to 20.69 ms and mode from 174.01 to 23.07 ms. Adding groups went from 750 raw draws to zero. On that largest graph, the synchronous group command fell from 3499.41 to 10.17 ms. The new deferred panel callback averaged another 32.20 ms per addition. These times exclude later native layout and repaint.
+
+The original four-branch control ran for 20 iterations on each version. Median Scale readiness rose from 11.63 to 14.95 ms. Rewire final went from 78.89 to 99.57 ms (p95 339.07 → 310.62), and all settled from 255.04 to 257.24 ms (p95 382.96 → 397.59), with 78 raw draws on both versions. Compilation scheduling is still owned by Shader Graph. On the 300-node graph the single open reached the final later (3473 → 3686 ms) and all previews sooner (5303 → 4705 ms). The main gain is in property edits and presentation. All four pairs matched the 400 captured pixel hashes. The displayed timings measure submission of a fresh preview with no pending compilation, excluding GPU completion and physical screen refresh.

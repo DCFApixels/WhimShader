@@ -19,6 +19,7 @@ namespace DCFApixels.WhimShader
         readonly MaterialGraphView graphView;
         readonly List<PortBranchLabel> labels = new();
         readonly Dictionary<SlotReference, BranchTrace> branchTraces = new();
+        readonly Dictionary<AbstractMaterialNode, List<IEdge>> incoming = new(), outgoing = new();
         readonly List<VisualElement> branchHighlights = new();
         readonly List<ISelectable> branchPreviousSelection = new();
         readonly HashSet<IEdge> modelEdges = new();
@@ -76,7 +77,7 @@ namespace DCFApixels.WhimShader
                 }
             }
 
-            void OnEnter(PointerEnterEvent e) { canvas.Refresh(); if (connected) canvas.ShowBranch(this); }
+            void OnEnter(PointerEnterEvent e) { if (connected) canvas.ShowBranch(this); }
             void OnLeave(PointerLeaveEvent e) => canvas.HideBranch(this);
             void OnDetach(DetachFromPanelEvent e)
             {
@@ -126,7 +127,16 @@ namespace DCFApixels.WhimShader
             (nodeViews, nextNodes) = (nextNodes, nodeViews);
             (edgeViews, nextEdges) = (nextEdges, edgeViews);
             foreach (var label in labels) label.Refresh();
-            if (changed) ResetBranchTraces(refreshHover: true);
+            if (changed)
+            {
+                incoming.Clear(); outgoing.Clear();
+                foreach (var edge in edgeViews.Keys)
+                {
+                    Index(incoming, edge.inputSlot.node, edge);
+                    Index(outgoing, edge.outputSlot.node, edge);
+                }
+                ResetBranchTraces(refreshHover: true);
+            }
         }
 
         static bool SameViews<TKey, TView>(Dictionary<TKey, TView> previous, Dictionary<TKey, TView> current) where TView : VisualElement
@@ -149,7 +159,7 @@ namespace DCFApixels.WhimShader
         void OnMouseUp(MouseUpEvent e)
         {
             if (e.button != 0) return;
-            Refresh();
+            if (pressedBranch == null) return;
             var branch = pressedBranch;
             pressedBranch = null;
             if (branch != null && e.mousePosition == branchPressPosition && branch.label.panel != null)
@@ -213,7 +223,7 @@ namespace DCFApixels.WhimShader
             var slot = label.port.slot.slotReference;
             if (!branchTraces.TryGetValue(slot, out var trace))
             {
-                trace = Trace(graphView.graph, slot, edgeViews.Keys);
+                trace = TraceIndexed(slot, slot.slot.isInputSlot ? incoming : outgoing);
                 branchTraces[slot] = trace;
             }
             return trace;
@@ -238,9 +248,21 @@ namespace DCFApixels.WhimShader
                 if (input == null || output == null || input.hidden || output.hidden || input.hideConnector || output.hideConnector ||
                     !graph.ContainsNode(input.owner) || !graph.ContainsNode(output.owner)) continue;
                 var from = upstream ? input.owner : output.owner;
-                if (!connections.TryGetValue(from, out var list)) connections.Add(from, list = new());
-                list.Add(edge);
+                Index(connections, from, edge);
             }
+            return TraceIndexed(origin, connections);
+        }
+
+        static void Index(Dictionary<AbstractMaterialNode, List<IEdge>> map, AbstractMaterialNode node, IEdge edge)
+        {
+            if (!map.TryGetValue(node, out var list)) map.Add(node, list = new());
+            list.Add(edge);
+        }
+
+        static BranchTrace TraceIndexed(SlotReference origin, Dictionary<AbstractMaterialNode, List<IEdge>> connections)
+        {
+            var trace = new BranchTrace();
+            bool upstream = origin.slot.isInputSlot;
             var visited = new HashSet<AbstractMaterialNode> { origin.node };
             var pending = new Queue<AbstractMaterialNode>();
             pending.Enqueue(origin.node);
