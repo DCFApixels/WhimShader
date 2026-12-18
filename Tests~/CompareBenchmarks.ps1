@@ -27,6 +27,17 @@ for ($i = 0; $i -lt $left.samples.Count; $i++) {
     foreach ($field in 'scenario','detail','visible','finalHash','editedHash') {
         if ($a[$field] -cne $b[$field]) { throw "Sample $i ($($a.scenario)) differs in $field." }
     }
+    if ([int]$a.edits -ne [int]$b.edits) { throw "Sample $i uses different input counts." }
+    if ($a.edits -and ($a.edits -ne 30 -or !$a.nodeHashes -or $a.nodeHashes.Count -ne $a.visible)) {
+        throw "Incomplete burst $i."
+    }
+    if ($a.nodeHashes.Count -ne $b.nodeHashes.Count) { throw "Sample $i has different preview counts." }
+    for ($n = 0; $n -lt $a.nodeHashes.Count; $n++) {
+        if (!$a.nodeHashes[$n] -or $a.nodeHashes[$n] -cne $b.nodeHashes[$n]) {
+            throw "Sample $i ($($a.scenario)) differs on node $n."
+        }
+        $hashes++
+    }
     if ($a.finalHash) { $hashes++ }
     if ($a.editedHash) { $hashes++ }
 }
@@ -43,6 +54,12 @@ foreach ($a in $left.summary) {
         UpdateAfter = $b.update.p50
         FinalBefore = $a.final.p50
         FinalAfter = $b.final.p50
+        EditedBefore = $a.edited.p50
+        EditedAfter = $b.edited.p50
+        GapBefore = $a.maxGapMs
+        GapAfter = $b.maxGapMs
+        MaxUpdateBefore = $a.maxUpdateMs
+        MaxUpdateAfter = $b.maxUpdateMs
         AllBefore = $a.all.p50
         AllAfter = $b.all.p50
         TailBefore = $a.all.p95

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preview scheduling prioritizes the final image, the last edit and nearby visible nodes. The queue batches rapid edits, gives waiting previews a turn and discards obsolete pass results and diagnostics after a wire or output change.
+- WhimShader targets 4 ms of preview work per update and up to eight draws during value edits. Secondary animated previews refresh at up to 10 Hz in the focused window and 5 Hz in the background. Runtime shader generation and animation are unchanged.
+- Added [rapid editing and animation benchmarks](Documentation~/Performance.md#rapid-edits-and-animation) with 30 edits per gesture, per-node pixel checks and output recovery tests.
+- With 24 visible previews, the median time for all previews to settle after the last of 30 rewires fell from 380 to 224 ms. The final image alone took longer after that last edit (108 to 176 ms). For single rewires, the final image improved from 100 to 90 ms.
+
 - Editing a uniform in Parameters or Inspector now updates its fields and dependent previews. Moving parameters between groups reuses compatible fields. Simple validated live patches can preserve existing node instances and Undo history.
 - Static channel and Flat/Height changes reuse the rendered result. Idle graph windows skip unchanged node and parameter work, and the node palette reuses its catalog until the graph or project changes.
 - Hovering a connected port label now highlights its branch using a cached index of incoming and outgoing wires.

@@ -35,12 +35,15 @@ namespace DCFApixels.WhimShader
             if (editor == null || Graph == null) { DisposePreviews(); return; }
             if (previewService == null || !ReferenceEquals(previewService.Graph, Graph) || !ReferenceEquals(previewService.Editor, editor))
                 InitializePreviews();
-            previewService?.Update();
+            previewService?.Update(deferredValues);
         }
 
         // First in DisposeView, before native editor/workspace disposal and LUT release.
         internal void DisposePreviews()
         {
+            nextEdit = nextNativeData = 0;
+            deferredValues = false;
+            held = null;
             previewService?.Dispose();
             previewService = null;
         }

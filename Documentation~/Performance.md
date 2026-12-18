@@ -105,3 +105,56 @@ Unity 6000.7.0a6, Windows Direct3D 12, RTX 5060, 1280 × 760, 1 pixel per point.
 Across 30 Inspector edits, WhimShader recorded 750 → 120 raw draws. The separate allocation probes counted 21680 → 467, 34158 → 473 and 69286 → 485 events. The static channel and Flat/Height tests each went from 30 raw draws to zero, retaining all 30 display conversions. On the 300-node fixture the channel median fell from 190.21 to 20.69 ms and mode from 174.01 to 23.07 ms. Adding groups went from 750 raw draws to zero. On that largest graph, the synchronous group command fell from 3499.41 to 10.17 ms. The new deferred panel callback averaged another 32.20 ms per addition. These times exclude later native layout and repaint.
 
 The original four-branch control ran for 20 iterations on each version. Median Scale readiness rose from 11.63 to 14.95 ms. Rewire final went from 78.89 to 99.57 ms (p95 339.07 → 310.62), and all settled from 255.04 to 257.24 ms (p95 382.96 → 397.59), with 78 raw draws on both versions. Compilation scheduling is still owned by Shader Graph. On the 300-node graph the single open reached the final later (3473 → 3686 ms) and all previews sooner (5303 → 4705 ms). The main gain is in property edits and presentation. All four pairs matched the 400 captured pixel hashes. The displayed timings measure submission of a fresh preview with no pending compilation, excluding GPU completion and physical screen refresh.
+
+## Rapid edits and animation
+
+Run the following entries in sequence from the project root. The burst fixture uses the graph from the regular benchmark with one extra dependency per secondary branch. The last noise drives the other frequency multipliers, so the directly edited preview is late in the original traversal order. Each repetition contains two gestures.
+
+- **burst** changes Scale 30 times. Each edit changes all but the independent noise sources and UV.
+- **burstWire** reconnects one weight input 30 times, ending on a different source from the starting one.
+
+```powershell
+$project = (Get-Location).Path
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Burst --args '[20,4]' --project-path $project --timeout_ms 300000 --timeout 330 --format json
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Burst --args '[5,8]' --project-path $project --timeout_ms 300000 --timeout 330 --format json
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Animation --project-path $project --timeout_ms 300000 --timeout 330 --format json
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Scheduling --project-path $project --timeout_ms 300000 --timeout 330 --format json
+```
+
+The driver sends one change per `EditorApplication.update` callback without waiting for a preview. `inputMs` spans the first 29 changes and the initial wait for the first callback. The edited, final and all-ready clocks start immediately before change 30. `editedTick` counts measured window updates from that last change to the directly edited preview. `maxGapMs` is the largest interval between consecutive Editor callbacks through the settling period, including idle time. `maxUpdateMs` measures the longest WhimShader Update. These metrics exclude texture readback. The input rate varies with Editor load.
+
+Compare matched burst reports with `CompareBenchmarks.ps1`. It also verifies the raw pixels of every visible node in request order after each burst. The directly edited node is included in both the dedicated check and the full set. Compare animation using revision counts over approximately three seconds, since different runs have different wall-clock phases. Scheduling checks recovery from an unavailable output and consecutive output switches on Combine while preserving unrelated final pixels.
+
+### Scheduling policy
+
+The first input wakes the window. While edits continue, value updates are spaced by 16 ms and wire changes by 150 ms after a pass. The first quiet tick bypasses these intervals. During a gesture the window keeps the latest graph state and flushes it on the first quiet tick or at a bounded interval. Pure value changes can update the preview material property block while native view work is batched. Structural changes still use Shader Graph validation and native compilation. The final preview goes first. The directly edited nodes and wire endpoints take priority over other visible nodes, ordered by distance from the edit in graph coordinates. A waiting preview gains priority after 150 ms. Each visible entry has a single pending state. A new output or topology invalidates older shader results and their errors.
+
+WhimShader targets a 4 ms processing budget and up to eight draws during value edits, always giving the final and one ready node a turn. Remaining work resumes on the next tick. Once input stops the time budget alone controls the number of draws. The existing limit of two WhimShader shader submissions per update still applies. These limits exclude Unity's native PreviewManager, and a single Unity call can overrun the budget. Secondary animation uses the current preview clock at up to 10 Hz in a focused window and 5 Hz in the background. The final and recently edited previews use the existing 20 Hz target. Edits bypass the animation throttle. Runtime shader time is unchanged.
+
+### Rapid edit measurements, 19 December 2026
+
+Matched Unity 6000.7.0a6 runs in Test6.6 on a GeForce RTX 5060, D3D12, 1280 × 760, 1 pixel per point. Baseline dc0bf77 plus the burst and animation instrumentation. Caches were left intact. Each gesture contains 30 edits. There were 20 repetitions per gesture on a 28-node graph with 24 visible node previews and 5 on a 56-node graph with 48 visible node previews. Every pair shows before → after. Timing values are milliseconds.
+
+| Visible nodes / operation | First 29 inputs, median | Final after last edit, median | Edited node, median | All visible, median | All visible, p95 | Raw draws in series |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 / Scale | 727 → 566 | 24.5 → 20.2 | 24.5 → 20.2 | 24.5 → 25.7 | 27.2 → 27.4 | 12600 → 3607 |
+| 48 / Scale | 1711 → 1240 | 58.4 → 41.3 | 58.4 → 41.3 | 58.4 → 54.5 | 62.7 → 57.1 | 6150 → 1330 |
+| 24 / Rewire | 2133 → 221 | 107.9 → 176.4 | 380.5 → 223.5 | 380.5 → 223.5 | 399.2 → 273.2 | 100 → 100 |
+| 48 / Rewire | 2480 → 728 | 163.6 → 196.0 | 582.6 → 322.7 | 582.6 → 322.7 | 794.2 → 745.0 | 45 → 45 |
+
+The edited Scale preview was ready on the first processed window update after the last input for all 25 bursts. All 1540 raw pixel hash comparisons matched. Wire edits still wait for native compilation. Median time from the start of the rewire gesture to the final preview decreased from 2257 to 417 ms with 24 visible previews and from 2644 to 1038 ms with 48. The final image took longer from the last input on both graphs.
+
+| Visible nodes / operation | Median Update | p95 Update | Maximum Update | Longest Editor callback gap |
+| --- | ---: | ---: | ---: | ---: |
+| 24 / Scale | 12.1 → 3.7 | 15.3 → 12.5 | 20.6 → 19.9 | 117 → 111 |
+| 48 / Scale | 21.4 → 3.9 | 26.2 → 19.6 | 29.8 → 33.8 | 114 → 178 |
+| 24 / Rewire | 45.9 → 8.0 | 74.9 → 73.6 | 100.6 → 135.3 | 174 → 209 |
+| 48 / Rewire | 54.4 → 17.6 | 85.4 → 143.1 | 171.7 → 269.2 | 187 → 497 |
+
+The largest measured gap occurred during the fourth rewire series with 48 visible previews. Callback intervals include work outside the window and idle time, so the difference cannot be attributed to a single rendering operation. With five samples the p95 of a gesture is the maximum.
+
+A separate five-repetition run of the same 56-node graph had a maximum callback gap of 193 ms and a maximum window Update of 169 ms for rewiring. Its final and all-ready medians after rewiring were 189 and 308 ms. All 500 hashes matched. The earlier 497 ms spike remains in the main results. Two interrupted validation runs were discarded because the number of visible nodes changed. The benchmark rejects such runs instead of reporting less work as an improvement.
+
+The original `CustomBenchmark(20,4,1337)` control was compared with the earlier dc0bf77 report. For single rewires the final median changed from 99.6 to 89.6 ms, and all-ready from 257.2 to 134.3 ms. The two runs both made 78 raw draws across the 20 rewires. All 160 control hashes matched. Single Scale changes went from 15.0 to 13.3 ms for the final and 15.0 to 15.1 ms for all previews.
+
+The animation probe recorded 500 raw draws in 3.01 s before and 294 in 3.04 s after. The final preview refreshed 25 → 28 times, each of 19 animated nodes refreshed 25 → 14 times, and the five static previews did not redraw. This measures WhimShader's own renderer. It does not measure total GPU time or the native manager's draw count.

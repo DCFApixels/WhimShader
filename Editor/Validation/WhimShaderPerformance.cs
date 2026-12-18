@@ -210,6 +210,141 @@ namespace DCFApixels.WhimShader
             return new { report, environment, summary };
         }
 
+        // A gesture advances once per EditorApplication.update, without waiting for previews.
+        public static async Task<object> RunBurst(int repeats, int branches)
+        {
+            if (repeats < 1 || repeats > 50 || branches < 2 || branches > 8)
+                throw new ArgumentOutOfRangeException("Use 1..50 repeats and 2..8 branches.");
+            using var fixture = new WhimShaderValidationFixture();
+            var request = BuildGraph(branches);
+            string driver = "noise" + (branches - 1);
+            for (int i = 0; i < branches - 1; ++i)
+                request["nodes"]["freq" + i]["in"]["B"] = driver;
+            var timer = Stopwatch.StartNew();
+            var path = fixture.Create(request);
+            double createMs = timer.Elapsed.TotalMilliseconds;
+            timer.Restart();
+            var window = fixture.Open(path);
+            var bench = new Bench(window);
+            await bench.Sample("open", null, null, timer);
+            var graph = window.Graph;
+            AbstractMaterialNode Node(string id) => WhimShaderApi.Resolve(graph, id);
+            var noise = Node(driver);
+            var scale = noise.FindInputSlot<Vector1MaterialSlot>(GradientNoiseNode.ScaleSlotId);
+            var weight = Node("weight0");
+            var input = weight.GetInputSlots<MaterialSlot>().Single(s => s.shaderOutputName == "A");
+            var outputs = new[] { "abs0", "wave0", "freq0" }.Select(id => Node(id).GetOutputSlots<MaterialSlot>().Single()).ToArray();
+            var visible = ((JObject)request["nodes"]).Properties().Select(p => Node(p.Name))
+                .Where(n => bench.nodes.Contains(n)).ToArray();
+            if (visible.Length != bench.nodes.Length) throw new InvalidOperationException("Missing benchmark preview.");
+            for (int i = 0; i < repeats; ++i)
+            {
+                await bench.Sample("burst", noise, null, detail: driver, stream: step =>
+                {
+                    graph.owner.RegisterCompleteObjectUndo("Drag noise scale");
+                    scale.value = 4f + i * .375f + step * .125f;
+                    noise.Dirty(ModificationScope.Node);
+                });
+                Verify();
+                int start = i % 2;
+                await bench.Sample("burstWire", weight, null, detail: "weight0.A", stream: step =>
+                {
+                    graph.owner.RegisterCompleteObjectUndo("Change wire");
+                    // 29 intermediate connections and a distinct final source.
+                    int index = step == 29 ? 2 : step == 30 || step % 2 == 1 ? 1 - start : start;
+                    if (graph.Connect(outputs[index].slotReference, input.slotReference) == null)
+                        throw new InvalidOperationException("Burst rewire failed.");
+                });
+                Verify();
+            }
+            return Report(window, request, bench, 1337, repeats, branches, createMs, null);
+
+            void Verify()
+            {
+                var sample = bench.samples.Last();
+                if (sample.visible != visible.Length || sample.edits != 30)
+                    throw new InvalidOperationException("Incomplete burst.");
+                sample.nodeHashes = visible.Select(n => bench.Pixels(n)).ToArray();
+            }
+        }
+
+        public static async Task<object> CheckScheduling()
+        {
+            using var fixture = new WhimShaderValidationFixture();
+            var request = BuildGraph(2);
+            request["nodes"]["multi"] = JObject.Parse(
+                @"{'type':'Combine','preview':true,'in':{'R':0.8,'G':0.5,'B':0.25,'A':0.125}}");
+            var window = fixture.Open(fixture.Create(request));
+            var bench = new Bench(window);
+            var previews = window.PreviewService;
+            var multi = WhimShaderApi.Resolve(window.Graph, "multi");
+            await bench.Sample("open", null, null, Stopwatch.StartNew());
+            int initial = previews.DisplayRevision(null);
+            string original = bench.Pixels(multi);
+            void Select(int port)
+            {
+                var state = WhimShaderNodePresentationMetadata.Read(multi);
+                state.outputSlotId = port;
+                previews.SetNodeSettings(multi, state);
+            }
+
+            // An invalid selection exercises a recoverable local diagnostic, without
+            // submitting a malformed shader to the project importer.
+            Select(999);
+            double start = EditorApplication.timeSinceStartup;
+            while (true)
+            {
+                previews.TryGetPreview(multi, out _, out _, out var error, out _, out _);
+                if (!string.IsNullOrEmpty(error))
+                {
+                    if (!error.Contains("numeric output")) throw new InvalidOperationException(error);
+                    break;
+                }
+                if (EditorApplication.timeSinceStartup - start > 5) throw new TimeoutException("Missing output diagnostic.");
+                await Task.Delay(10);
+            }
+            await bench.Sample("settle", null, () => Select(6));
+            if (bench.Pixels(multi) == original) throw new InvalidOperationException("Output did not change.");
+            // Switch again as soon as the next compile has been submitted.
+            int build = previews.ShaderBuildCount;
+            Select(5);
+            start = EditorApplication.timeSinceStartup;
+            while (previews.ShaderBuildCount == build)
+            {
+                if (EditorApplication.timeSinceStartup - start > 5) throw new TimeoutException("Missing preview build.");
+                await Task.Yield();
+            }
+            await bench.Sample("settle", null, () => Select(4));
+            if (bench.Pixels(multi) != original || previews.DisplayRevision(null) != initial)
+                throw new InvalidOperationException("Stale port result or unrelated final update.");
+            return new { diagnosticCleared = true, outputRestored = true, finalUnchanged = true };
+        }
+
+        public static async Task<object> RunAnimation()
+        {
+            using var fixture = new WhimShaderValidationFixture();
+            var request = BuildGraph(4);
+            request["nodes"]["clock"] = new JObject { ["type"] = "Time", ["preview"] = false };
+            for (int i = 0; i < 4; i++) request["nodes"]["freq" + i]["in"]["B"] = "clock.Time";
+            var timer = Stopwatch.StartNew();
+            var path = fixture.Create(request);
+            double createMs = timer.Elapsed.TotalMilliseconds;
+            timer.Restart();
+            var window = fixture.Open(path);
+            var bench = new Bench(window);
+            await bench.Sample("animateOpen", null, null, timer);
+            var previews = window.PreviewService;
+            int[] revisions = bench.nodes.Select(previews.DisplayRevision).ToArray();
+            int final = previews.DisplayRevision(null);
+            string before = bench.Pixels(null);
+            await bench.Sample("animation", null, null);
+            int callbacks = previews.DisplayRevision(null) - final;
+            var changes = bench.nodes.Select((n, i) => new { n.name, count = previews.DisplayRevision(n) - revisions[i] }).ToArray();
+            if (callbacks < 2 || before == bench.Pixels(null) || changes.Any(n => n.name == "Sine" && n.count < 1))
+                throw new InvalidOperationException("Animation stalled.");
+            return new { callbacks, changes, result = Report(window, request, bench, 0, 1, 4, createMs, null) };
+        }
+
         // Exercise all four uniform paths through real UI Toolkit fields. Changing the
         // dimensions of the sampled image must update the texture and its texel size.
         public static async Task<object> CheckUniforms()
@@ -401,6 +536,9 @@ namespace DCFApixels.WhimShader
         {
             public string scenario, detail;
             public string finalHash, editedHash;
+            public string[] nodeHashes;
+            public int edits, duringRaw, duringDisplay, editedTick;
+            public double inputMs, maxGapMs, maxActionMs;
             public double actionMs, canvasMs, panelMs, durationMs;
             public int canvasRefreshes, panelRefreshes;
             public double? editedMs, finalMs, allMs;
@@ -449,7 +587,7 @@ namespace DCFApixels.WhimShader
             }
 
             internal async Task Sample(string name, AbstractMaterialNode edited, Action apply, Stopwatch opening = null, string detail = null,
-                HashSet<AbstractMaterialNode> expected = null, bool expectFinal = true)
+                HashSet<AbstractMaterialNode> expected = null, bool expectFinal = true, Action<int> stream = null)
             {
                 var m = new Measurement { scenario = name, detail = detail };
                 int raw = previews.RawRenderCount, display = previews.DisplayRenderCount, builds = previews.ShaderBuildCount;
@@ -465,12 +603,38 @@ namespace DCFApixels.WhimShader
                 catch { StopMeasuring(); throw; }
                 m.actionMs = clock.Elapsed.TotalMilliseconds;
                 Exception failure = null;
+                bool animating = name is "animation" or "animateOpen";
+                var wall = Stopwatch.StartNew();
+                double lastTick = 0;
+                void Pulse()
+                {
+                    double now = wall.Elapsed.TotalMilliseconds;
+                    if (lastTick > 0) m.maxGapMs = Math.Max(m.maxGapMs, now - lastTick);
+                    lastTick = now;
+                    if (stream == null || m.edits >= 30 || failure != null) return;
+                    if (m.edits == 29)
+                    {
+                        m.inputMs = now;
+                        m.duringRaw = previews.RawRenderCount - raw;
+                        m.duringDisplay = previews.DisplayRenderCount - display;
+                        oldFinal = previews.DisplayRevision(null);
+                        oldEdited = previews.DisplayRevision(edited);
+                        clock.Restart();
+                    }
+                    try { stream(++m.edits); }
+                    catch (Exception error) { failure = error; }
+                    m.actionMs = wall.Elapsed.TotalMilliseconds - now;
+                    m.maxActionMs = Math.Max(m.maxActionMs, m.actionMs);
+                }
+                if (stream != null) EditorApplication.update += Pulse;
                 window.measureUpdate = ticks =>
                 {
                     if (failure != null) return;
                     try
                     {
                         m.updateMs.Add(1000d * ticks / Stopwatch.Frequency);
+                        if (stream != null && m.edits < 30) return;
+                        if (stream != null && !m.editedMs.HasValue) m.editedTick++;
                         double time = clock.Elapsed.TotalMilliseconds;
                         bool final = Ready(null) && (ui || !expectFinal || previews.DisplayRevision(null) > oldFinal);
                         bool changed = edited == null || Ready(edited) && previews.DisplayRevision(edited) > oldEdited;
@@ -490,7 +654,7 @@ namespace DCFApixels.WhimShader
                         if (visible != nodes.Length)
                         {
                             ready = false;
-                            if (name == "open" && m.updateMs.Count is 2 or 6)
+                            if ((name == "open" || name == "animateOpen") && m.updateMs.Count is 2 or 6)
                             {
                                 var view = previews.Editor.graphView;
                                 if (window.Graph.properties.Count() < 20) view.FrameAll();
@@ -510,7 +674,7 @@ namespace DCFApixels.WhimShader
                                 throw new InvalidOperationException($"Visible {visible}/{nodes.Length}. " +
                                     previews.DescribePreview(nodes.First(n => !previews.IsPreviewVisible(n))));
                         }
-                        if (!ready || previous != previews.DisplayRenderCount)
+                        if (!ready || !animating && previous != previews.DisplayRenderCount)
                         {
                             stable = 0;
                             m.allMs = null;
@@ -527,7 +691,7 @@ namespace DCFApixels.WhimShader
                 try
                 {
                     // Timestamp the start of the stable interval, not the confirmation ticks.
-                    while (stable < (name == "idle" ? 12 : 3))
+                    while (stable < (name == "idle" ? 12 : 3) || name == "animation" && wall.Elapsed.TotalSeconds < 3)
                     {
                         await Task.Delay(12);
                         if (failure != null) throw failure;
@@ -537,7 +701,12 @@ namespace DCFApixels.WhimShader
                                 previews.DescribePreview(nodes.FirstOrDefault(n => !Ready(n)) ?? edited));
                     }
                 }
-                finally { StopMeasuring(); if (window != null) window.measureUpdate = null; }
+                finally
+                {
+                    if (stream != null) EditorApplication.update -= Pulse;
+                    StopMeasuring();
+                    if (window != null) window.measureUpdate = null;
+                }
                 m.durationMs = clock.Elapsed.TotalMilliseconds;
                 void StopMeasuring() { activeGraph = activeView = null; measuring = null; }
                 m.raw = previews.RawRenderCount - raw;
@@ -571,6 +740,8 @@ namespace DCFApixels.WhimShader
             internal object Summary() => samples.GroupBy(m => m.scenario).Select(g => new
             {
                 scenario = g.Key, runs = g.Count(), minVisible = g.Min(m => m.visible),
+                maxGapMs = g.Max(m => m.maxGapMs), maxUpdateMs = g.Max(m => m.updateMs.Max()),
+                maxActionMs = g.Max(m => m.maxActionMs), input = Stats(g.Select(m => m.inputMs)),
                 action = Stats(g.Select(m => m.actionMs)), update = Stats(g.SelectMany(m => m.updateMs)),
                 edited = Stats(g.Where(m => m.editedMs.HasValue).Select(m => m.editedMs.Value)),
                 final = Stats(g.Where(m => m.finalMs.HasValue).Select(m => m.finalMs.Value)),

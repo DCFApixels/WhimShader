@@ -34,7 +34,10 @@ namespace DCFApixels.WhimShader
         VisualElement settingsPanel;
         double sourceRefreshAt = double.PositiveInfinity;
         Label status;
-        double nextUpdate;
+        const double ValueInterval = .016, WireInterval = .15, NativeSyncInterval = .15;
+        double nextUpdate, nextEdit, nextNativeData;
+        bool deferredValues;
+        (int version, int added, int removed)? held;
         bool rebuilding;
         internal GraphData Graph => graphObject?.graph;
 
@@ -374,12 +377,28 @@ namespace DCFApixels.WhimShader
         void Update()
         {
             if (editor == null || Graph == null || rebuilding) return;
-            // Let a new edit through on the next editor tick. Keep the normal cadence
-            // for animation, in-flight compilations and idle windows.
-            if (EditorApplication.timeSinceStartup < nextUpdate && previewService?.HasNodeChanges != true &&
-                !Graph.addedEdges.Any() && !Graph.removedEdges.Any()) return;
+            // Respond immediately to the first edit. While a gesture continues, batch
+            // intermediate values and wire deltas before invoking native Shader Graph.
+            double now = EditorApplication.timeSinceStartup;
+            bool wires = Graph.addedEdges.Any() || Graph.removedEdges.Any();
+            bool edit = wires || previewService?.HasNodeChanges == true;
+            if (!graphObject.wasUndoRedoPerformed && !forceGraphRefresh)
+            {
+                if (!edit && now < nextUpdate) return;
+                if (edit && now < nextEdit)
+                {
+                    var change = (previewService?.EditVersion ?? 0, Graph.addedEdges.Count(), Graph.removedEdges.Count());
+                    if (held != change)
+                    {
+                        held = change;
+                        Repaint();
+                        return;
+                    }
+                    // No new input since the previous tick. Flush the trailing value now.
+                }
+            }
+            held = null;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-            nextUpdate = EditorApplication.timeSinceStartup + .05;
             bool undo = graphObject.wasUndoRedoPerformed;
             if (undo)
             {
@@ -407,16 +426,28 @@ namespace DCFApixels.WhimShader
                 if (sourceExpanded && (!local || edges || previewService?.HasNodeChanges == true))
                     sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
             }
+            bool valueEdit = previewService?.ValuesOnly == true && !forceGraphRefresh && !edges;
             localEdit = forceGraphRefresh = false;
             bool structure = nodes || undo || inputs || edges || Graph.checkAutoAddRemoveBlocks ||
                 Graph.movedContexts || Graph.addedGroups.Any() || Graph.removedGroups.Any() ||
                 Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any() || Graph.parentGroupChanges.Any() ||
                 Graph.addedCategories.Any() || Graph.removedCategories.Any() || Graph.movedCategories.Any();
-            if (documentDirty || structure || previewService?.HasNodeChanges == true ||
-                messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate)
+            bool reconcile = structure || messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate;
+            // Uniform edits already reach our own MPB via the model callbacks. While
+            // dragging, batch native preview and graph view work. Never delay topology.
+            bool draining = deferredValues && !edit && !documentDirty && previewService?.NextDelay == 0;
+            if ((valueEdit || draining) && !reconcile && now < nextNativeData)
+                deferredValues = true;
+            else if (documentDirty || reconcile || previewService?.HasNodeChanges == true || deferredValues)
             {
                 foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
-                editor.HandleGraphChanges(undo);
+                if (edges) previewService?.BeforeRewire();
+                if (previewService != null)
+                    previewService.FlushValues = deferredValues && !reconcile && !documentDirty && !edit;
+                try { editor.HandleGraphChanges(undo); }
+                finally { if (previewService != null) previewService.FlushValues = false; }
+                deferredValues = false;
+                nextNativeData = valueEdit ? EditorApplication.timeSinceStartup + NativeSyncInterval : 0;
                 WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
                 if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
                 if (nodes || undo || Graph.addedNodes.Any() || Graph.removedNodes.Any())
@@ -438,6 +469,9 @@ namespace DCFApixels.WhimShader
             UpdatePreviews();
             Graph.ClearChanges();
             if (sourceExpanded && EditorApplication.timeSinceStartup >= sourceRefreshAt) RefreshSource();
+            nextUpdate = now + (previewService?.NextDelay ?? .05);
+            if (edit) nextEdit = EditorApplication.timeSinceStartup + (wires ? WireInterval : ValueInterval);
+            if (previewService?.WakeSoon == true) Repaint();
             measureUpdate?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
 
