@@ -22,6 +22,7 @@ namespace DCFApixels.WhimShader
     {
         internal const string PackagePath = "Packages/com.dcfapixels.whimshader";
         [SerializeField] string assetPath;
+        [SerializeField] WhimShaderDocument document = new();
         [SerializeField] GraphObject graphObject;
         [SerializeField] ShaderGraphWorkspaceLayout layout;
         [SerializeField] bool sourceExpanded;
@@ -30,6 +31,8 @@ namespace DCFApixels.WhimShader
         ShaderGraphPanelWorkspace workspace;
         WhimShaderParametersPanel parameterPanel;
         TextField source;
+        VisualElement settingsPanel;
+        double sourceRefreshAt = double.PositiveInfinity;
         Label status;
         double nextUpdate;
         bool rebuilding;
@@ -83,7 +86,7 @@ namespace DCFApixels.WhimShader
         public static WhimShaderWindow Open(string path)
         {
             foreach (var existing in Resources.FindObjectsOfTypeAll<WhimShaderWindow>())
-                if (existing.assetPath == path) { existing.Show(); existing.Focus(); return existing; }
+                if (existing.AuthoringPath == path) { existing.Show(); existing.Focus(); return existing; }
             var window = CreateInstance<WhimShaderWindow>();
             window.assetPath = path;
             window.titleContent = new GUIContent("WhimShader — " + Path.GetFileNameWithoutExtension(path), WhimShaderBranding.Icon);
@@ -96,6 +99,8 @@ namespace DCFApixels.WhimShader
 
         void OnEnable()
         {
+            document ??= new WhimShaderDocument();
+            assetPath = AuthoringPath;
             titleContent = new GUIContent(string.IsNullOrEmpty(assetPath) ? "WhimShader" : "WhimShader — " + Path.GetFileNameWithoutExtension(assetPath), WhimShaderBranding.Icon);
             Undo.undoRedoPerformed += OnUndoRedo;
             if (Graph == null && !string.IsNullOrEmpty(assetPath)) LoadGraph();
@@ -115,6 +120,7 @@ namespace DCFApixels.WhimShader
 
         void LoadGraph()
         {
+            assetPath = AuthoringPath;
             if (string.IsNullOrEmpty(assetPath) || !File.Exists(assetPath)) return;
             DisposeView();
             if (graphObject != null) DestroyImmediate(graphObject);
@@ -127,8 +133,16 @@ namespace DCFApixels.WhimShader
                 isSubGraph = assetPath.EndsWith(".shadersubgraph", StringComparison.OrdinalIgnoreCase),
                 messageManager = messages
             };
-            MultiJson.Deserialize(Graph, File.ReadAllText(assetPath));
-            Graph.OnEnable(); Graph.ValidateGraph();
+            MultiJson.Deserialize(Graph, document.Read(assetPath));
+            Graph.OnEnable(); WhimShaderStages.Prepare(Graph); Graph.ValidateGraph();
+        }
+
+        void OnProjectChange()
+        {
+            if (Graph == null || string.IsNullOrEmpty(assetPath) || assetPath == AuthoringPath) return;
+            assetPath = AuthoringPath;
+            titleContent = new GUIContent("WhimShader — " + Path.GetFileNameWithoutExtension(assetPath), WhimShaderBranding.Icon);
+            if (sourceExpanded) sourceRefreshAt = 0;
         }
 
         void DisposeView()
@@ -152,6 +166,7 @@ namespace DCFApixels.WhimShader
                 {
                     var upgraded = WhimShaderFunctions.UpgradeLegacy(Graph);
                     if (!ReferenceEquals(upgraded, Graph)) { Graph.OnDisable(); graphObject.graph = upgraded; }
+                    WhimShaderStages.Prepare(Graph);
                 }
                 rootVisualElement.AddToClassList("whimshader-shader-graph");
                 rootVisualElement.AddToClassList("whimshader-theme");
@@ -176,6 +191,7 @@ namespace DCFApixels.WhimShader
                 Graph.messageManager = messages;
                 var toolbar = new Toolbar();
                 toolbar.Add(new ToolbarButton(SaveGraph) { text = "Save" });
+                toolbar.Add(new ToolbarButton(SaveAs) { text = "Save As" });
                 toolbar.Add(new ToolbarButton(Compile) { text = "Compile" });
                 toolbar.Add(new ToolbarButton(ExportShader) { text = "Export ShaderLab" });
                 toolbar.Add(new ToolbarButton(CreateMaterial) { text = "Create Material" });
@@ -194,7 +210,7 @@ namespace DCFApixels.WhimShader
                 editor.saveRequested = SaveGraph;
                 editor.saveAsRequested = SaveAs;
                 editor.convertToSubgraphRequested = ToSubGraph;
-                editor.isCheckedOut = () => true;
+                editor.isCheckedOut = () => AssetDatabase.IsOpenForEdit(AuthoringPath);
                 editor.showInProjectRequested = () => EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(assetPath));
                 var nativeToolbar = editor.Children().FirstOrDefault();
                 if (nativeToolbar is IMGUIContainer) nativeToolbar.RemoveFromHierarchy();
@@ -217,7 +233,9 @@ namespace DCFApixels.WhimShader
                 parameterPanel.SetSelectedNodeInspector(editor.inspectorView);
                 var inspector = parameterPanel.Inspector;
                 var catalog = BuildCatalog();
-                var settings = WhimShaderURP.BuildSettings(Graph, OnSettingsChanged);
+                settingsPanel = new VisualElement();
+                settingsPanel.style.flexGrow = 1;
+                RefreshSettingsPanel();
                 if (layout == null)
                 {
                     string saved = EditorPrefs.GetString("WhimShader.Workspace", "");
@@ -230,8 +248,8 @@ namespace DCFApixels.WhimShader
                     [ShaderGraphPanelKind.Parameters] = parameterPanel,
                     [ShaderGraphPanelKind.Nodes] = catalog,
                     [ShaderGraphPanelKind.Inspector] = inspector,
-                    [ShaderGraphPanelKind.ShaderSettings] = settings
-                }, layout, () => EditorPrefs.SetString("WhimShader.Workspace", JsonUtility.ToJson(layout)));
+                    [ShaderGraphPanelKind.ShaderSettings] = settingsPanel
+                }, layout, SaveWorkspace);
                 var code = new Foldout { text = "Generated HLSL", value = sourceExpanded };
                 code.AddToClassList("whimshader-generated-source");
                 status = new Label("Ready"); status.AddToClassList("whimshader-compile-status");
@@ -239,7 +257,8 @@ namespace DCFApixels.WhimShader
                 source = new TextField { multiline = true, isReadOnly = true };
                 source.style.height = 200;
                 code.Add(source);
-                code.RegisterValueChangedCallback(evt => { sourceExpanded = evt.newValue; if (evt.newValue) GenerateSource(); });
+                code.RegisterValueChangedCallback(evt => { sourceExpanded = evt.newValue; if (evt.newValue) RefreshSource(); });
+                if (sourceExpanded) sourceRefreshAt = 0;
                 rootVisualElement.Add(code);
                 editor.viewSettings.isBlackboardVisible = false;
                 editor.viewSettings.isInspectorVisible = true;
@@ -287,6 +306,7 @@ namespace DCFApixels.WhimShader
                 if (node.userData is WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata ||
                     node.resolvedStyle.display == DisplayStyle.None || node.GetFirstAncestorOfType<ContextView>() != null) continue;
                 Rect bounds = node.GetPosition();
+                if (!float.IsFinite(bounds.xMax) || !float.IsFinite(bounds.yMax)) continue;
                 if (node.Query<PortInputView>().ToList().Any(input => input.visible)) bounds.xMin -= 236;
                 if (total.HasValue)
                 {
@@ -303,6 +323,22 @@ namespace DCFApixels.WhimShader
             view.UpdateViewTransform(available.center - rectangle.center * scale, Vector3.one * scale);
         }
 
+        void RefreshSettingsPanel()
+        {
+            if (settingsPanel == null) return;
+            settingsPanel.Clear();
+            settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged));
+        }
+
+        void RefreshReplacedGraph()
+        {
+            WhimShaderStages.Prepare(Graph);
+            RefreshSettingsPanel();
+            parameterPanel?.Refresh();
+            nodePalette?.Invalidate();
+            if (sourceExpanded) sourceRefreshAt = 0;
+        }
+
         void OnSettingsChanged()
         {
             nodePalette?.Invalidate();
@@ -314,9 +350,15 @@ namespace DCFApixels.WhimShader
 
         void OnUndoRedo() { nextUpdate = 0; }
 
+        void SaveWorkspace()
+        {
+            if (!validationWindow) EditorPrefs.SetString("WhimShader.Workspace", JsonUtility.ToJson(layout));
+        }
+
         void Update()
         {
             if (editor == null || Graph == null || rebuilding || EditorApplication.timeSinceStartup < nextUpdate) return;
+            long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
             nextUpdate = EditorApplication.timeSinceStartup + .05;
             bool undo = graphObject.wasUndoRedoPerformed;
             if (undo)
@@ -324,21 +366,29 @@ namespace DCFApixels.WhimShader
                 editor.HandleGraphChanges(true); Graph.ClearChanges();
                 graphObject.HandleUndoRedo();
                 editor.inspectorView.RefreshInspectables();
-                parameterPanel?.Refresh();
+                RefreshReplacedGraph();
             }
             if (graphObject.isDirty || undo)
             {
                 hasUnsavedChanges = true;
                 graphObject.isDirty = false;
-                editor.previewManager.UpdateMasterPreview(ModificationScope.Topological);
+                // Native HandleGraphChanges already propagates rewires and node edits to the master
+                // when a block or Sub Graph output is downstream of the changed input.
+                if (undo || Graph.addedInputs.Any() || Graph.removedInputs.Any() ||
+                    !(Graph.addedEdges.Any() || Graph.removedEdges.Any() || previewService?.HasNodeChanges == true))
+                    editor.previewManager.UpdateMasterPreview(ModificationScope.Topological);
                 if (status != null) status.text = "Modified";
+                if (sourceExpanded) sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
             }
+            foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
             editor.HandleGraphChanges(undo);
             WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
             nodePalette?.RefreshIfNeeded();
             UpdatePreviews();
             HideMetadataNodes();
             Graph.ClearChanges();
+            if (sourceExpanded && EditorApplication.timeSinceStartup >= sourceRefreshAt) RefreshSource();
+            measureUpdate?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
 
         void HideMetadataNodes()
@@ -348,13 +398,19 @@ namespace DCFApixels.WhimShader
                     view.style.display = DisplayStyle.None;
         }
 
+        void RefreshSource()
+        {
+            try { GenerateSource(); }
+            catch (Exception error) { source?.SetValueWithoutNotify("// " + error.Message); }
+        }
+
         string GenerateSource()
         {
+            sourceRefreshAt = double.PositiveInfinity;
             Graph.ValidateGraph();
-            if (Graph.isSubGraph) return "// Sub Graph functions are generated by their parent graph.";
-            var generator = new Generator(Graph, Graph.outputNode, GenerationMode.ForReals,
-                "WhimShader/" + Path.GetFileNameWithoutExtension(assetPath), humanReadable: true);
-            string text = generator.generatedShader;
+            string text = Graph.isSubGraph ? "// Sub Graph functions are generated by their parent graph." :
+                new Generator(Graph, Graph.outputNode, GenerationMode.ForReals,
+                    "WhimShader/" + Path.GetFileNameWithoutExtension(AuthoringPath), humanReadable: true).generatedShader;
             source?.SetValueWithoutNotify(text);
             return text;
         }
@@ -363,24 +419,47 @@ namespace DCFApixels.WhimShader
         {
             try
             {
-                GenerateSource(); SaveGraph();
-                var shader = AssetDatabase.LoadAssetAtPath<Shader>(assetPath);
+                GenerateSource(); SaveGraphCore();
+                sourceRefreshAt = double.PositiveInfinity;
                 bool invalid = messages.HasSeverity(_ => true, UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error);
-                var diagnostics = shader == null ? Array.Empty<UnityEditor.ShaderMessage>() : ShaderUtil.GetShaderMessages(shader);
-                invalid |= diagnostics.Any(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error);
+                invalid |= !ValidImport(assetPath, Graph.isSubGraph);
                 if (status != null) status.text = invalid ? "Compilation failed — inspect node diagnostics" : "Compiled successfully";
             }
-            catch (Exception error) { if (status != null) status.text = error.Message; Debug.LogException(error); }
+            catch (Exception error) { ShowFailure(error); }
         }
 
-        public override void SaveChanges() { SaveGraph(); base.SaveChanges(); }
+        internal static bool ValidImport(string path, bool subGraph)
+        {
+            if (subGraph) return AssetDatabase.LoadAssetAtPath<SubGraphAsset>(path) is { isValid: true };
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            return shader != null && shader.isSupported && WhimShaderMaterialMetadata.Find(shader) is { generationFailed: false } &&
+                !ShaderUtil.ShaderHasError(shader) &&
+                !ShaderUtil.GetShaderMessages(shader).Any(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error);
+        }
+
+        void ShowFailure(Exception error)
+        {
+            if (status != null) status.text = error.Message;
+            ShowNotification(new GUIContent(error.Message));
+            if (error is not IOException) Debug.LogException(error);
+        }
+
+        public override void SaveChanges() { SaveGraphCore(); base.SaveChanges(); }
         public override void DiscardChanges() { LoadGraph(); CreateGUI(); base.DiscardChanges(); }
 
         void SaveGraph()
         {
-            if (Graph == null || string.IsNullOrEmpty(assetPath)) return;
-            WriteAtomic(assetPath, MultiJson.Serialize(Graph));
-            AssetDatabase.ImportAsset(assetPath);
+            try { SaveGraphCore(); }
+            catch (Exception error) { ShowFailure(error); }
+        }
+
+        internal void SaveGraphCore()
+        {
+            if (Graph == null || string.IsNullOrEmpty(assetPath)) throw new IOException("No open graph.");
+            OnProjectChange();
+            document.Save(assetPath, MultiJson.Serialize(Graph));
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+            if (sourceExpanded) sourceRefreshAt = 0;
             graphObject.isDirty = false; hasUnsavedChanges = false;
         }
 
@@ -389,6 +468,9 @@ namespace DCFApixels.WhimShader
             string extension = Graph.isSubGraph ? "shadersubgraph" : "whimshader";
             string path = EditorUtility.SaveFilePanelInProject("Save Graph As", Path.GetFileNameWithoutExtension(assetPath), extension, "Choose a graph file.");
             if (string.IsNullOrEmpty(path)) return;
+            if (string.Equals(path, AuthoringPath, StringComparison.OrdinalIgnoreCase)) { SaveGraph(); return; }
+            if (Resources.FindObjectsOfTypeAll<WhimShaderWindow>().Any(w => w.AuthoringPath == path))
+            { ShowFailure(new IOException("The destination graph is open in another window.")); return; }
             WriteAtomic(path, MultiJson.Serialize(Graph)); AssetDatabase.ImportAsset(path); Open(path);
         }
 
@@ -397,30 +479,39 @@ namespace DCFApixels.WhimShader
             if (Graph.isSubGraph) return;
             string path = EditorUtility.SaveFilePanelInProject("Export ShaderLab", Path.GetFileNameWithoutExtension(assetPath), "shader", "Choose a ShaderLab file.");
             if (string.IsNullOrEmpty(path)) return;
+            ExportShaderTo(path);
+        }
+
+        internal void ExportShaderTo(string path)
+        {
             Graph.ValidateGraph();
             var generator = new Generator(Graph, Graph.outputNode, GenerationMode.ForReals,
                 "WhimShader/" + Path.GetFileNameWithoutExtension(path), humanReadable: true);
             WriteAtomic(path, generator.generatedShader); AssetDatabase.ImportAsset(path);
             var shaderImporter = AssetImporter.GetAtPath(path) as ShaderImporter;
+            var previous = WhimShaderMaterialMetadata.FindExport(path);
+            var bindings = new List<WhimShaderMaterialMetadata.ExportedLut>();
             if (shaderImporter != null)
             {
                 // Includes texture constants and promoted subgraph resources as well as
                 // Texture2D/3D/array/cubemap properties, exactly as the native generator collected them.
                 var textures = generator.allGeneratedShaders.First().assignedTextures
-                    .GroupBy(t => t.name).ToDictionary(g => g.Key,
-                        g => EditorUtility.EntityIdToObject(g.Last().textureId) as Texture);
-                foreach (var lut in WhimLutGraphProperties.ExportDefaults(Graph, Path.GetDirectoryName(path).Replace('\\', '/')))
+                    ?.GroupBy(t => t.name).ToDictionary(g => g.Key,
+                        g => EditorUtility.EntityIdToObject(g.Last().textureId) as Texture) ?? new Dictionary<string, Texture>();
+                foreach (var lut in WhimLutGraphProperties.ExportDefaults(Graph, Path.GetDirectoryName(path).Replace('\\', '/'),
+                    previous != null && previous.exportShaderGuid == AssetDatabase.AssetPathToGUID(path) ? previous.exportedLuts : null, bindings))
                     textures[lut.PropertyName] = lut.Texture;
                 shaderImporter.SetDefaultTextures(textures.Keys.ToArray(), textures.Values.ToArray());
                 shaderImporter.SaveAndReimport();
             }
-            WhimShaderMaterialMetadata.ExportMetadata(Graph, path);
+            WhimShaderMaterialMetadata.ExportMetadata(Graph, path, bindings);
         }
 
         void CreateMaterial()
         {
             if (Graph.isSubGraph) return;
-            SaveGraph();
+            try { SaveGraphCore(); }
+            catch (Exception error) { ShowFailure(error); return; }
             var shader = AssetDatabase.LoadAssetAtPath<Shader>(assetPath);
             if (shader == null) throw new InvalidOperationException("The graph has no compiled shader.");
             string path = AssetDatabase.GenerateUniqueAssetPath(Path.ChangeExtension(assetPath, ".mat"));
@@ -430,13 +521,14 @@ namespace DCFApixels.WhimShader
             Selection.activeObject = material;
         }
 
-        internal static void WriteAtomic(string path, string contents)
+        internal static void WriteAtomic(string path, string contents, WhimShaderDocument document = null, bool createOnly = false)
         {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 File.WriteAllText(temporary, contents, new System.Text.UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(temporary, path, null);
+                document?.Check(path);
+                if (!createOnly && (document != null || File.Exists(path))) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

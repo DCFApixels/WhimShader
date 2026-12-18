@@ -29,7 +29,16 @@ namespace DCFApixels.WhimShader
         [SerializeField] internal WhimShaderParameterLayout layout;
         [SerializeField] internal List<WhimShaderMaterialParameter> parameters = new();
         [SerializeField] internal List<string> otherInputReferences = new();
+        [Serializable]
+        internal sealed class ExportedLut
+        {
+            public string propertyId;
+            public WhimLutAsset asset;
+        }
+        [SerializeField] internal string exportShaderGuid;
+        [SerializeField] internal List<ExportedLut> exportedLuts = new();
         [SerializeField] internal bool unlit;
+        [SerializeField] internal bool generationFailed;
         internal bool Supported => version == WhimShaderParameterLayout.CurrentVersion && layout?.Supported == true;
 
         // Importer hook: call once per import, after graph validation and LUT baking; before graph.OnDisable().
@@ -76,7 +85,14 @@ namespace DCFApixels.WhimShader
         // AssetDatabase path, e.g. Assets/Shaders/Foo.shader.whimshader-layout.asset.
         internal static string ExportMetadataPath(string shaderPath) => shaderPath.Replace('\\', '/') + ExportSuffix;
 
-        internal static WhimShaderMaterialMetadata ExportMetadata(GraphData graph, string shaderPath)
+        // LoadAssetAtPath<T> skips objects hidden from the Project view.
+        internal static WhimShaderMaterialMetadata FindExport(string shaderPath)
+        {
+            string path = ExportMetadataPath(shaderPath);
+            return File.Exists(path) ? AssetDatabase.LoadAllAssetsAtPath(path).OfType<WhimShaderMaterialMetadata>().FirstOrDefault() : null;
+        }
+
+        internal static WhimShaderMaterialMetadata ExportMetadata(GraphData graph, string shaderPath, List<ExportedLut> luts = null)
         {
             if (string.IsNullOrWhiteSpace(shaderPath)) throw new ArgumentException("A shader asset path is required.", nameof(shaderPath));
             shaderPath = shaderPath.Replace('\\', '/');
@@ -87,12 +103,14 @@ namespace DCFApixels.WhimShader
             string path = ExportMetadataPath(shaderPath);
             if (!AssetDatabase.IsValidFolder(Path.GetDirectoryName(path)?.Replace('\\', '/')))
                 throw new DirectoryNotFoundException("Shader export folder does not exist: " + path);
-            var existing = AssetDatabase.LoadMainAssetAtPath(path);
+            var existing = AssetDatabase.LoadMainAssetAtPath(path) ?? FindExport(shaderPath);
             if (existing != null && existing is not WhimShaderMaterialMetadata || existing == null && File.Exists(path))
                 throw new InvalidOperationException("Refusing to replace an unrelated or unreadable metadata asset: " + path);
             var snapshot = CreateMetadata(graph);
             try
             {
+                snapshot.exportShaderGuid = AssetDatabase.AssetPathToGUID(shaderPath);
+                if (luts != null) snapshot.exportedLuts = luts;
                 if (existing is WhimShaderMaterialMetadata metadata)
                 {
                     // Retain the existing sidecar's GUID and object identity.
@@ -116,7 +134,7 @@ namespace DCFApixels.WhimShader
             foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
                 if (asset is WhimShaderMaterialMetadata metadata) return metadata;
             return path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)
-                ? AssetDatabase.LoadAssetAtPath<WhimShaderMaterialMetadata>(ExportMetadataPath(path)) : null;
+                ? FindExport(path) : null;
         }
     }
 }

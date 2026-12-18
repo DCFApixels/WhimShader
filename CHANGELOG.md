@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- WhimShader preview updates now follow changed inputs through their dependent branches when connecting or disconnecting nodes. Independent previews stay cached, including the final image for edits outside the output path. Reusing a native preview material no longer consumes a shader build slot.
+
+- Fixed shared vertex and fragment branches and kept derivative-dependent nodes, including Rounded Polygon, out of vertex paths. The authoring API now rejects undefined enum values and ambiguous unsaved creation requests.
+- Graph windows follow asset renames by GUID. Save and API writes detect external changes, deletion and read-only files. Save As can preserve an unsaved copy.
+- Refreshed Shader Settings after Undo, Redo and live graph replacement. Expanded Generated HLSL follows edits. Compile checks the imported shader or Sub Graph and detects the error-shader fallback.
+- Preserved Sub Graph identity when upgrading or checking Custom Functions. Repeated ShaderLab exports reuse tracked default LUTs and unrelated Undo operations skip unchanged LUTs.
+- Added isolated editor regression checks and a repeatable [UI and preview benchmark](Documentation~/Performance.md). On the 28-node test graph, 20 rewires required 78 preview draws, down from 500. All 80 pixel comparisons matched.
+- Kept WhimShader's Custom Function node and inspector changes local to WhimShader. Unity Shader Graph retains its own Custom Function entry and editor.
+
 - Allowed project-specific Whim Surface subtargets to customize pass setup while retaining the standard Shader Settings panel.
 - Terminated Unity metadata files with newlines so their final YAML keys import correctly.
 

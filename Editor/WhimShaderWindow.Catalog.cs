@@ -54,8 +54,13 @@ namespace DCFApixels.WhimShader
         internal static IEnumerable<NodeEntry> CatalogEntries(SearcherProvider provider, GraphData graph)
         {
             foreach (var entry in provider.currentNodeEntries)
-                if (entry.node.GetType() != typeof(CustomFunctionNode))
-                    yield return entry;
+            {
+                if (entry.node.GetType() == typeof(CustomFunctionNode)) continue;
+                WhimShaderStages.Prepare(entry.node);
+                if (entry.compatibleSlotId >= 0 && provider.connectedPort?.slot is { } connected &&
+                    !WhimShaderStages.Compatible(connected, entry.node.FindSlot<MaterialSlot>(entry.compatibleSlotId))) continue;
+                yield return entry;
+            }
 
             if (provider.target is ContextView)
                 yield break;
@@ -73,7 +78,7 @@ namespace DCFApixels.WhimShader
             }
 
             foreach (var slot in function.GetSlots<MaterialSlot>())
-                if (slot.IsCompatibleWith(connectedSlot) && slot.IsCompatibleStageWith(connectedSlot))
+                if (slot.IsCompatibleWith(connectedSlot) && WhimShaderStages.Compatible(slot, connectedSlot))
                     yield return new NodeEntry { node = function, title = title, compatibleSlotId = slot.id, slotName = slot.displayName };
         }
 
@@ -165,8 +170,11 @@ namespace DCFApixels.WhimShader
         bool CreateNodeChoice(object choice, Vector2 position, ContextView context = null, ShaderPort connectedPort = null)
         {
             if (!Editable || choice is not CatalogChoice candidate) return false;
-            graphObject.RegisterCompleteObjectUndo("Create " + candidate.entry.node.name);
             var node = catalogProvider.CopyNodeForGraph(candidate.entry.node);
+            WhimShaderStages.Prepare(node);
+            if (connectedPort?.slot is { } connected && candidate.entry.compatibleSlotId >= 0 &&
+                !WhimShaderStages.Compatible(connected, node.FindSlot<MaterialSlot>(candidate.entry.compatibleSlotId))) return false;
+            graphObject.RegisterCompleteObjectUndo("Create " + candidate.entry.node.name);
             if (node is BlockNode block)
             {
                 if (context == null) return false;
@@ -221,6 +229,18 @@ namespace DCFApixels.WhimShader
                 rowHeight: item => ShaderGraphCatalogThumbnails.Height(CatalogAppearance((SearchTreeEntry)item.data, item.text).kind, 20));
         }
 
+        internal bool ConnectPorts(MaterialSlot a, MaterialSlot b)
+        {
+            if (Graph == null || a?.owner?.owner != Graph || b?.owner?.owner != Graph ||
+                !a.IsCompatibleWith(b) || !WhimShaderStages.Compatible(a, b)) return false;
+            var output = a.isOutputSlot ? a : b;
+            var input = a.isInputSlot ? a : b;
+            graphObject.RegisterCompleteObjectUndo("Connect Edge");
+            bool connected = Graph.Connect(output.slotReference, input.slotReference) != null;
+            nextUpdate = 0;
+            return connected;
+        }
+
         sealed class CatalogEdgeListener : IEdgeConnectorListener
         {
             readonly WhimShaderWindow window;
@@ -229,15 +249,17 @@ namespace DCFApixels.WhimShader
             {
                 var dragged = edge.output?.edgeConnector?.edgeDragHelper.draggedPort ?? edge.input?.edgeConnector?.edgeDragHelper.draggedPort;
                 if (dragged is not ShaderPort port || port.slot == null || window.editor == null) return;
+                // SG 17.7 can classify a valid second use of a shared branch as an
+                // outside drop because its port highlighter intersects both directions.
+                var hit = window.rootVisualElement.panel?.Pick(position);
+                var target = hit as ShaderPort ?? hit?.GetFirstAncestorOfType<ShaderPort>();
+                if (target != null && target != port && target.enabledInHierarchy &&
+                    window.ConnectPorts(port.slot, target.slot)) return;
                 window.OpenCreateNode(new NodeCreationContext { screenMousePosition = position + window.position.position }, port);
             }
             public void OnDrop(GraphView view, UnityEditor.Experimental.GraphView.Edge edge)
             {
-                var output = edge.output.GetSlot(); var input = edge.input.GetSlot();
-                if (output == null || input == null || window.Graph == null) return;
-                window.graphObject.RegisterCompleteObjectUndo("Connect Edge");
-                window.Graph.Connect(output.slotReference, input.slotReference);
-                window.nextUpdate = 0;
+                window.ConnectPorts(edge.output.GetSlot(), edge.input.GetSlot());
             }
         }
     }

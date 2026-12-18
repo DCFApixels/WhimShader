@@ -35,9 +35,14 @@ namespace DCFApixels.WhimShader
                 checks.Add("ShaderLab contains vertex, fragment and shadow passes");
                 string json = MultiJson.Serialize(graph);
                 var reopened = new GraphData { messageManager = new MessageManager() };
-                MultiJson.Deserialize(reopened, json); reopened.OnEnable(); reopened.ValidateGraph();
-                if (graph.edges.Count() != reopened.edges.Count() || graph.GetNodes<AbstractMaterialNode>().Count() != reopened.GetNodes<AbstractMaterialNode>().Count())
-                    throw new Exception("Graph roundtrip changed nodes or edges.");
+                MultiJson.Deserialize(reopened, json); reopened.OnEnable();
+                try
+                {
+                    reopened.ValidateGraph();
+                    if (graph.edges.Count() != reopened.edges.Count() || graph.GetNodes<AbstractMaterialNode>().Count() != reopened.GetNodes<AbstractMaterialNode>().Count())
+                        throw new Exception("Graph roundtrip changed nodes or edges.");
+                }
+                finally { reopened.OnDisable(); }
                 checks.Add("Native graph serialization roundtrip");
                 var derivative = new DDXNode(); graph.AddNode(derivative);
                 graph.Connect(value.GetSlotReference(0), derivative.GetSlotReference(0));

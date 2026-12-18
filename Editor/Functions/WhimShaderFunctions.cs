@@ -23,7 +23,7 @@ namespace DCFApixels.WhimShader
             string json = MultiJson.Serialize(original);
             json = Regex.Replace(json, "(\"m_Type\"\\s*:\\s*\")UnityEditor.ShaderGraph.CustomFunctionNode(\")",
                 "$1" + typeof(WhimShaderCustomFunctionNode).FullName + "$2");
-            var result = new GraphData { assetGuid = original.assetGuid, messageManager = new MessageManager() };
+            var result = new GraphData { assetGuid = original.assetGuid, isSubGraph = original.isSubGraph, messageManager = new MessageManager() };
             MultiJson.Deserialize(result, json); result.OnEnable();
             return result;
         }
@@ -184,11 +184,12 @@ namespace DCFApixels.WhimShader
             var candidate = node.draft.Clone();
             if (candidate.mode != WhimFunctionSource.Body) DiscoverPorts(candidate);
             Validate(candidate);
-            var graph = new GraphData { messageManager = new MessageManager() };
+            var graph = new GraphData { assetGuid = node.owner.assetGuid, isSubGraph = node.owner.isSubGraph, messageManager = new MessageManager() };
             Shader shader = null; Material material = null;
             try
             {
                 MultiJson.Deserialize(graph, MultiJson.Serialize(node.owner)); graph.OnEnable();
+                WhimShaderStages.Prepare(graph);
                 var copy = (WhimShaderCustomFunctionNode)graph.GetNodeFromId(node.objectId);
                 copy.ApplyUnchecked(candidate); graph.ValidateGraph();
                 // A texture/matrix output cannot be displayed as a preview color. Consume all

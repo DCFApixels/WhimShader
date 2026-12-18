@@ -9,6 +9,7 @@ namespace DCFApixels.WhimShader
     [InitializeOnLoad]
     public static class WhimLutMaterialStore
     {
+        static readonly Dictionary<EntityId, string> edited = new();
         static WhimLutMaterialStore() { Undo.undoRedoPerformed += RebakeAfterUndo; }
 
         public static WhimLutAsset Find(Texture texture)
@@ -125,15 +126,21 @@ namespace DCFApixels.WhimShader
             asset.Rebake();
             EditorUtility.SetDirty(asset);
             EditorUtility.SetDirty(asset.Texture);
-            if (asset.OwnerMaterial != null && asset.OwnerMaterial.GetTexture(asset.PropertyName) == asset.Texture)
+            if (asset.OwnerMaterial != null && asset.OwnerMaterial.HasProperty(asset.PropertyName) && asset.OwnerMaterial.GetTexture(asset.PropertyName) == asset.Texture)
                 WhimLutTexture.Bind(asset.OwnerMaterial, asset.PropertyName, asset.Texture);
+            edited[asset.GetEntityId()] = JsonUtility.ToJson(data);
         }
 
         static void RebakeAfterUndo()
         {
-            foreach (var asset in Resources.FindObjectsOfTypeAll<WhimLutAsset>())
-                if (asset != null && asset.Texture != null && AssetDatabase.IsMainAsset(asset) && AssetDatabase.IsOpenForEdit(asset))
-                    Rebake(asset);
+            if (edited.Count == 0) return;
+            foreach (var entry in new List<KeyValuePair<EntityId, string>>(edited))
+            {
+                var asset = EditorUtility.EntityIdToObject(entry.Key) as WhimLutAsset;
+                if (asset == null || asset.Texture == null) { edited.Remove(entry.Key); continue; }
+                if (entry.Value == JsonUtility.ToJson(asset.Data)) continue;
+                if (AssetDatabase.IsMainAsset(asset) && AssetDatabase.IsOpenForEdit(asset)) Rebake(asset);
+            }
         }
     }
 }

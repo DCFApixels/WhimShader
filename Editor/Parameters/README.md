@@ -34,7 +34,9 @@ The parent editor/importer in the same asmref can call these exact static method
 IReadOnlyList<WhimLutAsset> BakeForImport(GraphData graph, AssetImportContext context);
 void PreparePreview(GraphData graph);
 void ReleasePreview(GraphData graph);
-IReadOnlyList<WhimLutAsset> ExportDefaults(GraphData graph, string assetFolder);
+IReadOnlyList<WhimLutAsset> ExportDefaults(GraphData graph, string assetFolder,
+    IEnumerable<WhimShaderMaterialMetadata.ExportedLut> previous = null,
+    List<WhimShaderMaterialMetadata.ExportedLut> bindings = null);
 ```
 
 Call `BakeForImport` once per import **after validation/promotion and before creating
@@ -74,8 +76,14 @@ name, and owning material persist. Undo restores data and rebakes pixels. Undoin
 the first material assignment can leave the created sidecar unreferenced; it is
 not automatically deleted. The metadata asset also has a native-field inspector.
 
-For standalone ShaderLab export, call `ExportDefaults(graph, existingAssetsFolder)`.
-It creates unique persistent data/texture assets without changing graph properties.
+The window stores exported LUT references by property ID in the exported shader's
+`.whimshader-layout.asset` file. A matching shader GUID and property ID allow an
+in-place update. An older export without this mapping creates a fresh default on
+its first re-export. Existing files are never claimed by matching filenames.
+
+For a standalone export without a previous mapping, call
+`ExportDefaults(graph, existingAssetsFolder)`. It creates unique persistent
+data and texture assets without changing graph properties.
 Use each result's `PropertyName` and `Texture` with `ShaderImporter.SetDefaultTextures`,
 then save/reimport the exported shader through the parent export flow. Include these
 assets in the export. `CollectExportAssets` returns native asset dependency paths

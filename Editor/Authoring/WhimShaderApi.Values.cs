@@ -82,6 +82,52 @@ namespace DCFApixels.WhimShader
             if (node is PropertyNode or SubGraphNode or CustomFunctionNode or BlockNode) return new JObject();
             return new JObject(JObject.Parse(JsonUtility.ToJson(node)).Properties().Where(p => !BaseFields.Contains(p.Name) && Simple(p.Value)).Select(p => new JProperty(p.Name, p.Value)));
         }
+        // JsonUtility represents enum settings as integers. Use the pinned SG types,
+        // including fields with different domains on different nodes.
+        static Type SettingEnum(AbstractMaterialNode node, string field) => field switch
+        {
+            "m_Space" or "m_InputSpace" or "m_NormalOutputSpace" => typeof(CoordinateSpace),
+            "m_HueMode" => typeof(HueMode),
+            "m_BlendMode" when node is NormalBlendNode => typeof(NormalBlendMode),
+            "m_BlendMode" => typeof(UnityEditor.ShaderGraph.BlendMode),
+            "m_OutputSpace" => typeof(OutputSpace),
+            "m_NormalMapSpace" => typeof(NormalMapSpace),
+            "m_RedChannel" or "m_GreenChannel" or "m_BlueChannel" or "m_AlphaChannel" => typeof(TextureChannel),
+            "m_constant" => typeof(ConstantType),
+            "m_PositionSource" => typeof(PositionSource),
+            "m_ScreenSpaceType" => typeof(ScreenSpaceType),
+            "m_OutputChannel" => typeof(UVChannel),
+            "m_matrix" => typeof(TransformationMatrixType),
+            "m_MatrixType" => typeof(UnityMatrixType),
+            "m_Material" when node is MetalReflectanceNode => typeof(MetalMaterialType),
+            "m_DepthSamplingMode" => typeof(DepthSamplingMode),
+            "m_filter" => typeof(TextureSamplerState.FilterMode),
+            "m_wrap" => typeof(TextureSamplerState.WrapMode),
+            "m_aniso" => typeof(TextureSamplerState.Anisotropic),
+            "m_TextureType" when node is TerrainTexture => typeof(TerrainTexture.TextureType),
+            "m_TextureType" => typeof(UnityEditor.ShaderGraph.TextureType),
+            "m_MipSamplingMode" when node is SampleTexture3DNode => typeof(Texture3DMipSamplingMode),
+            "m_MipSamplingMode" when node is SampleElementTextureNode => typeof(ElementTextureMipSamplingMode),
+            "m_MipSamplingMode" => typeof(Texture2DMipSamplingMode),
+            "m_AddressMode" => typeof(SampleVirtualTextureNode.AddressMode),
+            "m_LodCalculation" => typeof(SampleVirtualTextureNode.LodCalculation),
+            "m_SampleQuality" => typeof(SampleVirtualTextureNode.QualityMode),
+            "m_ExponentialBase" => typeof(ExponentialBase),
+            "m_LogBase" => typeof(LogBase),
+            "m_ReciprocalMethod" => typeof(ReciprocalMethod),
+            "m_Axis" => typeof(MatrixAxis),
+            "m_RefractMode" => typeof(RefractMode),
+            "m_Unit" => typeof(RotationUnit),
+            "m_ConversionType" => typeof(ConversionType),
+            "m_HashType" when node is GradientNoiseNode => typeof(GradientNoiseNode.HashType),
+            "m_HashType" when node is NoiseNode => typeof(NoiseNode.HashType),
+            "m_HashType" when node is VoronoiNode => typeof(VoronoiNode.HashType),
+            "m_ClampType" => typeof(ClampType),
+            "m_ComparisonType" => typeof(ComparisonType),
+            "m_Channel" => typeof(Channel),
+            "m_BufferType" => typeof(UnityEditor.Rendering.Universal.UniversalSampleBufferNode.BufferType),
+            _ => null
+        };
         static void Configure(AbstractMaterialNode node, JObject settings)
         {
             var available = Configuration(node); var patch = new JObject();
@@ -91,6 +137,8 @@ namespace DCFApixels.WhimShader
                 Require(matches.Length == 1, "Unknown setting '" + field.Name + "' on " + node.name + ". Use Catalog(node) for available settings.");
                 var expected = matches[0];
                 Require(Simple(field.Value) && (expected.Value.Type == field.Value.Type || expected.Value.Type == JTokenType.Float && field.Value.Type == JTokenType.Integer), "Wrong setting type: " + field.Name);
+                if (expected.Value.Type == JTokenType.Integer && SettingEnum(node, expected.Name) is Type domain)
+                    Require(Enum.IsDefined(domain, (int)field.Value), "Invalid " + field.Name + " on " + node.name + ". Expected " + string.Join(" / ", Enum.GetNames(domain)) + ".");
                 foreach (var v in field.Value is JContainer c ? c.Descendants().OfType<JValue>() : new[] { (JValue)field.Value })
                     if (v.Type is JTokenType.Float or JTokenType.Integer) Numbers(v, 1);
                 patch[expected.Name] = field.Value;

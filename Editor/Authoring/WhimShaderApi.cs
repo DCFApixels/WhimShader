@@ -65,7 +65,7 @@ namespace DCFApixels.WhimShader
             foreach (var p in value.Properties()) Require(names.Contains(p.Name), "Unknown field: " + p.Name);
         }
         internal static string Revision(GraphData graph) => Hash(MultiJson.Serialize(graph));
-        static string Hash(string text) { using var sha = SHA256.Create(); return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "").ToLowerInvariant(); }
+        internal static string Hash(string text) { using var sha = SHA256.Create(); return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "").ToLowerInvariant(); }
         static string Normalize(string name) => new string((name ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         static string PathOf(NodeEntry e) => string.Join("/", WhimShaderWindow.CatalogPath(e));
 
@@ -98,6 +98,7 @@ namespace DCFApixels.WhimShader
             internal readonly GraphData graph;
             internal readonly WhimShaderWindow window;
             internal readonly string path;
+            internal readonly WhimShaderDocument document = new();
             readonly bool owns;
             internal Session(string path, bool create)
             {
@@ -111,16 +112,16 @@ namespace DCFApixels.WhimShader
                 window = Resources.FindObjectsOfTypeAll<WhimShaderWindow>().SingleOrDefault(w => string.Equals(w.AuthoringPath, path, StringComparison.OrdinalIgnoreCase));
                 if (window != null) { window.AuthoringEnsureReady(); graph = window.Graph; return; }
                 Require(File.Exists(path), "Graph does not exist: " + path);
-                graph = Clone(null, File.ReadAllText(path), path.EndsWith(".shadersubgraph", StringComparison.OrdinalIgnoreCase));
+                graph = Clone(null, document.Read(path), path.EndsWith(".shadersubgraph", StringComparison.OrdinalIgnoreCase));
                 graph.assetGuid = AssetDatabase.AssetPathToGUID(path); owns = true;
             }
-            public void Dispose() { if (owns) { graph.OnDisable(); Object.DestroyImmediate(graph.owner); } }
+            public void Dispose() { if (owns) Object.DestroyImmediate(graph.owner); }
         }
         internal static GraphData Clone(GraphData original, string json = null, bool subgraph = false)
         {
             var graph = new GraphData { assetGuid = original?.assetGuid, isSubGraph = original?.isSubGraph ?? subgraph, messageManager = new MessageManager() };
             var owner = ScriptableObject.CreateInstance<GraphObject>(); owner.hideFlags = HideFlags.HideAndDontSave; owner.graph = graph;
-            try { MultiJson.Deserialize(graph, json ?? MultiJson.Serialize(original)); graph.OnEnable(); graph.ValidateGraph(); return graph; }
+            try { MultiJson.Deserialize(graph, json ?? MultiJson.Serialize(original)); graph.OnEnable(); WhimShaderStages.Prepare(graph); graph.ValidateGraph(); return graph; }
             catch { Object.DestroyImmediate(owner); throw; }
         }
         static string AssetPath(string path)
@@ -148,6 +149,7 @@ namespace DCFApixels.WhimShader
             bool create = op == "create", dryRun = (bool?)request["dryRun"] ?? false;
             if (create)
             {
+                Require(request["save"] == null || (bool)request["save"] || dryRun, "Create requires saving. Use dryRun:true to validate without writing.");
                 Require(path.EndsWith(".whimshader", StringComparison.OrdinalIgnoreCase), "create currently writes .whimshader; existing Sub Graphs can be inspected and patched.");
                 Require(!File.Exists(path) && !File.Exists(path + ".meta"), "Create never overwrites an asset.", "already_exists");
                 Require(AssetDatabase.IsValidFolder(Path.GetDirectoryName(path).Replace('\\', '/')), "Destination folder must already exist.");
@@ -183,14 +185,20 @@ namespace DCFApixels.WhimShader
                 if (!dryRun)
                 {
                     if (session.window != null) { session.window.AuthoringApply(candidate, save, op == "arrange"); next = Revision(session.window.Graph); }
-                    else { WhimShaderWindow.WriteAtomic(path, MultiJson.Serialize(candidate)); AssetDatabase.ImportAsset(path); }
+                    else
+                    {
+                        string json = MultiJson.Serialize(candidate);
+                        if (create) WhimShaderWindow.WriteAtomic(path, json, createOnly: true);
+                        else session.document.Save(path, json);
+                        AssetDatabase.ImportAsset(path);
+                    }
                 }
                 return new JObject { ["path"] = path, ["revision"] = dryRun ? revision : next, ["dryRun"] = dryRun,
                     ["saved"] = !dryRun && save, ["nodes"] = candidate.GetNodes<AbstractMaterialNode>().Count(WhimShaderArrangement.Visible),
                     ["edges"] = candidate.edges.Count(), ["arranged"] = arranged,
                     ["ids"] = new JObject(Names(candidate).Select(p => new JProperty(p.Key, p.Value))), ["diagnostics"] = new JArray(errors) };
             }
-            finally { candidate.OnDisable(); Object.DestroyImmediate(candidate.owner); }
+            finally { Object.DestroyImmediate(candidate.owner); }
         }
 
         static Dictionary<string, string> Names(GraphData graph) => graph.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault()?.authoringNames?
@@ -204,7 +212,7 @@ namespace DCFApixels.WhimShader
             metadata.authoringNames.RemoveAll(n => n.name == alias || graph.GetNodeFromId(n.nodeId) == null);
             metadata.authoringNames.Add(new() { name = alias, nodeId = node.objectId });
         }
-        static AbstractMaterialNode Resolve(GraphData graph, string id)
+        internal static AbstractMaterialNode Resolve(GraphData graph, string id)
         {
             Require(!string.IsNullOrEmpty(id), "Missing node ID.");
             string actual = Names(graph).TryGetValue(id, out var named) ? named : id;
@@ -244,7 +252,7 @@ namespace DCFApixels.WhimShader
         static void Connect(GraphData graph, MaterialSlot source, MaterialSlot destination)
         {
             Require(source.IsCompatibleWith(destination), "Incompatible ports: " + source.owner.name + "." + source.RawDisplayName() + " -> " + destination.owner.name + "." + destination.RawDisplayName());
-            Require(source.IsCompatibleStageWith(destination) && destination.IsCompatibleStageWith(source), "Connection crosses incompatible vertex/fragment stages.");
+            Require(WhimShaderStages.Compatible(source, destination), "Connection crosses incompatible vertex/fragment stages.");
             Require(graph.Connect(source.slotReference, destination.slotReference) != null, "Connection would create a cycle or is invalid.");
         }
         static void Input(GraphData graph, MaterialSlot port, JToken value)
@@ -295,6 +303,7 @@ namespace DCFApixels.WhimShader
                     Require(WhimShaderArrangement.Visible(n) && n is not BlockNode, "Protected node.");
                     if (spec["settings"] is JObject config) Configure(n, config);
                     if (spec["function"] is JObject function) Function(n, function);
+                    WhimShaderStages.Prepare(n);
                     var draw = n.drawState;
                     if (spec["expanded"] != null) draw.expanded = (bool)spec["expanded"];
                     if (spec["position"] != null) { var v = Numbers(spec["position"], 2); draw.position = new Rect(new Vector2(v[0], v[1]), draw.position.size); }

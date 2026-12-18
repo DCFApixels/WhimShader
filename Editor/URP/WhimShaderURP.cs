@@ -79,8 +79,6 @@ namespace DCFApixels.WhimShader
             {
                 target.customEditorGUI = WhimShaderMaterialGUI.CustomEditorName;
                 graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
-                graph.ValidateGraph();
-                foreach (var node in graph.GetNodes<AbstractMaterialNode>()) node.Dirty(ModificationScope.Graph);
                 changed?.Invoke();
                 // Native fields conditionally appear when surface options change.
                 root.schedule.Execute(Rebuild);

@@ -69,6 +69,8 @@ The serialized graph uses Unity's native MultiJson format and node versions. Whi
 
 ## Validation
 
+See [Editor reliability and preview measurements](Documentation~/Performance.md) for the scoped regression suite, deterministic graph, timing definitions and Pipeline commands.
+
 Explicit Editor checks live in `Editor/Validation`, `Editor/URP/WhimShaderURPValidation.cs` and `Editor/Parameters/WhimLutValidation.cs`. They cover stage validation, graph serialization, lighting and clipping on GPU, LUT sampling in both stages, parameter copy-on-write, Undo/Redo and resource export. They do not run on import. Tests may create isolated fixtures under `Assets/WhimShaderValidation`; they do not change the user's scenes or pipeline settings.
 
 The initial Unity validation passed 6 graph/stage checks, 6 document/presentation checks, 9 LUT checks and all 32 tested URP pass compilations. The copied Height renderer matched WhimTex in 232 configurations (696 GPU comparisons; maximum difference 0). Image/Height/3D, output selection, alpha, preview collapse, save/reopen and idle render counters were checked on isolated graphs.

@@ -14,7 +14,7 @@ namespace DCFApixels.WhimShader
 {
     public sealed partial class WhimShaderWindow
     {
-        internal string AuthoringPath => assetPath;
+        internal string AuthoringPath => document.Resolve(assetPath);
         internal void AuthoringEnsureReady()
         {
             WhimShaderApi.Require(Graph != null && !rebuilding, "Graph window is rebuilding.", "editor_busy");
@@ -22,7 +22,7 @@ namespace DCFApixels.WhimShader
             WhimShaderApi.Require(GUIUtility.hotControl == 0 && !EditorGUIUtility.editingTextField &&
                 rootVisualElement.panel?.GetCapturingElement(PointerId.mousePointerId) == null &&
                 !(focus is TextElement { isSelectable: true }), "Finish the active graph gesture or text edit first.", "editor_busy");
-            if (graphObject.wasUndoRedoPerformed) { graphObject.HandleUndoRedo(); nextUpdate = 0; }
+            if (graphObject.wasUndoRedoPerformed) { nextUpdate = 0; Update(); }
         }
         internal Dictionary<string, WhimShaderArrangement.Geometry> AuthoringGeometry()
         {
@@ -48,6 +48,7 @@ namespace DCFApixels.WhimShader
         internal void AuthoringApply(GraphData candidate, bool save, bool positionsOnly = false)
         {
             AuthoringEnsureReady();
+            if (save) document.Check(AuthoringPath);
             Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup();
             graphObject.RegisterCompleteObjectUndo("Author Shader Graph");
             if (positionsOnly)
@@ -68,12 +69,12 @@ namespace DCFApixels.WhimShader
                 MultiJson.Deserialize(replacement, MultiJson.Serialize(candidate));
                 Graph.ReplaceWith(replacement);
                 Graph.OnEnable();
-                parameterPanel?.Refresh(); nodePalette?.Invalidate();
+                RefreshReplacedGraph();
             }
             graphObject.isDirty = true; hasUnsavedChanges = true;
             nextUpdate = 0;
             Undo.CollapseUndoOperations(group);
-            if (save) SaveGraph();
+            if (save) SaveGraphCore();
         }
         internal void ArrangeNodes(bool all)
         {

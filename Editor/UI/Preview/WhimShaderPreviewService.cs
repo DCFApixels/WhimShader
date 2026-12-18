@@ -26,7 +26,7 @@ namespace DCFApixels.WhimShader
         readonly HashSet<AbstractMaterialNode> watched = new();
         readonly HashSet<AbstractMaterialNode> current = new();
         readonly List<AbstractMaterialNode> removed = new();
-        readonly Stack<AbstractMaterialNode> dependencyStack = new();
+        readonly HashSet<AbstractMaterialNode> affected = new();
         readonly List<MaterialSlot> finalSlots = new();
         readonly Entry final;
         readonly Action changed;
@@ -45,11 +45,14 @@ namespace DCFApixels.WhimShader
         internal int ShaderBuildCount { get; private set; }
         internal int RawRenderCount { get; private set; }
         internal int DisplayRenderCount { get; private set; }
+        internal int DisplayRevision(AbstractMaterialNode node) => node == null ? final.revision :
+            entries.TryGetValue(node, out var entry) ? entry.revision : 0;
         internal int OwnedTextureCount => (final.raw != null ? 1 : 0) + (final.display != null ? 1 : 0) +
             entries.Values.Sum(e => (e.raw != null ? 1 : 0) + (e.display != null ? 1 : 0));
         internal int NodePreviewCount => entries.Count;
         internal int PresentationPreviewCount => presentation.Previews.Count();
         internal string FinalError => final.error;
+        internal bool HasNodeChanges { get; private set; }
         internal bool IsPreviewVisible(AbstractMaterialNode node) => node == null ? final.Visible :
             entries.TryGetValue(node, out var entry) && entry.Visible;
 
@@ -143,10 +146,40 @@ namespace DCFApixels.WhimShader
                 if (entries.Remove(node, out var entry)) entry.Dispose();
                 topologyDirty = propertiesDirty = true;
             }
-            if (graph.addedEdges.Any() || graph.removedEdges.Any() || graph.addedInputs.Any() || graph.removedInputs.Any())
+            if (graph.addedInputs.Any() || graph.removedInputs.Any())
             {
                 topologyDirty = propertiesDirty = settingsDirty = true;
                 InvalidateAll(true);
+            }
+            else if (graph.addedEdges.Any() || graph.removedEdges.Any())
+                InvalidateConnections();
+        }
+
+        void InvalidateConnections()
+        {
+            // The consumer's expression changes, not the producer or its other consumers.
+            // Collect both deltas before traversing the resulting graph, even for disconnects.
+            propertiesDirty = true;
+            affected.Clear();
+            foreach (var edge in graph.removedEdges)
+                if (current.Contains(edge.inputSlot.node)) affected.Add(edge.inputSlot.node);
+            foreach (var edge in graph.addedEdges)
+                if (current.Contains(edge.inputSlot.node)) affected.Add(edge.inputSlot.node);
+            PreviewManager.PropagateNodes(affected, PreviewManager.PropagationDirection.Downstream, affected);
+            bool reachesOutput = false;
+            foreach (var node in affected)
+            {
+                if (node is BlockNode || node == graph.outputNode) reachesOutput = true;
+                if (entries.TryGetValue(node, out var entry)) Rewire(entry);
+            }
+            if (reachesOutput) Rewire(final);
+            if (graph.isSubGraph) settingsDirty = true;
+
+            void Rewire(Entry entry)
+            {
+                entry.Invalidate(true);
+                // A structural change already schedules a complete dependency refresh.
+                if (!topologyDirty) BuildDependencies(entry);
             }
         }
 
@@ -155,6 +188,7 @@ namespace DCFApixels.WhimShader
             if (disposed) return;
             if (node is WhimShaderNodePresentationMetadata) { settingsDirty = true; return; }
             if (scope == ModificationScope.Layout) return;
+            HasNodeChanges = true;
             bool code = scope == ModificationScope.Graph || scope == ModificationScope.Topological;
             propertiesDirty = true;
             topologyDirty |= code;
@@ -241,18 +275,16 @@ namespace DCFApixels.WhimShader
 
         void BuildDependencies(Entry entry)
         {
-            entry.dependencies.Clear(); dependencyStack.Clear(); entry.timed = false;
+            var dependencies = entry.dependencies;
+            dependencies.Clear();
             if (entry.isFinal && !graph.isSubGraph)
-                foreach (var block in graph.GetNodes<BlockNode>()) dependencyStack.Push(block);
-            else if (entry.node != null) dependencyStack.Push(entry.node);
-            while (dependencyStack.Count > 0)
-            {
-                var node = dependencyStack.Pop();
-                if (node == null || !entry.dependencies.Add(node)) continue;
-                entry.timed |= node.RequiresTime();
-                foreach (var slot in node.GetInputSlots<MaterialSlot>())
-                    foreach (var edge in graph.GetEdges(slot.slotReference)) dependencyStack.Push(edge.outputSlot.node);
-            }
+                foreach (var block in graph.GetNodes<BlockNode>()) dependencies.Add(block);
+            else if (entry.node != null) dependencies.Add(entry.node);
+            // Use the same implicit custom-interpolator links as native compilation.
+            PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
+            entry.timed = false;
+            foreach (var node in dependencies)
+                if (node.RequiresTime()) { entry.timed = true; break; }
         }
 
         /// <summary>Call after native HandleGraphChanges, before Graph.ClearChanges. Does not drive native rendering.</summary>
@@ -280,7 +312,7 @@ namespace DCFApixels.WhimShader
                 UpdateEntry(final, ref buildBudget);
                 foreach (var entry in entries.Values) UpdateEntry(entry, ref buildBudget);
             }
-            finally { updating = false; }
+            finally { HasNodeChanges = false; updating = false; }
         }
 
         bool RefreshProperties()
@@ -318,15 +350,16 @@ namespace DCFApixels.WhimShader
                 if (entry.compiling && !FinishCompilation(entry)) return;
                 if (entry.codeDirty)
                 {
-                    if (buildBudget == 0) { entry.Pending(); return; }
-                    buildBudget--;
+                    // Borrowing a ready native material submits no compilation.
+                    bool needsSource = NeedsOwnedSource(entry);
+                    if (needsSource && buildBudget == 0) { entry.Pending(); return; }
                     entry.codeDirty = false;
                     entry.error = null;
                     // Borrow the true URP material unless implicit/default Master Stack blocks need
                     // their private native MPB values. That case uses native generation + its public
                     // temporaryBlocks result, with our own matching shader/material and properties.
-                    entry.ownsSource = NeedsOwnedSource(entry);
-                    if (entry.ownsSource) BuildShader(entry);
+                    entry.ownsSource = needsSource;
+                    if (needsSource) { buildBudget--; BuildShader(entry); }
                     else
                     {
                         entry.ReleaseShader();
@@ -353,7 +386,7 @@ namespace DCFApixels.WhimShader
                         entry.settings.heightChannel, entry.settings.heightScale, entry.settings.heightTexture,
                         entry.settings.highlightOutOfRange, encodeGamma: entry.isFinal,
                         canvasSize: new Vector2Int(entry.raw.width, entry.raw.height));
-                    DisplayRenderCount++; entry.displayDirty = false;
+                    DisplayRenderCount++; entry.revision++; entry.displayDirty = false;
                     entry.image.image = entry.display; entry.image.tintColor = Color.white; entry.image.MarkDirtyRepaint();
                 }
                 entry.Message(null);
@@ -507,6 +540,7 @@ namespace DCFApixels.WhimShader
             bool hasSettings;
             internal bool codeDirty = true, rawDirty = true, displayDirty = true, timed, compiling, ownsSource;
             internal int compilePass;
+            internal int revision;
             internal PreviewRenderData native;
             internal Material observedMaterial, material;
             internal Shader shader;

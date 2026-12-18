@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEditor.ShaderGraph;
@@ -91,8 +92,9 @@ namespace DCFApixels.WhimShader
             return found.texture;
         }
 
-        /// <summary>Creates independent editable LUT assets; does not alter the graph or overwrite existing assets.</summary>
-        public static IReadOnlyList<WhimLutAsset> ExportDefaults(GraphData graph, string assetFolder)
+        public static IReadOnlyList<WhimLutAsset> ExportDefaults(GraphData graph, string assetFolder,
+            IEnumerable<WhimShaderMaterialMetadata.ExportedLut> previous = null,
+            List<WhimShaderMaterialMetadata.ExportedLut> bindings = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             if (string.IsNullOrEmpty(assetFolder) ||
@@ -104,10 +106,28 @@ namespace DCFApixels.WhimShader
             foreach (var property in Properties(graph))
             {
                 RequireReferenceName(property);
-                var asset = CreateAsset(property);
-                string file = WhimLutMaterialStore.SafeFileName(property.referenceName) + ".lut.asset";
-                string destination = AssetDatabase.GenerateUniqueAssetPath(assetFolder.TrimEnd('/') + "/" + file);
-                WhimLutMaterialStore.SaveNewAsset(asset, destination);
+                // Only reuse assets recorded by this shader's own export. Never claim an
+                // unrelated file just because the parameter names happen to coincide.
+                var asset = previous?.FirstOrDefault(p => p.propertyId == property.objectId)?.asset;
+                if (asset != null && asset.Texture != null && asset.OwnerMaterial == null &&
+                    asset.Data.kind == property.LutKind && AssetDatabase.IsMainAsset(asset))
+                {
+                    if (asset.PropertyName != property.referenceName || JsonUtility.ToJson(asset.Data) != JsonUtility.ToJson(property.Data))
+                    {
+                        WhimLutMaterialStore.UpdateAsset(asset, property.Data);
+                        asset.SetBinding(asset.Texture, null, property.referenceName);
+                        EditorUtility.SetDirty(asset);
+                        AssetDatabase.SaveAssetIfDirty(asset);
+                    }
+                }
+                else
+                {
+                    asset = CreateAsset(property);
+                    string file = WhimLutMaterialStore.SafeFileName(property.referenceName) + ".lut.asset";
+                    string destination = AssetDatabase.GenerateUniqueAssetPath(assetFolder.TrimEnd('/') + "/" + file);
+                    WhimLutMaterialStore.SaveNewAsset(asset, destination);
+                }
+                bindings?.Add(new WhimShaderMaterialMetadata.ExportedLut { propertyId = property.objectId, asset = asset });
                 assets.Add(asset);
             }
             return assets;

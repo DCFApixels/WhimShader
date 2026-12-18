@@ -34,11 +34,11 @@ namespace DCFApixels.WhimShader
             MinimalGraphData.GatherMinimalDependenciesFromFile(context.assetPath, dependencies);
             var graph = new GraphData { assetGuid = AssetDatabase.AssetPathToGUID(context.assetPath), messageManager = new MessageManager() };
             MultiJson.Deserialize(graph, File.ReadAllText(context.assetPath));
-            graph.OnEnable(); graph.ValidateGraph();
             try
             {
+                graph.OnEnable(); WhimShaderStages.Prepare(graph); graph.ValidateGraph();
                 WhimLutGraphProperties.BakeForImport(graph, context);
-                WhimShaderMaterialMetadata.BakeMetadata(graph, context);
+                var layout = WhimShaderMaterialMetadata.BakeMetadata(graph, context);
                 string name = "WhimShader/" + Path.GetFileNameWithoutExtension(context.assetPath);
                 var generator = new Generator(graph, graph.outputNode, GenerationMode.ForReals, name, assetCollection: dependencies);
                 Shader main = null;
@@ -47,8 +47,13 @@ namespace DCFApixels.WhimShader
                     string code = generated.codeString;
                     bool Used(string id) => graph.GetNodeFromId(id)?.wasUsedByGenerator ?? false;
                     foreach (string error in graph.messageManager.ErrorStrings(Used)) context.LogImportError(error);
-                    if (code == null || graph.messageManager.HasSeverity(Used, UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error))
+                    if (string.IsNullOrEmpty(code) || !string.IsNullOrEmpty(generated.errorMessage) ||
+                        graph.messageManager.HasSeverity(Used, UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error))
+                    {
+                        layout.generationFailed = true;
+                        if (!string.IsNullOrEmpty(generated.errorMessage)) context.LogImportError(generated.errorMessage);
                         code = ShaderGraphImporter.k_ErrorShader.Replace("Hidden/GraphErrorShader2", generated.shaderName);
+                    }
                     var shader = ShaderUtil.CreateShaderAsset(context, code, false);
                     if (generated.assignedTextures != null)
                     {
@@ -60,7 +65,11 @@ namespace DCFApixels.WhimShader
                             fixedTextures.Select(t => EditorUtility.EntityIdToObject(t.textureId) as Texture).ToArray());
                     }
                     foreach (var diagnostic in ShaderUtil.GetShaderMessages(shader))
-                        if (diagnostic.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error) context.LogImportError(diagnostic.message, shader);
+                        if (diagnostic.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error)
+                        {
+                            layout.generationFailed = true;
+                            context.LogImportError(diagnostic.message, shader);
+                        }
                         else if (diagnostic.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Warning) context.LogImportWarning(diagnostic.message, shader);
                     if (main == null)
                     {
@@ -80,7 +89,11 @@ namespace DCFApixels.WhimShader
                     }
                     else context.AddObjectToAsset("Shader-" + generated.shaderName, shader);
                 }
-                if (main == null) main = ShaderUtil.CreateShaderAsset(context, ShaderGraphImporter.k_ErrorShader, false);
+                if (main == null)
+                {
+                    layout.generationFailed = true;
+                    main = ShaderUtil.CreateShaderAsset(context, ShaderGraphImporter.k_ErrorShader, false);
+                }
                 context.AddObjectToAsset("MainAsset", main, WhimShaderBranding.Icon); context.SetMainObject(main);
                 var readOnly = new GraphDataReadOnly(graph);
                 foreach (var target in graph.activeTargets)
