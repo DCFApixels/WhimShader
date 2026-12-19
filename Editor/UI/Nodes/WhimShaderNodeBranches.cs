@@ -114,6 +114,22 @@ namespace DCFApixels.WhimShader
             foreach (var view in graphView.nodes)
                 if (view is IShaderNodeView shaderView && shaderView.node != null)
                     nextNodes[shaderView.node] = view;
+            bool changed = !SameViews(nodeViews, nextNodes);
+            (nodeViews, nextNodes) = (nextNodes, nodeViews);
+            nextNodes.Clear();
+            RefreshConnections(changed);
+        }
+
+        internal void Track(AbstractMaterialNode node, Node view) => nodeViews[node] = view;
+        internal void Forget(AbstractMaterialNode node)
+        {
+            nodeViews.Remove(node);
+            ResetBranchTraces(refreshHover: false);
+        }
+
+        internal void RefreshConnections(bool changed = false)
+        {
+            if (disposed) return;
             modelEdges.Clear();
             foreach (var edge in graphView.graph.edges) modelEdges.Add(edge);
             nextEdges.Clear(); connectedSlots.Clear();
@@ -124,9 +140,9 @@ namespace DCFApixels.WhimShader
                 nextEdges[data] = edge;
                 connectedSlots.Add(data.inputSlot); connectedSlots.Add(data.outputSlot);
             }
-            bool changed = !SameViews(nodeViews, nextNodes) || !SameViews(edgeViews, nextEdges);
-            (nodeViews, nextNodes) = (nextNodes, nodeViews);
+            changed |= !SameViews(edgeViews, nextEdges);
             (edgeViews, nextEdges) = (nextEdges, edgeViews);
+            nextEdges.Clear();
             foreach (var label in labels) label.Refresh();
             if (changed)
             {

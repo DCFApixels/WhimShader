@@ -474,8 +474,8 @@ namespace DCFApixels.WhimShader
                 graphObject.isDirty = false;
                 // Wires and node edits invalidate their own downstream set. Catch changes
                 // without a node callback (e.g. a change to the active target).
-                if (forceGraphRefresh || undo || inputs ||
-                    !(local || edges || previewService?.HasNodeChanges == true))
+                if (forceGraphRefresh || undo || (inputs && !nodes) ||
+                    !(local || nodes || edges || previewService?.HasNodeChanges == true))
                     previewService?.InvalidateFinal();
                 if (status != null) status.text = "Modified";
                 if (sourceExpanded && (!local || edges || previewService?.HasNodeChanges == true))
@@ -504,8 +504,9 @@ namespace DCFApixels.WhimShader
                 if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
                 if (nodes || undo || Graph.addedNodes.Any() || Graph.removedNodes.Any())
                 {
-                    HideMetadataNodes();
-                    parameterPanel?.RefreshNodeHoverBindings();
+                    // New metadata views are hidden by their presentation binding.
+                    if (undo || Graph.addedNodes.Any(n => n is PropertyNode) || Graph.removedNodes.Any(n => n is PropertyNode))
+                        parameterPanel?.RefreshNodeHoverBindings();
                     if (Graph.addedNodes.Concat(Graph.removedNodes).Any(n => n is BlockNode))
                         nodePalette?.Invalidate();
                 }

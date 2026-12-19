@@ -45,8 +45,10 @@ namespace DCFApixels.WhimShader
         HashSet<AbstractMaterialNode> pending = new(), processing = new();
         readonly bool addedGraphClass;
         bool disposed, refreshing, retryPorts;
+        readonly HashSet<AbstractMaterialNode> additions = new();
         WhimShaderPortReplacement portReplacement;
 
+        internal int BindingRefreshes { get; private set; }
         internal string PortReplacementFailure => portReplacement?.LastFailure;
         // Subscribe before SetEdgeConnectorListener if a custom popup retains a ShaderPort reference.
         internal event Action<ShaderPort, ShaderPort> PortReplaced;
@@ -122,19 +124,56 @@ namespace DCFApixels.WhimShader
             finally { refreshing = false; }
         }
 
+        // As in WhimTex ShaderGraphWindow.Reconcile, keep bindings and preview
+        // surfaces by identity. Unity supplies the structural delta and owns the
+        // views. A restored object can have the same id as the one it replaces.
+        void ReconcileNodes(GraphData graph)
+        {
+            foreach (var model in graph.removedNodes)
+            {
+                pending.Remove(model);
+                if (!byModel.Remove(model, out var binding)) continue;
+                branches.Forget(model);
+                bindings.Remove(binding.View);
+                binding.Dispose();
+            }
+            foreach (var model in graph.addedNodes)
+                if (!byModel.ContainsKey(model)) additions.Add(model);
+            if (additions.Count == 0) return;
+
+            // One lookup pass for the whole paste, never one query per item.
+            foreach (var view in graphView.nodes)
+            {
+                if (view is not IShaderNodeView { node: { } model } || !additions.Remove(model)) continue;
+                var binding = new Binding(this, view);
+                bindings.Add(view, binding);
+                byModel.Add(model, binding);
+                branches.Track(model, view);
+                pending.Add(model);
+                if (additions.Count == 0) break;
+            }
+            additions.Clear();
+        }
+
         // Run after native views have consumed the same change lists, before Graph.ClearChanges.
         internal void ApplyChanges(GraphData graph)
         {
             if (disposed || refreshing) return;
-            if (retryPorts)
+            bool structural = graph.addedNodes.Any() || graph.removedNodes.Any();
+            if (retryPorts && !structural)
             {
                 portReplacement.BeginRefresh(graphView);
                 if (!portReplacement.DragInProgress) Refresh();
                 return;
             }
+            if (structural) ReconcileNodes(graph);
             foreach (var edge in graph.addedEdges) Endpoints(edge);
             foreach (var edge in graph.removedEdges) Endpoints(edge);
-            if (pending.Count == 0) return;
+            if (pending.Count == 0)
+            {
+                if (graph.removedEdges.Any()) branches.RefreshConnections();
+                return;
+            }
             using var timing = WhimShaderPerformance.MeasurePanel(graphView, true);
             (pending, processing) = (processing, pending);
             try
@@ -143,7 +182,9 @@ namespace DCFApixels.WhimShader
                 retryPorts = portReplacement?.DragInProgress == true;
                 foreach (var node in processing)
                     if (node != null && byModel.TryGetValue(node, out var binding)) binding.Refresh();
-                branches.Refresh();
+                // Disconnected additions have no edges to re-index.
+                if (!structural || graph.addedEdges.Any() || graph.removedEdges.Any())
+                    branches.RefreshConnections();
             }
             finally { processing.Clear(); }
 
@@ -171,9 +212,12 @@ namespace DCFApixels.WhimShader
         internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
             !slot.hidden && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
 
+        internal WhimShaderNodePreviewContext ContextFor(AbstractMaterialNode model) =>
+            model != null && byModel.TryGetValue(model, out var binding) ? binding.Preview : null;
+
         internal bool TryGetPreviewImages(AbstractMaterialNode node, out Image nativeImage, out Image displayImage)
         {
-            var preview = bindings.Values.FirstOrDefault(binding => ReferenceEquals(binding.Model, node))?.Preview;
+            var preview = ContextFor(node);
             nativeImage = preview?.NativeImage; displayImage = preview?.DisplayImage;
             return preview != null;
         }
@@ -182,7 +226,7 @@ namespace DCFApixels.WhimShader
         {
             if (!TryGetPreviewImages(node, out _, out var target)) return;
             target.image = texture; target.tintColor = texture == null ? Color.clear : Color.white;
-            bindings.Values.FirstOrDefault(binding => ReferenceEquals(binding.Model, node))?.Preview?.View?.RefreshTint();
+            ContextFor(node)?.View?.RefreshTint();
             target.MarkDirtyRepaint();
         }
 
@@ -233,6 +277,7 @@ namespace DCFApixels.WhimShader
         {
             readonly WhimShaderNodePresentation owner;
             readonly Node view;
+            internal Node View => view;
             readonly MaterialNodeView material;
             readonly Changes changes = new();
             readonly Dictionary<ShaderPort, PortBinding> ports = new();
@@ -306,6 +351,7 @@ namespace DCFApixels.WhimShader
 
             internal void Refresh()
             {
+                owner.BindingRefreshes++;
                 functionEditor?.Refresh();
                 if (metadata) return;
                 owner.portReplacement?.Apply((IShaderNodeView)view, old =>
@@ -446,6 +492,7 @@ namespace DCFApixels.WhimShader
             internal void Refresh()
             {
                 if (port.slot == null) return;
+                branch?.Refresh();
                 var type = port.slot.concreteValueType;
                 bool boolean = type is ConcreteSlotValueType.Boolean or ConcreteSlotValueType.PropertyConnectionState;
                 bool numeric = type is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4;

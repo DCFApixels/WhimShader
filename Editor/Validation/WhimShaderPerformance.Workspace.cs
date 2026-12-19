@@ -25,22 +25,28 @@ namespace DCFApixels.WhimShader
         const int PageSize = 20;
         static Vector2 PageOrigin(int page) => new(page % 5 * 4000, page / 5 * 3000);
 
-        public static async Task<object> RunWorkspace(int nodes, int repeats)
+        static JObject WorkspaceRequest(int nodes, out string[] aliases)
         {
-            if (nodes is not (100 or 300 or 500) || repeats < 2 || repeats > 100)
-                throw new ArgumentOutOfRangeException("Use 100/300/500 nodes and 2..100 repeats.");
             var request = BuildGraph(2);
             request["layout"] = "none";
             var items = (JObject)request["nodes"];
             for (int i = items.Count; i < nodes; i++)
                 items["spare" + i] = new JObject { ["type"] = "Sine", ["preview"] = true,
                     ["in"] = new JObject { ["In"] = i * .019 } };
-            var aliases = items.Properties().Select(p => p.Name).ToArray();
+            aliases = items.Properties().Select(p => p.Name).ToArray();
             for (int i = 0; i < nodes; i++)
             {
                 var origin = PageOrigin(i / PageSize);
                 items[aliases[i]]["position"] = new JArray(origin.x + i % 5 * 430, origin.y + i % PageSize / 5 * 380);
             }
+            return request;
+        }
+
+        public static async Task<object> RunWorkspace(int nodes, int repeats)
+        {
+            if (nodes is not (100 or 300 or 500) || repeats < 2 || repeats > 100)
+                throw new ArgumentOutOfRangeException("Use 100/300/500 nodes and 2..100 repeats.");
+            var request = WorkspaceRequest(nodes, out var aliases);
 
             var pages = new List<object>();
             var timings = new List<object>();

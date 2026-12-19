@@ -8,6 +8,7 @@ public static class WhimShaderChecks
     public static object URP() => WhimShaderURPValidation.Run();
     public static Task<object> Reliability() => WhimShaderReliabilityValidation.Run();
     public static Task<object> CreateMenu() => WhimShaderPerformance.CheckCreateMenu();
+    public static Task<object> Structure(int nodes, int repeats) => WhimShaderPerformance.RunStructure(nodes, repeats);
     public static Task<object> Workspace(int nodes, int repeats) => WhimShaderPerformance.RunWorkspace(nodes, repeats);
     public static Task<object> Benchmark() => WhimShaderPerformance.Run();
     public static Task<object> Editing() => WhimShaderPerformance.CheckEditing();

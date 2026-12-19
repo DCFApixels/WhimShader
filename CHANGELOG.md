@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Structural edits now refresh added nodes and affected ports and rebuild preview dependencies along the changed branches. Pasting a fragment with a new uniform can keep unrelated previews and the final image intact.
+- Undo and Redo can reuse completed shaders after checking restored node identity, type and regenerated source. Restored nodes still get fresh bindings, dependencies and pixels.
+- Added `WhimShaderChecks.Structure` and `Tests~/CompareStructure.ps1` to measure structural edits at 100, 300 and 500 nodes, check offscreen dependencies and compare raw and displayed pixels across runs.
+
 - Added **Reset** for individual unconnected node inputs and hue dragging on color labels. A single Undo restores the color before the drag.
 - Added **Duplicate** to parameter headers and a **Parameter** submenu to change a single node's binding while keeping compatible wires.
 - Added sticky note hue controls. Copy, paste and duplicate retain note colors, preview channels, output choices and display modes. Cross-document paste carries the referenced parameters and their nested layout without replacing existing values.

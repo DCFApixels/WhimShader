@@ -26,9 +26,10 @@ namespace DCFApixels.WhimShader
         readonly WhimShaderPreviewProperties properties = new();
         readonly Dictionary<AbstractMaterialNode, Entry> entries = new();
         readonly HashSet<AbstractMaterialNode> watched = new();
-        readonly HashSet<AbstractMaterialNode> current = new();
-        readonly List<AbstractMaterialNode> removed = new();
         readonly HashSet<AbstractMaterialNode> affected = new();
+        // Reconnects, dynamic port changes and newly attached views can all
+        // request the same traversal before this editor update finishes.
+        readonly HashSet<Entry> dirtyDependencies = new();
         readonly HashSet<AbstractShaderProperty> changedProperties = new();
         bool reconcile;
         internal bool HasPresentationChanges { get; private set; }
@@ -50,6 +51,8 @@ namespace DCFApixels.WhimShader
 
         internal GraphData Graph => graph;
         internal GraphEditorView Editor => editor;
+        internal int BindingRefreshes => presentation.BindingRefreshes;
+        internal int DependencyBuilds { get; private set; }
         internal int ShaderBuildCount { get; private set; }
         internal int HeightDispatches => renderer.HeightDispatches;
         internal int RawRenderCount { get; private set; }
@@ -63,7 +66,7 @@ namespace DCFApixels.WhimShader
         internal string FinalError => final.error;
         internal bool HasNodeChanges { get; private set; }
         internal int EditVersion { get; private set; }
-        internal bool ValuesOnly => HasNodeChanges && !topologyDirty && !settingsDirty && !reconcile && propertiesValid;
+        internal bool ValuesOnly => HasNodeChanges && dirtyDependencies.Count == 0 && !topologyDirty && !settingsDirty && !reconcile && propertiesValid;
         internal void InvalidateFinal()
         {
             propertiesDirty = true;
@@ -117,12 +120,11 @@ namespace DCFApixels.WhimShader
             presentation.PresentPreview = RequestNode;
             presentation.PreviewCreated += AddNode;
             presentation.PreviewRemoved += RemoveNode;
-            presentation.Refresh();
             SynchronizePresentations();
             Undo.undoRedoPerformed += OnUndo;
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             EditorApplication.quitting += Dispose;
-            SynchronizeNodes();
+            SynchronizeNodes(true);
             RefreshSettings();
             }
             catch { Dispose(); throw; }
@@ -153,32 +155,106 @@ namespace DCFApixels.WhimShader
             if (target != null && data.texture == null && target.IsCreated()) target.Release();
         }
 
-        void SynchronizeNodes()
+        // Reconcile the complete set only when attaching or after Unity
+        // has deserialized a replacement graph with the same serialized ids.
+        void SynchronizeNodes(bool full)
         {
             var manager = editor.previewManager;
             ReleasePlaceholder(manager.masterRenderData);
-            current.Clear();
-            foreach (var node in graph.GetNodes<AbstractMaterialNode>())
+            if (full)
             {
-                current.Add(node);
-                ReleasePlaceholder(manager.GetPreviewRenderData(node));
-                if (watched.Add(node)) { node.RegisterCallback(OnModified); topologyDirty = propertiesDirty = true; }
+                foreach (var node in graph.GetNodes<AbstractMaterialNode>()) Watch(node);
+                foreach (var node in watched.ToArray())
+                    if (!ReferenceEquals(graph.GetNodeFromId(node.objectId), node)) Forget(node);
+                topologyDirty = propertiesDirty = settingsDirty = true;
             }
-            removed.Clear();
-            foreach (var node in watched) if (!current.Contains(node)) removed.Add(node);
-            foreach (var node in removed)
+            else
             {
-                node.UnregisterCallback(OnModified); watched.Remove(node);
-                if (entries.Remove(node, out var entry)) entry.Dispose();
-                topologyDirty = propertiesDirty = true;
+                foreach (var node in graph.removedNodes) Forget(node);
+                foreach (var node in graph.addedNodes) Watch(node);
             }
+
             if (graph.addedInputs.Any() || graph.removedInputs.Any())
             {
-                topologyDirty = propertiesDirty = settingsDirty = true;
-                InvalidateAll(true);
+                propertiesDirty = true;
+                // A pasted uniform has a fresh, sanitized reference. Existing
+                // property nodes still read their original bindings. Custom HLSL
+                // and subgraphs can read names without a visible property wire.
+                if (graph.removedInputs.Any() || !graph.addedNodes.Any() ||
+                    graph.addedInputs.Any(input => input is not AbstractShaderProperty p || !WhimShaderPreviewProperties.IsUniform(p)) ||
+                    watched.Any(n => n is CustomFunctionNode or SubGraphNode))
+                {
+                    topologyDirty = settingsDirty = true;
+                    InvalidateAll(true);
+                }
             }
-            else if (graph.addedEdges.Any() || graph.removedEdges.Any())
-                InvalidateConnections();
+
+            void Watch(AbstractMaterialNode node)
+            {
+                ReleasePlaceholder(manager.GetPreviewRenderData(node));
+                if (!watched.Add(node)) return;
+                node.RegisterCallback(OnModified);
+                StructureChanged(node);
+            }
+
+            void Forget(AbstractMaterialNode node)
+            {
+                if (!watched.Remove(node)) return;
+                node.UnregisterCallback(OnModified);
+                if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
+                StructureChanged(node);
+            }
+
+            void StructureChanged(AbstractMaterialNode node)
+            {
+                propertiesDirty = true;
+                // Blocks feed the final pass without an explicit edge. Custom
+                // interpolators may also acquire or lose an implicit upstream link.
+                if (node is BlockNode block)
+                {
+                    final.Invalidate(true);
+                    dirtyDependencies.Add(final);
+                    if (block.isCustomBlock) { topologyDirty = true; InvalidateAll(true); }
+                }
+                if (graph.isSubGraph) settingsDirty = true;
+            }
+        }
+
+        void RestoreBindings()
+        {
+            // GraphData.ReplaceWith recreates even unchanged nodes. Never share
+            // views, dependencies, pending work or pixels across that boundary.
+            // Hold completed passes only until the new contexts have attached.
+            var passes = new List<Entry>();
+            try
+            {
+                foreach (var old in watched)
+                {
+                    var restored = graph.GetNodeFromId(old.objectId);
+                    if (restored == null || ReferenceEquals(restored, old) || restored.GetType() != old.GetType()) continue;
+                    if (!entries.TryGetValue(old, out var entry) || entry.compiling || entry.shader == null ||
+                        entry.material == null || entry.source == null || entry.error != null) continue;
+                    entries.Remove(old);
+                    passes.Add(entry);
+                }
+                SynchronizeNodes(true);
+                presentation.Refresh();
+                SynchronizePresentations();
+                foreach (var old in passes)
+                {
+                    var restored = graph.GetNodeFromId(old.node.objectId);
+                    if (restored == null || !entries.TryGetValue(restored, out var fresh) || fresh.shader != null) continue;
+                    // codeDirty remains set. BuildShader regenerates the source and
+                    // checks exact equality before allowing the material to draw.
+                    fresh.shader = old.shader;
+                    fresh.material = old.material;
+                    fresh.source = old.source;
+                    fresh.compilePass = old.compilePass;
+                    old.shader = null;
+                    old.material = null;
+                }
+            }
+            finally { foreach (var old in passes) ReleaseEntry(old); }
         }
 
         void InvalidateConnections()
@@ -189,8 +265,8 @@ namespace DCFApixels.WhimShader
             affected.Clear();
             void Touch(IEdge edge)
             {
-                if (current.Contains(edge.outputSlot.node)) edits.Add(edge.outputSlot.node);
-                if (!current.Contains(edge.inputSlot.node)) return;
+                if (watched.Contains(edge.outputSlot.node)) edits.Add(edge.outputSlot.node);
+                if (!watched.Contains(edge.inputSlot.node)) return;
                 edits.Add(edge.inputSlot.node);
                 affected.Add(edge.inputSlot.node);
             }
@@ -209,8 +285,7 @@ namespace DCFApixels.WhimShader
             void Rewire(Entry entry)
             {
                 entry.Invalidate(true);
-                // A structural change already schedules a complete dependency refresh.
-                if (!topologyDirty) BuildDependencies(entry);
+                dirtyDependencies.Add(entry);
             }
         }
 
@@ -226,10 +301,21 @@ namespace DCFApixels.WhimShader
             if (!code && node is PropertyNode { property: { } property })
                 changedProperties.Add(property);
             else propertiesDirty = true;
-            topologyDirty |= code;
-            if (final.dependencies.Contains(node)) final.Invalidate(code);
+            if (code && node is BlockNode { isCustomBlock: true })
+            {
+                topologyDirty = true;
+                InvalidateAll(true);
+                return;
+            }
+            if (final.dependencies.Contains(node)) Invalidate(final);
             foreach (var entry in entries.Values)
-                if (entry.dependencies.Contains(node)) entry.Invalidate(code);
+                if (entry.dependencies.Contains(node)) Invalidate(entry);
+
+            void Invalidate(Entry entry)
+            {
+                entry.Invalidate(code);
+                if (code) dirtyDependencies.Add(entry);
+            }
         }
 
         void InvalidateAll(bool code)
@@ -243,7 +329,7 @@ namespace DCFApixels.WhimShader
             if (disposed) return;
             if (!entries.TryGetValue(node, out var entry))
             {
-                var context = presentation.Previews.FirstOrDefault(p => ReferenceEquals(p.Node, node));
+                var context = presentation.ContextFor(node);
                 if (context == null) return;
                 AddNode(context);
                 entry = entries[node];
@@ -257,12 +343,18 @@ namespace DCFApixels.WhimShader
             if (entries.TryGetValue(context.Node, out var existing))
             {
                 if (ReferenceEquals(existing.context, context)) return;
-                existing.Dispose();
+                ReleaseEntry(existing);
             }
             var entry = new Entry(this, context.Node, false, context.Surface, context.DisplayImage, context);
             entries[context.Node] = entry;
             entry.SetSettings(WhimShaderNodePresentationMetadata.Read(context.Node));
-            topologyDirty = true;
+            dirtyDependencies.Add(entry);
+        }
+
+        void ReleaseEntry(Entry entry)
+        {
+            dirtyDependencies.Remove(entry);
+            entry.Dispose();
         }
 
         void SynchronizePresentations()
@@ -275,7 +367,7 @@ namespace DCFApixels.WhimShader
         void RemoveNode(WhimShaderNodePreviewContext context)
         {
             if (entries.TryGetValue(context.Node, out var entry) && ReferenceEquals(entry.context, context))
-            { entries.Remove(context.Node); entry.Dispose(); }
+            { entries.Remove(context.Node); ReleaseEntry(entry); }
         }
 
         void RefreshSettings()
@@ -294,6 +386,7 @@ namespace DCFApixels.WhimShader
 
         void BuildDependencies(Entry entry)
         {
+            DependencyBuilds++;
             var dependencies = entry.dependencies;
             dependencies.Clear();
             if (entry.isFinal && !graph.isSubGraph)
@@ -313,16 +406,18 @@ namespace DCFApixels.WhimShader
             updating = true;
             try
             {
-                bool structure = reconcile || graph.addedNodes.Any() || graph.removedNodes.Any();
-                if (structure || graph.addedInputs.Any() || graph.removedInputs.Any()) SynchronizeNodes();
-                else if (graph.addedEdges.Any() || graph.removedEdges.Any()) InvalidateConnections();
-                if (structure)
+                bool structure = graph.addedNodes.Any() || graph.removedNodes.Any();
+                if (reconcile)
                 {
+                    RestoreBindings();
                     reconcile = false;
-                    presentation.Refresh();
-                    SynchronizePresentations();
                 }
-                else if (!deferBindings) presentation.ApplyChanges(graph);
+                else
+                {
+                    if (structure || graph.addedInputs.Any() || graph.removedInputs.Any()) SynchronizeNodes(false);
+                    if (graph.addedEdges.Any() || graph.removedEdges.Any()) InvalidateConnections();
+                    if (structure || !deferBindings) presentation.ApplyChanges(graph);
+                }
                 if (!ReferenceEquals(final.node, graph.outputNode))
                 { final.node = graph.outputNode; final.Invalidate(true); topologyDirty = settingsDirty = true; }
                 if (settingsDirty) RefreshSettings();
@@ -331,6 +426,9 @@ namespace DCFApixels.WhimShader
                     topologyDirty = false; BuildDependencies(final);
                     foreach (var entry in entries.Values) BuildDependencies(entry);
                 }
+                else
+                    foreach (var entry in dirtyDependencies) BuildDependencies(entry);
+                dirtyDependencies.Clear();
                 frameTime = Time.realtimeSinceStartup;
                 timeBound = false;
                 finalPanel.style.display = editor.viewSettings.isPreviewVisible ? DisplayStyle.Flex : DisplayStyle.None;
@@ -361,7 +459,7 @@ namespace DCFApixels.WhimShader
             int count = 0;
             foreach (var node in edits)
             {
-                if (!current.Contains(node)) continue;
+                if (!watched.Contains(node)) continue;
                 sum += node.drawState.position.center;
                 count++;
             }

@@ -71,7 +71,7 @@ namespace DCFApixels.WhimShader
             AuthoringEnsureReady();
         }
         void RedoEdit() { Undo.PerformRedo(); AuthoringEnsureReady(); }
-        void SyncEdit()
+        internal void SyncEdit()
         {
             nextEdit = nextUpdate = 0;
             Update();

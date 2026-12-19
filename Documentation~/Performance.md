@@ -263,3 +263,78 @@ All 1,992 raw and display hash comparisons matched across the three sizes. Again
 Across all seven UI actions the median WhimShaderWindow.Update time went from 0.69 to 0.59 ms at 100 nodes, 2.17 to 0.73 ms at 300 and 3.67 to 0.94 ms at 500. Repeat runs at 100 and 500 gave 0.36 and 0.88 ms with identical targets, pixels and zero retained resources after closing. At 100 nodes the repeat opened in 1,767 ms and the pan/zoom action took 1.09 ms, with Update taking 0.45 ms. At 500 the repeat opened in 4,943 ms and pan/zoom took 4.60 ms with Update at 1.51 ms. The median elapsed Editor turn over all actions at 500 was 114.8 → 114.0 ms. Whole-Editor Mono usage reached 491.5 MiB in the repeat. The test verifies disposal of the tracked Unity resources only.
 
 An intermediate single-queue cache held 8.61 MiB at return but required 414 ms to return to the working page on the 500-node graph. Separating brief and longer visits brought that to 322 ms (320 ms on repeat) with 10.11 MiB at return. The original unbounded cache took 313 ms.
+
+## Structural edits and Undo/Redo
+
+Use one Editor at a time. The first argument selects 100, 300 or 500 nodes. The second selects 1–10 fresh documents per size. Run the same sizes on both builds and compare reports from the same Unity version, GPU and UI scale.
+
+```powershell
+$project = (Get-Location).Path
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Structure --args '[500,3]' --project-path $project --timeout_ms 480000 --timeout 505 --format json
+# Repeat for [100,3] and [300,3]. Use the matching JSON report paths for each size.
+./WhimShader~/Tests~/CompareStructure.ps1 -Before $before -After $after
+```
+
+The fixture uses the Workspace graph and a 1280 × 760 window. Two procedural branches feed the output. Extra pages of nodes stay offscreen. Each run starts with 18 expanded node previews and the final preview. It adds an isolated Sine, inserts One Minus in a live branch, removes it and restores the wire, replaces a connected node, undoes and redoes the replacement, duplicates a 20-node group and pastes a three-node fragment from another graph with its own parameter.
+
+The test checks that the inserted and replacement nodes change the output, deletion restores it and Undo/Redo restore both states. It checks retained pixels after duplicate and paste. A separate walk of the fixture's wires checks the cached dependencies and time flags for every preview, including offscreen entries. The test also validates subscriptions and port bindings and limits ordinary edits to at most 20 binding refreshes and 20 dependency traversals in this fixture. The comparison script checks the edit order, wire and property counts and two hashes per preview, one for raw pixels and one for display pixels.
+
+WhimShader follows WhimTex's approach of keeping existing node views by identity. It reads Unity's lists of changed nodes and wires, locates added views in one pass per batch and combines repeated requests to rebuild the same preview's dependencies. A changed wire affects its consumer and downstream nodes. The final preview updates when the edit reaches an output. Custom interpolators and changes to global inputs that may affect custom code or subgraphs keep broader invalidation.
+
+Unity's graph restoration can recreate model objects with their original IDs. Undo and Redo reattach views and rebuild dependencies. A restored node can reuse a finished shader and material only for the same ID and type, after validating the regenerated source and shader. Restored previews are rendered again.
+
+### Measurements
+
+The baseline used the original editor with measurement counters and the same edit sequence. The optimized build adds the dependency and work-limit assertions. The tables give medians of three repetitions per size on Unity 6000.7.0a6, RTX 5060, Windows, 1 pixel per UI point. Times are in milliseconds, before → after. This is an interactive Editor workload with existing shader caches.
+
+- **Sync** includes the command and the first forced editor update. Undo and Redo also synchronize the native graph inside the command.
+- **Update** sums time inside WhimShader window updates through completion. It overlaps Sync.
+- **Final** measures elapsed time until the current final preview is observed ready. Unrelated edits can reuse the displayed result at the first poll.
+- **All** includes Final and waits for all expected visible node previews. These elapsed times include scheduling between Editor updates. Pixel readback, dependency verification and report writing take place after timing.
+- **Views** counts binding refreshes, including block and metadata views. **Deps** counts dependency traversals. **Builds** counts shader submissions. **Raw** counts preview renders. The starting row measures settling after setup, excluding document import and view construction.
+
+#### 100 nodes
+
+| Edit | Sync | Update | Final | All | Views | Deps | Builds | Raw |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Settle | 8.9 → 9.4 | 249.7 → 270 | 272.2 → 288.8 | 686.4 → 850.1 | 0 → 0 | 0 → 0 | 18 → 18 | 19 → 19 |
+| Add | 83.1 → 38.6 | 69 → 26.8 | 83.2 → 38.7 | 387.9 → 333 | 108 → 1 | 100 → 1 | 1 → 1 | 2 → 1 |
+| Insert | 141.6 → 108.4 | 291.2 → 238.1 | 423.5 → 386.4 | 550.6 → 488.5 | 109 → 3 | 101 → 4 | 4 → 4 | 4 → 4 |
+| Delete and reconnect | 167.3 → 194 | 108.9 → 149 | 260.2 → 284.2 | 260.4 → 284.4 | 108 → 2 | 100 → 3 | 3 → 3 | 3 → 3 |
+| Replace | 124.7 → 118.6 | 227.5 → 234 | 369.2 → 391.8 | 550.4 → 516.4 | 108 → 3 | 100 → 6 | 6 → 6 | 6 → 6 |
+| Undo | 627.6 → 672.1 | 787.1 → 802.4 | 1107.2 → 1257 | 1650.3 → 1659.3 | 108 → 108 | 100 → 100 | 20 → 6 | 20 → 20 |
+| Redo | 724.5 → 782.7 | 871.2 → 995.4 | 1249.7 → 1302.1 | 1660.9 → 1786.5 | 108 → 108 | 100 → 100 | 20 → 6 | 20 → 20 |
+| Duplicate 20 | 272.8 → 296.7 | 386.4 → 428.1 | 272.9 → 296.9 | 942.5 → 1187.7 | 128 → 20 | 120 → 20 | 20 → 20 | 21 → 20 |
+| Paste with parameter | 230.5 → 228.1 | 733.3 → 212 | 514.6 → 228.3 | 1603.4 → 496.4 | 132 → 4 | 122 → 2 | 42 → 2 | 42 → 2 |
+
+#### 300 nodes
+
+| Edit | Sync | Update | Final | All | Views | Deps | Builds | Raw |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Settle | 9.6 → 9.1 | 270.5 → 277.9 | 271.6 → 284.3 | 812.3 → 779.1 | 0 → 0 | 0 → 0 | 18 → 18 | 19 → 19 |
+| Add | 227.7 → 106.7 | 170.1 → 53.1 | 227.8 → 106.8 | 578.5 → 323.4 | 308 → 1 | 300 → 1 | 1 → 1 | 2 → 1 |
+| Insert | 252.3 → 182.2 | 300.1 → 237.8 | 530.5 → 456.3 | 742.7 → 588.5 | 309 → 3 | 301 → 4 | 4 → 4 | 4 → 4 |
+| Delete and reconnect | 247.4 → 117.4 | 199.4 → 89.6 | 372.4 → 265.3 | 491.4 → 265.5 | 308 → 2 | 300 → 3 | 3 → 3 | 3 → 3 |
+| Replace | 310.9 → 161.7 | 342.9 → 196.6 | 583.5 → 373.3 | 722 → 504.9 | 308 → 3 | 300 → 6 | 6 → 6 | 6 → 6 |
+| Undo | 1664.1 → 1280.1 | 1836.3 → 1349.1 | 2975.2 → 2209.6 | 3733.6 → 2491.2 | 308 → 308 | 300 → 300 | 20 → 6 | 20 → 20 |
+| Redo | 1608.5 → 1327.5 | 1803.6 → 1392.4 | 3164.7 → 2108 | 3874.7 → 2371.8 | 308 → 308 | 300 → 300 | 20 → 6 | 20 → 20 |
+| Duplicate 20 | 676.4 → 394 | 689.1 → 427.9 | 676.6 → 394.1 | 1485.2 → 942.2 | 328 → 20 | 320 → 20 | 20 → 20 | 21 → 20 |
+| Paste with parameter | 595.4 → 209.9 | 821.2 → 130.7 | 883.6 → 210 | 1947.8 → 387.3 | 332 → 4 | 322 → 2 | 42 → 2 | 42 → 2 |
+
+#### 500 nodes
+
+| Edit | Sync | Update | Final | All | Views | Deps | Builds | Raw |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Settle | 10 → 10.9 | 271.3 → 274.9 | 288.9 → 276.4 | 866.2 → 918.3 | 0 → 0 | 0 → 0 | 18 → 18 | 19 → 19 |
+| Add | 403.3 → 183.1 | 295.1 → 78.3 | 403.4 → 183.2 | 602 → 444.5 | 508 → 1 | 500 → 1 | 1 → 1 | 2 → 1 |
+| Insert | 600.9 → 261.2 | 389.1 → 264.9 | 872.3 → 552.1 | 1017.2 → 658.4 | 509 → 3 | 501 → 4 | 4 → 4 | 4 → 4 |
+| Delete and reconnect | 425.2 → 230.2 | 333.8 → 127.5 | 557.3 → 320.1 | 650.7 → 461.2 | 508 → 2 | 500 → 3 | 3 → 3 | 3 → 3 |
+| Replace | 474.1 → 336.5 | 416.2 → 291.9 | 754.3 → 638.8 | 1020.4 → 743.3 | 508 → 3 | 500 → 6 | 6 → 6 | 6 → 6 |
+| Undo | 2386 → 2840.6 | 2532.4 → 2931.8 | 4669.4 → 4919 | 5350.5 → 5321.8 | 508 → 508 | 500 → 500 | 20 → 6 | 20 → 20 |
+| Redo | 2295.6 → 2590 | 2494 → 2834.4 | 4571.1 → 4786.7 | 5258.5 → 5358.7 | 508 → 508 | 500 → 500 | 20 → 6 | 20 → 20 |
+| Duplicate 20 | 1013.5 → 858.5 | 900.2 → 743.6 | 1013.7 → 858.7 | 1856.3 → 1812.8 | 528 → 20 | 520 → 20 | 20 → 20 | 21 → 20 |
+| Paste with parameter | 602 → 441.1 | 860.9 → 229.2 | 921.5 → 441.3 | 2251.4 → 753.6 | 532 → 4 | 522 → 2 | 42 → 2 | 42 → 2 |
+
+The three comparisons matched all 3,996 raw and display hashes across 81 sample pairs. Separate Graph, Connections, Interaction, Editing, Scheduling, RenderPaths, Uniforms and Reliability checks passed in the same Editor. At every size, a replacement refreshed three bindings and traversed six dependency sets. Cross-document paste submitted two shaders instead of 42 and kept the existing final image. At 500 nodes the median time to all visible previews fell by 67% for this paste, 35% for inserting a node and 27% for replacing one.
+
+Undo and Redo still refreshed the full set of bindings and rendered 20 previews each. Shader submissions dropped from 20 to 6. At 300 nodes both operations finished sooner. At 500 nodes the synchronous part became slower and total time stayed near 5.3 seconds. At 100 nodes, deletion, Undo, Redo and group duplication took longer to finish. The smaller dependency counts are consistent across sizes. Three trials with Editor pacing do not establish a general speedup for history operations.
