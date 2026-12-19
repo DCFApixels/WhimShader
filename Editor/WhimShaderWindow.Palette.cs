@@ -23,14 +23,13 @@ namespace DCFApixels.WhimShader
             internal NodePalette palette;
             internal GraphData graph;
             internal object choice;
-            internal bool svmOnly;
         }
 
         private bool ReadNodePaletteDrag(out object choice)
         {
             choice = null;
             if (!Editable || Graph == null || DragAndDrop.GetGenericData(NodePaletteDragKey) is not NodePaletteDragData data ||
-                data.palette != nodePalette || data.svmOnly != catalogCompatibilityFlag || !ReferenceEquals(data.graph, Graph)) return false;
+                data.palette != nodePalette || !ReferenceEquals(data.graph, Graph)) return false;
             nodePalette.RefreshIfNeeded();
             if (!nodePalette.choices.Contains(data.choice)) return false;
             choice = data.choice;
@@ -99,7 +98,7 @@ namespace DCFApixels.WhimShader
                 RegisterCallback<DetachFromPanelEvent>(_ =>
                 {
                     if (DragAndDrop.GetGenericData(NodePaletteDragKey) is NodePaletteDragData data && data.palette == this)
-                    { DragAndDrop.SetGenericData(NodePaletteDragKey, null);  }
+                        window.paletteDragPreview?.Clear();
                 });
             }
 
@@ -348,9 +347,10 @@ namespace DCFApixels.WhimShader
                     if (!palette.window.Editable || target.userData != selected) return;
                     DragAndDrop.PrepareStartDrag();
                     var data = new NodePaletteDragData
-                    { palette = palette, graph = palette.window.Graph, choice = selected.choice, svmOnly = palette.window.catalogCompatibilityFlag };
+                    { palette = palette, graph = palette.window.Graph, choice = selected.choice };
                     DragAndDrop.SetGenericData(NodePaletteDragKey, data);
                     DragAndDrop.StartDrag(selected.label);
+                    palette.window.paletteDragPreview.Begin(data, e.position);
 
                     e.StopImmediatePropagation();
                 }

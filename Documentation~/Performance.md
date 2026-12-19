@@ -10,6 +10,7 @@ For a local checkout at `WhimShader~` under the Unity project, invoke one comman
 $project = (Get-Location).Path
 unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Reliability --project-path $project --timeout_ms 180000 --timeout 200 --format json
 unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Connections --project-path $project --timeout_ms 180000 --timeout 200 --format json
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Interaction --project-path $project --timeout_ms 180000 --timeout 200 --format json
 unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.Benchmark --project-path $project --timeout_ms 180000 --timeout 200 --format json
 ```
 
@@ -24,6 +25,8 @@ The default graph uses four Gradient Noise branches, four exposed weights, 28 no
 - **Value** changes a seeded branch's noise scale. **Rewire** switches its weight input between the sine and absolute outputs. These use editor graph mutations with Undo. A pixel hash of both raw render targets must change. Synchronous readbacks run outside timed intervals.
 - **Channel** switches the final display between red and RGBA. **Mode** alternates Flat and Height.
 - **Tab** switches Parameters and Inspector using the actual TabView. **Source** opens Generated HLSL, checks its contents and closes it.
+
+`WhimShaderChecks.Interaction` opens the replacement menu on a temporary graph and exercises the retained drag overlay, cancellation, placement, alignment of a selection, replacement and Undo/Redo. It calls the Editor logic directly, without OS input. It checks the graph revision and shader build counter during drag, then verifies aliases, fan-out, scalar and Vector4 values, group membership, preview settings and the final render. The test replaces Multiply with Add and back within a single Editor update, undoes each change and compares the original and restored pixel hashes.
 
 Every measured rewire checks the display revision of each node against the expected weight and downstream sums. `WhimShaderChecks.Connections` also exercises a disconnected branch sharing an upstream node with the final output, edge removal, a simultaneous swap of two inputs and a subsequent change to the moved source. The off-path tests require both identical final pixels and an unchanged final display revision.
 

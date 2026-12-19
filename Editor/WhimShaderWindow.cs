@@ -154,6 +154,12 @@ namespace DCFApixels.WhimShader
             localEdit = forceGraphRefresh = false;
             DisposePreviews();
             parameterPanel?.Dispose(); parameterPanel = null;
+            paletteDragPreview?.Dispose(); paletteDragPreview = null;
+            if (portSnapper != null)
+            {
+                editor.graphView.RemoveManipulator(portSnapper); portSnapper = null;
+                editor.graphView.UnregisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
+            }
             catalogProvider?.Dispose(); catalogProvider = null; nodePalette = null;
             workspace?.Dispose(); workspace = null;
             // In SG 17.7 PreviewManager.Dispose destroys per-node render data,
@@ -385,12 +391,30 @@ namespace DCFApixels.WhimShader
 
         readonly HashSet<IEdge> removedWires = new();
 
-        // SG 17.7 records every disconnect, including transient wires added and removed
-        // within one batch. GraphEditorView indexes by endpoint equality and nulls both
-        // ports on first removal. Send each removal once, retaining the last addition.
-        // This is the pending notification list only. Graph edges and Undo are untouched.
-        void CoalesceWireRemovals()
+        // Only filter pending view notifications. Graph contents and Undo stay intact.
+        void CoalesceGraphNotifications()
         {
+            // Two replacements before one Update can create and remove a node in
+            // the same batch. SG 17.7 destroys its preview before creating its view.
+            // Distinguish instances so Undo can still restore nodes with reused ids.
+            if (Graph.addedNodes is List<AbstractMaterialNode> added && added.Count > 0 &&
+                Graph.removedNodes is List<AbstractMaterialNode> deleted && deleted.Count > 0)
+            {
+                HashSet<AbstractMaterialNode> transient = null;
+                foreach (var node in added)
+                    if (!ReferenceEquals(Graph.GetNodeFromId(node.objectId), node))
+                        (transient ??= new HashSet<AbstractMaterialNode>()).Add(node);
+                if (transient != null)
+                {
+                    added.RemoveAll(transient.Contains);
+                    deleted.RemoveAll(transient.Contains);
+                    if (Graph.removedEdges is List<IEdge> disconnected)
+                        disconnected.RemoveAll(e => transient.Contains(e.outputSlot.node) || transient.Contains(e.inputSlot.node));
+                }
+            }
+
+            // GraphEditorView indexes by endpoint equality and nulls both ports
+            // on first removal. Send each removal once, retaining the last addition.
             if (Graph.removedEdges is not List<IEdge> removed || removed.Count < 2) return;
             int count = 0;
             for (int i = 0; i < removed.Count; ++i)
@@ -402,6 +426,7 @@ namespace DCFApixels.WhimShader
         void Update()
         {
             if (editor == null || Graph == null || rebuilding) return;
+            paletteDragPreview?.Validate();
             // Respond immediately to the first edit. While a gesture continues, batch
             // intermediate values and wire deltas before invoking native Shader Graph.
             double now = EditorApplication.timeSinceStartup;
@@ -424,13 +449,13 @@ namespace DCFApixels.WhimShader
             }
             held = null;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-            CoalesceWireRemovals();
+            CoalesceGraphNotifications();
             bool undo = graphObject.wasUndoRedoPerformed;
             if (undo)
             {
                 editor.HandleGraphChanges(true); Graph.ClearChanges();
                 graphObject.HandleUndoRedo();
-                CoalesceWireRemovals();
+                CoalesceGraphNotifications();
                 editor.inspectorView.RefreshInspectables();
                 RefreshReplacedGraph();
             }

@@ -75,14 +75,21 @@ namespace DCFApixels.WhimShader
             branches = new WhimShaderNodeBranches(graphView);
             this.changed = changed;
             addedGraphClass = !graphView.ClassListContains("whimshader-shader-graph");
-            graphView.AddToClassList("whimshader-shader-graph");
-            graphView.AddToClassList("whimshader-node-presentation");
+            ApplyStyles(graphView, addedSheets);
+            Refresh();
+        }
+
+        internal static void ApplyStyles(VisualElement host, List<StyleSheet> installed = null)
+        {
+            host.AddToClassList("whimshader-shader-graph");
+            host.AddToClassList("whimshader-node-presentation");
             foreach (string path in new[] { Root + "WhimShaderWindow.uss", Root + "Preview/WhimShaderPreview.uss", Root + "Nodes/WhimShaderNodePresentation.uss" })
             {
                 var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(path);
-                if (sheet != null && !graphView.styleSheets.Contains(sheet)) { graphView.styleSheets.Add(sheet); addedSheets.Add(sheet); }
+                if (sheet == null || host.styleSheets.Contains(sheet)) continue;
+                host.styleSheets.Add(sheet);
+                installed?.Add(sheet);
             }
-            Refresh();
         }
 
         internal void Refresh()
@@ -160,7 +167,7 @@ namespace DCFApixels.WhimShader
         // Native hasPreview supplies the corresponding eligibility for its larger node catalogue.
         internal static bool SupportsPreview(AbstractMaterialNode node) => node != null && node.hasPreview &&
             node is not (BlockNode or PropertyNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
-        static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
+        internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
             !slot.hidden && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
 
         internal bool TryGetPreviewImages(AbstractMaterialNode node, out Image nativeImage, out Image displayImage)
@@ -400,7 +407,7 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        sealed class PortBinding : IDisposable
+        internal sealed class PortBinding : IDisposable
         {
             readonly ShaderPort port;
             readonly Changes changes = new();
@@ -426,7 +433,7 @@ namespace DCFApixels.WhimShader
                     changes.Move(label, labelArea);
                     badge = new Label { name = "port-metadata", pickingMode = PickingMode.Ignore, enableRichText = false };
                     badge.AddToClassList("whimshader-shader-graph-port-metadata"); labelArea.Add(badge);
-                    branch = new WhimShaderNodeBranches.PortBranchLabel(branches, port, label, labelArea);
+                    if (branches != null) branch = new WhimShaderNodeBranches.PortBranchLabel(branches, port, label, labelArea);
                 }
                 else if (label != null) changes.Class(label, "whimshader-presentation-hidden");
                 port.RegisterCallback<PointerEnterEvent>(Enter); port.RegisterCallback<PointerMoveEvent>(Move);

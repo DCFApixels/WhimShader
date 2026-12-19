@@ -21,6 +21,9 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - **Parameters** defines graph inputs and Group, Foldout, Tabs and Tab organization.
 - **Inspector** edits parameter defaults and selected-node settings.
 - **Nodes** and **Create Node** use the WhimTex catalog, category colors, icons, compact mode and shared thumbnail atlas.
+- Drag from **Nodes** to position a translucent node by its title. Release over the canvas to create it or press Esc to cancel. The drag preview does not compile a shader.
+- Right-click a node and choose **Replace Node**. The catalog opens at the current entry. The replacement keeps its position, group, preview settings and matching connections and inline values. Ports must have a unique matching name, direction and resolved type and pass stage checks. Unmatched wires disconnect. Undo restores the original node and its wires in one step.
+- Connected ports align vertically within four screen pixels while moving a node or a selection. GraphView's alignment takes precedence. Hold Shift to move freely.
 - **Shader Settings** controls surface type, blending, clipping, render faces, depth, shadows and material overrides.
 - Panels can be detached, snapped, combined as tabs, or split horizontally/vertically. The layout persists per user.
 - The orange graph icon distinguishes WhimShader assets and windows from Unity Shader Graph.

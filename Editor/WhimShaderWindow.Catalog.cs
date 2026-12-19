@@ -15,7 +15,7 @@ namespace DCFApixels.WhimShader
     public sealed partial class WhimShaderWindow
     {
         SearcherProvider catalogProvider;
-        bool catalogCompatibilityFlag => false;
+        WhimShaderConnectedPortSnapper portSnapper;
         bool Editable => Graph != null && graphObject != null;
         sealed class CatalogChoice
         {
@@ -30,6 +30,10 @@ namespace DCFApixels.WhimShader
             catalogProvider = new SearcherProvider();
             catalogProvider.Initialize(this, Graph, editor.graphView);
             nodePalette = new NodePalette(this); nodePalette.RefreshIfNeeded();
+            paletteDragPreview = new PaletteDragPreview(this);
+            portSnapper = new WhimShaderConnectedPortSnapper(editor.graphView);
+            editor.graphView.AddManipulator(portSnapper);
+            editor.graphView.RegisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
             editor.graphView.nodeCreationRequest = request => OpenCreateNode(request);
             editor.graphView.RegisterCallback<DragUpdatedEvent>(evt =>
             {
@@ -39,8 +43,10 @@ namespace DCFApixels.WhimShader
             editor.graphView.RegisterCallback<DragPerformEvent>(evt =>
             {
                 if (!ReadNodePaletteDrag(out var choice)) return;
-                CreateNodeChoice(choice, editor.graphView.contentViewContainer.WorldToLocal(evt.mousePosition));
-                DragAndDrop.AcceptDrag(); DragAndDrop.SetGenericData(NodePaletteDragKey, null); evt.StopPropagation();
+                Vector2 position = paletteDragPreview.DropPosition(evt.mousePosition);
+                paletteDragPreview.Clear();
+                DragAndDrop.AcceptDrag();
+                CreateNodeChoice(choice, position); evt.StopPropagation();
             });
             return nodePalette;
         }
@@ -222,7 +228,17 @@ namespace DCFApixels.WhimShader
                 catalogProvider.GenerateNodeEntries();
                 tree = ToSearchTree(CatalogEntries(catalogProvider, Graph));
             }
-            var root = new WhimShaderSearchDropdown.Item("Create Node", true);
+            var root = BuildCatalogMenu(tree, null, out _);
+            // Only share item definitions. Navigation, search and drop state are per popup.
+            if (reusable) nodePalette.menu = root;
+            return root;
+        }
+
+        static WhimShaderSearchDropdown.Item BuildCatalogMenu(List<SearchTreeEntry> tree,
+            AbstractMaterialNode previous, out string[] initialPath)
+        {
+            initialPath = null;
+            var root = new WhimShaderSearchDropdown.Item(previous == null ? "Create Node" : "Replace Node", true);
             var parents = new List<WhimShaderSearchDropdown.Item> { root };
             foreach (var entry in tree.Skip(1))
             {
@@ -233,15 +249,18 @@ namespace DCFApixels.WhimShader
                     makeIcon = () => { var preview = new ShaderGraphCatalogPreview(); preview.Bind(appearance); return preview; },
                     accentColor = appearance.color, searchAlias = (entry.userData as CatalogChoice)?.aliases
                 };
+                if (previous != null && entry.userData is CatalogChoice candidate && MatchesReplacement(previous, candidate.entry.node))
+                {
+                    item.highlighted = true;
+                    initialPath = parents.Skip(1).Select(parent => parent.text).ToArray();
+                }
                 parents[^1].children.Add(item); if (item.group) parents.Add(item);
             }
-            // Item definitions are immutable between catalog rebuilds. Selection,
-            // filter text, navigation and the drop position belong to each popup.
-            if (reusable) nodePalette.menu = root;
             return root;
         }
 
-        WhimShaderSearchDropdown ShowCreateNode(NodeCreationContext request, ShaderPort connectedPort, WhimShaderSearchDropdown.Item root)
+        WhimShaderSearchDropdown ShowCreateNode(NodeCreationContext request, ShaderPort connectedPort,
+            WhimShaderSearchDropdown.Item root, AbstractMaterialNode previous = null, string[] initialPath = null)
         {
             var graph = Graph;
             Vector2 panelPosition = request.screenMousePosition - position.position;
@@ -249,8 +268,10 @@ namespace DCFApixels.WhimShader
             return WhimShaderSearchDropdown.Show(request.screenMousePosition, root, item => {
                 var entry = (SearchTreeEntry)item.data;
                 if (entry.userData is not CatalogChoice choice) return false;
+                if (previous != null) return ReplaceNode(previous, choice);
                 return CreateNodeChoice(choice, nodePosition, request.target as ContextView, connectedPort);
-            }, owner: this, valid: () => editor != null && ReferenceEquals(Graph, graph) &&
+            }, initialPath: initialPath, owner: this, valid: () => editor != null && ReferenceEquals(Graph, graph) &&
+                (previous == null || ReferenceEquals(graph.GetNodeFromId(previous.objectId), previous)) &&
                 (connectedPort == null || connectedPort.slot?.owner?.owner == graph),
                 makeOptions: ShaderGraphCatalogThumbnails.CreateSelector,
                 rowHeight: item => ShaderGraphCatalogThumbnails.Height(CatalogAppearance((SearchTreeEntry)item.data, item.text).kind, 20));

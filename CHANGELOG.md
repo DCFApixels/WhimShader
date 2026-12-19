@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added **Replace Node** to the node context menu. The catalog highlights the current node. Replacement preserves position, group, custom color, preview settings, and compatible values and wires. Unmatched wires disconnect. One Undo restores the original node and its connections.
+- Adapted the translucent drag preview from WhimTex. Dragging from **Nodes** leaves the graph and preview queue untouched until drop.
+- Connected ports now align vertically within four screen pixels when moving a node or selection. Native alignment takes priority. Hold Shift to skip snapping.
+- Fixed a missing preview when replacing a node twice before the next Editor update. Both edits remain individually undoable.
+- Added `WhimShaderChecks.Interaction` to verify replacement, drag cancellation, placement, snapping, Undo/Redo and restored preview pixels.
+
 - Reduced offscreen preview memory. The graph keeps bounded caches for recently viewed nodes and longer visits, recycles up to eight texture pairs and releases unused Shader Graph targets. Closing the view now cleans up the master placeholder.
 - Reused unrestricted Create Node item trees and search aliases. Nodes search filters the existing hierarchy. Tab drags only move adjacent headers when the insertion slot changes.
 - Added [workspace benchmarks](Documentation~/Performance.md#workspace-memory-and-ui) for 100, 300 and 500 nodes. On the 500-node graph, estimated preview target memory after returning to the starting view fell from 209.7 to 10.1 MiB. Median window Update time across seven UI actions fell from 3.67 to 0.94 ms. The GraphView pan and zoom call itself took longer. All 1,992 raw and displayed preview hashes matched.
