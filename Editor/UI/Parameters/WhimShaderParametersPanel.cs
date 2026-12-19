@@ -363,6 +363,72 @@ namespace DCFApixels.WhimShader
             });
         }
 
+        // Also used for imported parameter nodes. Keep SG's category, reference
+        // sanitization, per-type copy hooks and blackboard notifications.
+        internal static AbstractShaderProperty CopyProperty(GraphData graph, AbstractShaderProperty source)
+        {
+            if (!graph.categories.Any()) graph.AddCategory(CategoryData.DefaultCategory());
+            var action = new CopyShaderInputAction { shaderInputToCopy = source };
+            graph.owner.graphDataStore.Dispatch(action);
+            var copy = action.copiedShaderInput as AbstractShaderProperty;
+            if (copy == null) throw new InvalidOperationException("Cannot copy " + source.displayName);
+            // Native Copy omits these settings, and several property types
+            // initially share mutable backing data with the source.
+            copy.PerRendererData = source.PerRendererData;
+            copy.customSlotLabel = source.customSlotLabel;
+            switch (copy)
+            {
+                case Vector1ShaderProperty number when source is Vector1ShaderProperty original:
+                    number.cSharpEnumType = original.cSharpEnumType;
+                    number.enumNames = original.enumNames.ToList();
+                    number.enumValues = original.enumValues.ToList();
+                    break;
+                case GradientShaderProperty gradient:
+                    gradient.value = new Gradient { mode = gradient.value.mode, colorSpace = gradient.value.colorSpace,
+                        colorKeys = gradient.value.colorKeys, alphaKeys = gradient.value.alphaKeys };
+                    break;
+                case WhimLutShaderProperty: break; // Its copy hook owns the independent LUT.
+                case Texture2DShaderProperty texture:
+                    texture.value = new SerializableTexture { texture = texture.value.texture }; break;
+                case Texture3DShaderProperty volume:
+                    volume.value = new SerializableTexture { texture = volume.value.texture }; break;
+                case Texture2DArrayShaderProperty array:
+                    array.value = new SerializableTextureArray { textureArray = array.value.textureArray }; break;
+                case CubemapShaderProperty cube:
+                    cube.value = new SerializableCubemap { cubemap = cube.value.cubemap }; break;
+            }
+            return copy;
+        }
+
+        // WhimTex ShaderGraphWindow.Parameters.DuplicateParameter keeps the
+        // duplicate directly after the original, even inside a nested tab.
+        internal AbstractShaderProperty DuplicateParameter(string id)
+        {
+            if (!CanEdit || Property(id) is not { } source) return null;
+            Undo.IncrementCurrentGroup();
+            int undo = Undo.GetCurrentGroup();
+            graph.owner.RegisterCompleteObjectUndo("Duplicate Shader Parameter");
+            try
+            {
+                var model = WritableLayout();
+                var original = model.items.Single(x => x.propertyId == id);
+                var next = model.Children(original.parentId).SkipWhile(x => x != original).Skip(1).FirstOrDefault();
+                string name = source.displayName + " Copy";
+                var copy = CopyProperty(graph, source);
+                string unique = name;
+                for (int i = 2; graph.properties.Any(x => x != copy && x.displayName == unique); i++) unique = name + " " + i;
+                copy.SetDisplayNameAndSanitizeForGraph(graph, unique);
+                var item = model.AddProperty(copy, original.parentId);
+                model.Move(item.id, original.parentId, next?.id);
+                selectedId = item.id; definitionExpanded[item.id] = true;
+                NotifyProperty(copy, ModificationScope.Graph);
+                changed(); QueueRebuild();
+                Undo.CollapseUndoOperations(undo);
+                return copy;
+            }
+            catch { Undo.RevertAllDownToGroup(undo); throw; }
+        }
+
         void DeleteProperty(string id)
         {
             var property = Property(id); if (!CanEdit || property == null) return;

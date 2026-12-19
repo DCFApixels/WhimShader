@@ -158,7 +158,11 @@ namespace DCFApixels.WhimShader
             }
             menu.AppendSeparator();
             if (item.kind == WhimShaderParameterItemKind.Parameter)
+            {
+                menu.AppendAction("Duplicate", _ => DuplicateParameter(item.propertyId),
+                    _ => CanEdit ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 menu.AppendAction("Delete Parameter", _ => DeleteProperty(item.propertyId));
+            }
             else menu.AppendAction("Ungroup (Keep Parameters)", _ => EditLayout("Ungroup Parameters", model => model.Ungroup(item.id)));
         }
 

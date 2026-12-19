@@ -7,6 +7,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Experimental.GraphView;
 using UnityEditor.Graphing;
+using UnityEditor.UIElements;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEditor.ShaderGraph.Internal;
@@ -419,6 +420,7 @@ namespace DCFApixels.WhimShader
             VisualElement stub;
             bool hovered;
             readonly Color originalColor;
+            WhimShaderHueDrag.HueLabelDrag hue;
 
             internal PortBinding(WhimShaderNodeBranches branches, ShaderPort port, bool redirect)
             {
@@ -475,6 +477,15 @@ namespace DCFApixels.WhimShader
                         var retained = stub; changes.Record(retained.RemoveFromHierarchy);
                     }
                 }
+                if (branch != null && input != null && port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot)
+                {
+                    var field = input.Q<ColorField>();
+                    if (hue?.Field != field)
+                    {
+                        hue?.Dispose();
+                        hue = WhimShaderHueDrag.Bind(field, labelArea, () => port.slot != null && !port.connected && !port.slot.isConnected);
+                    }
+                }
                 if (stub != null) { var tint = port.portColor; tint.a = .45f; stub.style.backgroundColor = tint; }
                 if (input != null)
                 {
@@ -489,6 +500,7 @@ namespace DCFApixels.WhimShader
             void DrawHover(MeshGenerationContext context) { if (hovered && port.connected) WhimShaderNodeDrawing.DrawConnectorHover(context); }
             public void Dispose()
             {
+                hue?.Dispose();
                 branch?.Dispose();
                 port.UnregisterCallback<PointerEnterEvent>(Enter); port.UnregisterCallback<PointerMoveEvent>(Move); port.UnregisterCallback<PointerLeaveEvent>(Leave);
                 if (connector != null) connector.generateVisualContent -= DrawHover;

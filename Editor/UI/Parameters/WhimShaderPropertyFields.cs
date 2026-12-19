@@ -90,6 +90,7 @@ namespace DCFApixels.WhimShader
         {
             field.AddToClassList(BaseField<T>.alignedFieldUssClassName);
             field.AddToClassList("whimshader-parameter-field");
+            if (field is ColorField color) WhimShaderHueDrag.Bind(color, color.labelElement);
             field.SetValueWithoutNotify(read());
             field.RegisterValueChangedCallback(evt => edit("Change Shader Parameter", () => write(evt.newValue)));
             refresh.Add(() =>

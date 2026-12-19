@@ -68,7 +68,8 @@ namespace DCFApixels.WhimShader
             internal void Refresh()
             {
                 connected = port.slot != null && port.enabledInHierarchy && canvas.connectedSlots.Contains(port.slot.slotReference);
-                labelArea.pickingMode = connected ? PickingMode.Position : PickingMode.Ignore;
+                bool hue = port.direction == Direction.Input && port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot;
+                labelArea.pickingMode = connected || hue ? PickingMode.Position : PickingMode.Ignore;
                 label.pickingMode = PickingMode.Ignore;
                 if (!connected)
                 {

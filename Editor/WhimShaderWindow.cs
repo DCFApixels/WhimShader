@@ -152,6 +152,7 @@ namespace DCFApixels.WhimShader
         void DisposeView()
         {
             localEdit = forceGraphRefresh = false;
+            noteBindings.Clear();
             DisposePreviews();
             parameterPanel?.Dispose(); parameterPanel = null;
             paletteDragPreview?.Dispose(); paletteDragPreview = null;
@@ -254,6 +255,8 @@ namespace DCFApixels.WhimShader
                 parameterPanel.SetSelectedNodeInspector(editor.inspectorView);
                 var inspector = parameterPanel.Inspector;
                 var catalog = BuildCatalog();
+                BindClipboard();
+                RefreshNotes();
                 settingsPanel = new VisualElement();
                 settingsPanel.style.flexGrow = 1;
                 RefreshSettingsPanel();
@@ -494,6 +497,7 @@ namespace DCFApixels.WhimShader
             {
                 foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
                 editor.HandleGraphChanges(undo);
+                if (undo || Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any()) RefreshNotes();
                 deferredValues = false;
                 nextNativeData = valueEdit ? EditorApplication.timeSinceStartup + NativeSyncInterval : 0;
                 WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);

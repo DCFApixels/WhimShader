@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added **Reset** for individual unconnected node inputs and hue dragging on color labels. A single Undo restores the color before the drag.
+- Added **Duplicate** to parameter headers and a **Parameter** submenu to change a single node's binding while keeping compatible wires.
+- Added sticky note hue controls. Copy, paste and duplicate retain note colors, preview channels, output choices and display modes. Cross-document paste carries the referenced parameters and their nested layout without replacing existing values.
+- Added `WhimShaderChecks.Editing` for editor commands, Undo/Redo, clipboard transfers, save/reopen and final preview comparisons.
+
 - Added **Replace Node** to the node context menu. The catalog highlights the current node. Replacement preserves position, group, custom color, preview settings, and compatible values and wires. Unmatched wires disconnect. One Undo restores the original node and its connections.
 - Adapted the translucent drag preview from WhimTex. Dragging from **Nodes** leaves the graph and preview queue untouched until drop.
 - Connected ports now align vertically within four screen pixels when moving a node or selection. Native alignment takes priority. Hold Shift to skip snapping.

@@ -23,6 +23,10 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - **Nodes** and **Create Node** use the WhimTex catalog, category colors, icons, compact mode and shared thumbnail atlas.
 - Drag from **Nodes** to position a translucent node by its title. Release over the canvas to create it or press Esc to cancel. The drag preview does not compile a shader.
 - Right-click a node and choose **Replace Node**. The catalog opens at the current entry. The replacement keeps its position, group, preview settings and matching connections and inline values. Ports must have a unique matching name, direction and resolved type and pass stage checks. Unmatched wires disconnect. Undo restores the original node and its wires in one step.
+- Right-click an unconnected input and choose **Reset** to restore just that input's initial value. Drag a color label horizontally to shift hue in **Parameters**, **Inspector** or a node input. Press Esc to restore the starting color.
+- In **Parameters**, right-click a parameter header and choose **Duplicate** for an independent copy next to it. Right-click a parameter node and use **Parameter** to switch that one node to another parameter of the same type.
+- Copy, cut and duplicate retain each selected node's output, channels, Height and 3D preview settings. Pasting into the same graph reuses its parameters. Pasting into another WhimShader graph imports the referenced parameters with their parent groups and tabs. Existing parameters with matching names are left intact.
+- Right-click a sticky note and choose **Hue…** to shift the colors of its current theme. **Reset Hue** restores the theme colors.
 - Connected ports align vertically within four screen pixels while moving a node or a selection. GraphView's alignment takes precedence. Hold Shift to move freely.
 - **Shader Settings** controls surface type, blending, clipping, render faces, depth, shadows and material overrides.
 - Panels can be detached, snapped, combined as tabs, or split horizontally/vertically. The layout persists per user.

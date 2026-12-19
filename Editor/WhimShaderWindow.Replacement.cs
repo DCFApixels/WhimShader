@@ -23,11 +23,14 @@ namespace DCFApixels.WhimShader
         void ReplacementMenu(ContextualMenuPopulateEvent evt)
         {
             var target = evt.target as VisualElement;
+            if (TryInputMenu(evt, target)) return;
+            if (TryNoteMenu(evt, target)) return;
             var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
             if (view is not IShaderNodeView shader || !CanReplace(shader.node)) return;
             var node = shader.node;
             var screen = position.position + rootVisualElement.WorldToLocal(evt.mousePosition);
             evt.menu.InsertAction(0, "Replace Node", _ => ShowReplacementSearch(node, screen));
+            if (node is PropertyNode property) ParameterMenu(evt.menu, property);
         }
 
         WhimShaderSearchDropdown ShowReplacementSearch(AbstractMaterialNode node, Vector2 screen)

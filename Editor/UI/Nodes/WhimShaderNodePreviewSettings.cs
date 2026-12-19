@@ -55,6 +55,17 @@ namespace DCFApixels.WhimShader
             public WhimShaderNodePreviewSettings settings;
         }
 
+        [Serializable]
+        internal sealed class NoteHue { public string noteId; public float shift; }
+        [SerializeField] internal List<NoteHue> noteHues = new();
+
+        internal static WhimShaderNodePresentationMetadata GetOrCreate(GraphData graph)
+        {
+            var metadata = graph.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault();
+            if (metadata == null) { metadata = new WhimShaderNodePresentationMetadata(); graph.AddNode(metadata); }
+            return metadata;
+        }
+
         [SerializeField] internal List<Entry> previews = new();
         [Serializable]
         internal sealed class AuthoringName { public string name, nodeId; }
@@ -93,8 +104,7 @@ namespace DCFApixels.WhimShader
         {
             if (graph?.owner == null) return;
             graph.owner.RegisterCompleteObjectUndo("Change Node Preview Presentation");
-            var metadata = graph.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault();
-            if (metadata == null) { metadata = new WhimShaderNodePresentationMetadata(); graph.AddNode(metadata); }
+            var metadata = GetOrCreate(graph);
             metadata.previews ??= new();
             metadata.previews.RemoveAll(item => item == null || string.IsNullOrEmpty(item.nodeId) || item.nodeId != FinalId && graph.GetNodeFromId(item.nodeId) == null);
             var entry = metadata.previews.FirstOrDefault(item => item.nodeId == id);
