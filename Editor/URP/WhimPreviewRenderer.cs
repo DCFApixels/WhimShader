@@ -176,6 +176,32 @@ namespace DCFApixels.WhimShader
             if (!ReferenceEquals(target, null)) ReleaseHeightRenderer(target);
         }
 
+        // SG normally initializes the active pipeline before generating its first
+        // master material. An Editor opened straight into a graph may have no SRP yet.
+        internal void EnsurePipeline()
+        {
+            if (!string.IsNullOrEmpty(Shader.globalRenderPipeline) || GraphicsSettings.currentRenderPipeline == null) return;
+            EnsureResources(true);
+            var previous = RenderTexture.active;
+            bool previousSRP = Unsupported.useScriptableRenderPipeline;
+            bool begun = false;
+            try
+            {
+                preview.BeginPreview(new Rect(0, 0, 16, 16), GUIStyle.none);
+                begun = true;
+                preview.Render(allowScriptableRenderPipeline: true, updatefov: false);
+            }
+            finally
+            {
+                try { if (begun) preview.EndPreview(); }
+                finally
+                {
+                    Unsupported.useScriptableRenderPipeline = previousSRP;
+                    RenderTexture.active = previous;
+                }
+            }
+        }
+
         void EnsureResources(bool requireCamera)
         {
             if (displayMaterial == null)

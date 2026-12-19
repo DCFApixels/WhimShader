@@ -47,11 +47,11 @@ namespace DCFApixels.WhimShader
             return response;
         }
 
-        internal WhimShaderWindow Open(string path)
+        internal WhimShaderWindow Open(string path, bool frameAll = true)
         {
             if (Window != null || Path.GetDirectoryName(path)?.Replace('\\', '/') != folder) throw new InvalidOperationException();
             Window = ScriptableObject.CreateInstance<WhimShaderWindow>();
-            Window.OpenFixture(path);
+            Window.OpenFixture(path, frameAll);
             return Window;
         }
 
@@ -81,8 +81,10 @@ namespace DCFApixels.WhimShader
         bool validationWindow;
         internal Action<long> measureUpdate;
         internal UnityEngine.UIElements.VisualElement FixtureSettings => settingsPanel;
-        internal void OpenFixture(string path)
+        internal bool autoFrame = true;
+        internal void OpenFixture(string path, bool frameAll)
         {
+            autoFrame = frameAll;
             validationWindow = true;
             layout = new ShaderGraphWorkspaceLayout();
             layout.Reset();

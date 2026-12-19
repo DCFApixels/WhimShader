@@ -38,7 +38,11 @@ All times are milliseconds. The summary includes medians and nearest-rank p95. F
 | edited / final | Elapsed time from the start of the action to the first fresh display render with no pending compilation or dirty flags |
 | all | Time to the first settled update for the final preview and every eligible node. Two further quiet updates confirm stability and are excluded from the latency |
 | raw / display | Total raw draws and display conversions recorded by the WhimShader preview service |
-| ownedBuilds | WhimShader preview shader builds. Native Shader Graph compiler submissions are a separate path |
+| ownedBuilds | WhimShader shader submissions, including the forward pass and ordinary node shaders |
+| nativeDraws / nativeFinal / nativeHidden | Completed Shader Graph PreviewManager draw callbacks, the master subset and the subset with no visible node surface |
+| nativeBuilds | Changes of preview material identity, observed once per window update. SG 17.7 creates a new material for each BeginCompile |
+| generateMs / submitMs | Total WhimShader CPU time generating source and submitting shaders, excluding asynchronous completion and work inside PreviewManager |
+| rawMs / displayMs | Total CPU time in the WhimShader material renderer and display conversion |
 
 The window runs with its usual update throttle. Frame All may run again after layout to counter a restored GraphView transform. Missing previews, errors, unchanged pixels after graph edits and timeouts fail the run. Display readiness tracks submitted renders. GPU completion, monitor presentation and a fully cold shader-cache run require separate measurement.
 
@@ -127,9 +131,9 @@ Compare matched burst reports with `CompareBenchmarks.ps1`. It also verifies the
 
 ### Scheduling policy
 
-The first input wakes the window. While edits continue, value updates are spaced by 16 ms and wire changes by 150 ms after a pass. The first quiet tick bypasses these intervals. During a gesture the window keeps the latest graph state and flushes it on the first quiet tick or at a bounded interval. Pure value changes can update the preview material property block while native view work is batched. Structural changes still use Shader Graph validation and native compilation. The final preview goes first. The directly edited nodes and wire endpoints take priority over other visible nodes, ordered by distance from the edit in graph coordinates. A waiting preview gains priority after 150 ms. Each visible entry has a single pending state. A new output or topology invalidates older shader results and their errors.
+The first input wakes the window. While edits continue, value updates are spaced by 16 ms and wire changes by 150 ms after a pass. The first quiet tick bypasses these intervals. During a gesture the window keeps the latest graph state and flushes it on the first quiet tick or at a bounded interval. Pure value changes can update the preview material property block while native view work is batched. Structural changes still use Shader Graph validation and generation. The final preview goes first. The directly edited nodes and wire endpoints take priority over other visible nodes, ordered by distance from the edit in graph coordinates. A waiting preview gains priority after 150 ms. Each visible entry has a single pending state. A new output or topology invalidates older shader results and their errors.
 
-WhimShader targets a 4 ms processing budget and up to eight draws during value edits, always giving the final and one ready node a turn. Remaining work resumes on the next tick. Once input stops the time budget alone controls the number of draws. The existing limit of two WhimShader shader submissions per update still applies. These limits exclude Unity's native PreviewManager, and a single Unity call can overrun the budget. Secondary animation uses the current preview clock at up to 10 Hz in a focused window and 5 Hz in the background. The final and recently edited previews use the existing 20 Hz target. Edits bypass the animation throttle. Runtime shader time is unchanged.
+WhimShader targets a 4 ms processing budget and up to eight draws during value edits, always giving the final and one ready node a turn. Remaining work resumes on the next tick. Once input stops the time budget alone controls the number of draws. The existing limit of two WhimShader shader submissions per update still applies. One Unity call can overrun the budget. The single-renderer change below brings all preview submissions under this limit. Secondary animation uses the current preview clock at up to 10 Hz in a focused window and 5 Hz in the background. The final and recently edited previews use the existing 20 Hz target. Edits bypass the animation throttle. Runtime shader time is unchanged.
 
 ### Rapid edit measurements, 19 December 2026
 
@@ -158,3 +162,98 @@ A separate five-repetition run of the same 56-node graph had a maximum callback 
 The original `CustomBenchmark(20,4,1337)` control was compared with the earlier dc0bf77 report. For single rewires the final median changed from 99.6 to 89.6 ms, and all-ready from 257.2 to 134.3 ms. The two runs both made 78 raw draws across the 20 rewires. All 160 control hashes matched. Single Scale changes went from 15.0 to 13.3 ms for the final and 15.0 to 15.1 ms for all previews.
 
 The animation probe recorded 500 raw draws in 3.01 s before and 294 in 3.04 s after. The final preview refreshed 25 → 28 times, each of 19 animated nodes refreshed 25 → 14 times, and the five static previews did not redraw. This measures WhimShader's own renderer. It does not measure total GPU time or the native manager's draw count.
+
+## Single preview renderer
+
+Run the checks one at a time in an idle Editor. The additional fixture pans all expanded previews off the canvas, changes one noise Scale, returns to the graph and checks linear RGBA, Height, the alpha mask, 3D and a second Combine output. The offscreen edit must render exactly one raw texture. In the optimized window any observed native preview draw or shader submission fails this fixture.
+
+```powershell
+unity command run_script --file WhimShader~/Tests~/Run.cs --entry WhimShaderChecks.RenderPaths --project-path $project --timeout_ms 300000 --timeout 330 --format json
+```
+
+The WhimShader window keeps the Shader Graph editor, Generator and URP material setup. It disables the hidden PreviewManager render loop through the pinned 17.7 GraphEditorView constructor. The window owns one linear RGBA render per requested preview and a separate display conversion. The existing visibility test gates shader generation as well as drawing. The final forward pass goes first. Depth variants are submitted asynchronously to avoid an expensive first camera draw on renderers that use them. Only the displayed pass gates presentation.
+
+For a repeated connection the service compares the complete generated source before reusing an in-flight pass. A different source replaces the old submission. During editing the soft work budget remains 4 ms. Once the final settles, a quiet update can start a second node shader if less than 12 ms have elapsed. No update starts more than two shader builds. Individual Unity calls can exceed either limit.
+
+### Matched measurements
+
+Unity 6000.7.0a6, Test6.6, RTX 5060, D3D12, 1280 × 760, 1 pixel per point. The shader cache was left intact. The reference was 108f5e2 plus measurement hooks and the same wire notification fix as the optimized build. An earlier trial exposed a double disconnect in GraphEditorView. The window now coalesces duplicate disconnect notifications by endpoint before passing the list to Shader Graph. The burst fixture checks that every graph edge has exactly one connected view after each series.
+
+Each cell gives the median in milliseconds before → after, measured from the last edit. The 24-preview tests used 20 repetitions and the 48-preview tests used five. For five repetitions p95 is the maximum.
+
+| Visible node previews / operation | Final | Final p95 | Edited | All visible | All visible p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 24 / 30 rewires | 92.2 → 22.2 | 189.4 → 48.9 | 141.9 → 61.5 | 141.9 → 80.5 | 210.0 → 126.7 |
+| 48 / 30 rewires | 102.9 → 72.7 | 434.4 → 153.3 | 241.3 → 109.4 | 241.3 → 210.3 | 753.8 → 521.0 |
+| 24 / 30 Scale edits | 14.9 → 14.9 | 16.0 → 18.3 | 14.9 → 14.9 | 19.7 → 19.1 | 25.8 → 23.3 |
+| 48 / 30 Scale edits | 40.4 → 40.3 | 42.9 → 55.4 | 40.4 → 40.3 | 53.3 → 51.5 | 56.9 → 66.9 |
+| 24 / single rewire | 86.2 → 81.2 | 287.2 → 271.9 | 121.0 → 92.0 | 121.0 → 115.4 | 362.3 → 304.0 |
+| 24 / single Scale edit | 12.9 → 10.3 | 15.8 → 12.0 | 12.9 → 10.3 | 15.9 → 11.9 | 19.4 → 16.2 |
+
+The full gesture median, from the first rewire to the last result, fell from 262 to 186 ms with 24 previews and from 488 to 391 ms with 48. The input stream uses Editor updates, so the time between inputs changes with Editor load. In the 24-preview rewire scenario, median CPU time inside a processed window update rose from 4.4 to 8.9 ms as more work ran in each update. The p95 fell from 72.7 to 39.6 ms and the longest Editor callback gap fell from 136 to 102 ms.
+
+| Operation across all repetitions | WhimShader raw draws | Hidden PreviewManager draws | Total shader builds |
+| --- | ---: | ---: | ---: |
+| 24 / 30 rewires | 100 → 100 | 100 → 0 | 144 → 102 |
+| 48 / 30 rewires | 45 → 47 | 45 → 0 | 67 → 51 |
+| 24 / 30 Scale edits | 2752 → 2743 | 1680 → 0 | 0 → 0 |
+| 48 / 30 Scale edits | 1306 → 1300 | 1845 → 0 | 0 → 0 |
+| 24 / single rewire | 78 → 78 | 78 → 0 | 78 → 78 |
+| 24 / single Scale edit | 158 → 158 | 158 → 0 | 0 → 0 |
+| All nodes outside the viewport / Scale edit | 1 → 1 | 7 → 0 | 0 → 0 |
+
+Two intermediate images appeared while the 48-preview rewires were still arriving. The 45 visible renders after the last inputs stayed the same. In the offscreen test the seven hidden renders were six node renders and a second master render. The final image still changed and the nodes caught up when the canvas returned. Shader builds count one per material submission, regardless of how many passes it contains.
+
+All 1,721 deterministic pixel hash comparisons matched (1,040 + 500 rapid edits, 160 isolated actions and 21 offscreen/mode/output checks). A direct float readback also verified RGBA (-0.5, 0.25, 2, 0.375). Idle and layout-only updates needed no raw render. The live animation test uses elapsed time and checks updates rather than comparing hashes at different timestamps. Over 3.08 → 3.09 s the final refreshed 27 → 29 times and the five static nodes stayed unchanged. Combined draws dropped from 381 to 299. WhimShader CPU update p95 was 7.4 → 4.2 ms.
+
+The first animated graph opening took 1.51 → 2.20 s to finish all previews, with 731 → 758 ms to the first final. A repeat of the optimized build took 1.37 s and 711 ms. The repeat on 48 previews gave a Scale final median/p95 of 39.8/43.8 ms and a rewire final of 31.6/72.6 ms. All 500 hashes matched again. The main table retains the slower first measurements. These timings cover readiness in the Editor with caches intact. Synchronizing pixel readback happens outside the measured intervals.
+
+## Workspace memory and UI
+
+Run `WhimShaderChecks.Workspace` with `--args '[500,16]'` (also 100 or 300 nodes) through the same Pipeline adapter, with a 300000 ms script timeout. Use `Tests~/CompareWorkspace.ps1 -Before <baseline.json> -After <candidate.json>` to check the hashes before comparing timings. The baseline included the single-renderer and connection fixes in this working tree.
+
+The 1280×760 window starts with two connected Gradient Noise branches and two parameter nodes. The remaining expanded Sine nodes have different inputs. The benchmark pans across the entire graph in pages of 20, at fixed zoom. The first page has 18 previews, other pages have 20. Each visit reads back both linear and displayed pixels of every expected preview and the final result. It repeats the starting page, then revisits a transit page as an extra self-check. GPU readback and memory enumeration are outside the readiness timer. The timer includes polling and a fixed settle delay on the starting page. Closing the fixture checks the lifetime of sampled render textures, materials and shaders. No assets from an existing graph are used.
+
+The UI loop runs 16 actions per scenario on the first page. It drives GraphView transform changes, a node view position, connected input highlight enter/leave, 20 tab drag positions followed by cancellation, tab selection, alternating Nodes searches and unconstrained Create Node tree preparation. Moving the view excludes the final Undo commit. These are synchronous Editor API actions. Window Update time is sampled separately. The elapsed time through the next Editor turn (`turns`) includes Editor pacing and other work. A separate main-thread GC.Alloc probe counts events over two actions. `WhimShaderChecks.CreateMenu` additionally opens the real dropdown, checks navigation, closes it, and compares fresh and reused item trees in pairs.
+
+### Measurements in Unity 6000.7.0a6
+
+GeForce RTX 5060, D3D12, 1× density. The table shows sampled render target backing (MiB, color + depth), retained source text (MiB, UTF-16 payload), and the summed Unity Profiler runtime size of unique preview materials, shaders and render textures (MiB). The latter includes texture memory, so do not add these columns together. Target sizes exclude driver padding, shared resources, transient allocations between samples and allocator pools. These estimates describe preview backing. The benchmark does not sample physical VRAM.
+
+| Nodes | Peak sampled targets | Targets on return | Retained text | Profiler resources on return | Reused pairs | Live after close |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 43.14 → 12.36 | 43.14 → 10.11 | 1.47 → 0.71 | 49.21 → 12.93 | 16 | 1 → 0 |
+| 300 | 126.42 → 12.36 | 126.42 → 10.11 | 4.15 → 0.71 | 144.17 → 13.04 | 96 | 1 → 0 |
+| 500 | 209.70 → 12.36 | 209.70 → 10.11 | 6.84 → 0.71 | 239.13 → 13.15 | 176 | 1 → 0 |
+
+The return sample includes 18 visible previews, the final result, 24 recently hidden previews and eight spare pairs. Previously every visited node retained two textures, with a separate SG placeholder per node. The old master placeholder was still live after closing each window. The final run found no surviving tracked resources.
+
+| Nodes | Unity allocated, MiB | Mono used, MiB | Open, ms | Next page p50, ms | Return, ms |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 1166.1 → 1215.7 | 155.0 → 229.8 | 2251 → 3057 | 554 → 804 | 305 → 312 |
+| 300 | 1209.7 → 1232.9 | 225.4 → 293.2 | 3639 → 3843 | 655 → 601 | 311 → 319 |
+| 500 | 1268.8 → 1257.7 | 311.2 → 299.2 | 5078 → 5555 | 669 → 586 | 313 → 322 |
+
+Unity allocated and Mono used are whole-Editor snapshots on return. They include unrelated windows, import state, test allocations and garbage awaiting collection. No forced collection was used. These values do not establish a change in total process RAM. Opening and first-page return are single measurements per run. The hot/cold separation avoids flushing a working viewport during a long pan. Revisiting evicted entries still requires regeneration.
+
+Median wall time for each action and for a separate WhimShaderWindow.Update while that action repeats, in milliseconds on the 500-node graph. GC.Alloc shows events per action.
+
+| Scenario | Action | Update | Next turn including Editor pacing | GC.Alloc events |
+|---|---:|---:|---:|---:|
+| Pan and zoom | 4.170 → 5.000 | 4.021 → 1.698 | 113.811 → 111.936 | 0 → 0 |
+| Move node view | 0.033 → 0.038 | 3.595 → 0.881 | 114.605 → 114.816 | 0 → 0 |
+| Highlight a branch | 0.090 → 0.115 | 3.675 → 0.895 | 116.896 → 115.736 | 0 → 0 |
+| Drag, 20 positions | 0.190 → 0.184 | 3.742 → 0.943 | 108.760 → 106.448 | 47 → 0 |
+| Switch tabs | 0.029 → 0.032 | 3.637 → 0.893 | 118.141 → 118.981 | 0 → 0 |
+| Nodes search | 1.159 → 1.253 | 3.638 → 0.940 | 116.138 → 114.625 | 148 → 14 |
+| Create Node item tree | 1.064 → 0.008 | 3.622 → 0.938 | 104.714 → 100.928 | 4083 → 2 |
+
+Neither variant rebuilt the parameter panel or node bindings, generated shader code or rendered extra frames in these UI actions. The per-window update became cheaper on the two larger graphs. The native GraphView pan/zoom action itself and some small UI actions were slower in the first sample. On the 100-node run, pan/zoom rose from 0.83 to 3.25 ms and its Update from 0.72 to 1.23 ms. This run also had longer opening and page times. Do not infer an improvement to every gesture or the Editor frame rate.
+
+Create Node has separate model and window costs. In ten paired openings of the real popup on the final build, forcing a fresh tree took 14.27 ms median versus 12.48 ms when reusing the tree. This measures the synchronous Show call including search setup and focus. The cached tree is restricted to ordinary canvas requests. Dragging from a port and opening in a specific context still request a compatible catalog. Search and navigation state belong to the popup.
+
+All 1,992 raw and display hash comparisons matched across the three sizes. Against the prior single-renderer reference, another 21 hashes matched for Flat, Height, 3D, secondary outputs and offscreen edits, plus 500 hashes for five pairs of 30 rapid edits on 48 visible nodes. The latter is a cross-session correctness reference. Median final time in that series was 47.6 ms for Scale and 81.4 ms for rewires, up from 40.4 and 72.7 ms in the archived run. Median all-ready time went from 51.5 to 72.2 ms and 210.3 to 268.8 ms respectively. A repeat gave 44.1 and 77.7 ms to final and 55.6 and 211.5 ms to all-ready, with all 500 hashes matching again. This series did not show a speedup for rapid edits. Connection/Undo, scheduling, error recovery and uniform checks passed.
+
+Across all seven UI actions the median WhimShaderWindow.Update time went from 0.69 to 0.59 ms at 100 nodes, 2.17 to 0.73 ms at 300 and 3.67 to 0.94 ms at 500. Repeat runs at 100 and 500 gave 0.36 and 0.88 ms with identical targets, pixels and zero retained resources after closing. At 100 nodes the repeat opened in 1,767 ms and the pan/zoom action took 1.09 ms, with Update taking 0.45 ms. At 500 the repeat opened in 4,943 ms and pan/zoom took 4.60 ms with Update at 1.51 ms. The median elapsed Editor turn over all actions at 500 was 114.8 → 114.0 ms. Whole-Editor Mono usage reached 491.5 MiB in the repeat. The test verifies disposal of the tracked Unity resources only.
+
+An intermediate single-queue cache held 8.61 MiB at return but required 414 ms to return to the working page on the 500-node graph. Separating brief and longer visits brought that to 322 ms (320 ms on repeat) with 10.11 MiB at return. The original unbounded cache took 313 ms.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reduced offscreen preview memory. The graph keeps bounded caches for recently viewed nodes and longer visits, recycles up to eight texture pairs and releases unused Shader Graph targets. Closing the view now cleans up the master placeholder.
+- Reused unrestricted Create Node item trees and search aliases. Nodes search filters the existing hierarchy. Tab drags only move adjacent headers when the insertion slot changes.
+- Added [workspace benchmarks](Documentation~/Performance.md#workspace-memory-and-ui) for 100, 300 and 500 nodes. On the 500-node graph, estimated preview target memory after returning to the starting view fell from 209.7 to 10.1 MiB. Median window Update time across seven UI actions fell from 3.67 to 0.94 ms. The GraphView pan and zoom call itself took longer. All 1,992 raw and displayed preview hashes matched.
+
+- WhimShader now renders each requested preview directly with Unity's Shader Graph generator. The hidden native preview loop stays off in WhimShader windows. The final image has priority and keeps linear HDR and alpha for channel, Height and 3D views.
+- Fixed a GraphView exception when rapidly removing and reconnecting the same wire before the next window update.
+- Added [render-path measurements](Documentation~/Performance.md#single-preview-renderer), offscreen and pixel checks. In the single-renderer comparison with 24 visible node previews, median final latency after 30 rapid rewires fell from 92 to 22 ms and all visible previews settled in 81 ms instead of 142 ms. With 48 visible previews the final fell from 103 to 73 ms. Later runs with the bounded cache measured 78–81 ms for the same 48-preview scenario.
+
 - Preview scheduling prioritizes the final image, the last edit and nearby visible nodes. The queue batches rapid edits, gives waiting previews a turn and discards obsolete pass results and diagnostics after a wire or output change.
 - WhimShader targets 4 ms of preview work per update and up to eight draws during value edits. Secondary animated previews refresh at up to 10 Hz in the focused window and 5 Hz in the background. Runtime shader generation and animation are unchanged.
 - Added [rapid editing and animation benchmarks](Documentation~/Performance.md#rapid-edits-and-animation) with 30 edits per gesture, per-node pixel checks and output recovery tests.

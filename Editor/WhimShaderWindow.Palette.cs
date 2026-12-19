@@ -42,6 +42,7 @@ namespace DCFApixels.WhimShader
             private sealed class Item
             {
                 internal int id;
+                internal bool matches;
                 internal Item parent;
                 internal string label, path;
                 internal object choice;
@@ -53,7 +54,7 @@ namespace DCFApixels.WhimShader
             private readonly WhimShaderVirtualList tree;
             private readonly List<Item> visibleItems = new();
             private readonly HashSet<int> expanded = new();
-            private List<TreeViewItemData<Item>> filtered = new();
+            internal WhimShaderSearchDropdown.Item menu;
             private Item selected;
             private readonly Label empty;
             private readonly List<Item> roots = new();
@@ -187,6 +188,7 @@ namespace DCFApixels.WhimShader
                 var entries = window.CreateNodeSearchTree();
                 if (SameCatalog(entries)) return;
                 catalogEntries = entries;
+                menu = null;
                 roots.Clear(); choices.Clear();
                 var parents = new List<Item>();
                 for (int i = 1; i < entries.Count; i++)
@@ -217,28 +219,31 @@ namespace DCFApixels.WhimShader
             private void Filter()
             {
                 terms = (window.nodePaletteSearch ?? string.Empty).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                filtered = FilterItems(roots); selected = null; expanded.Clear();
-                if (terms.Length != 0) AddGroups(filtered);
+                selected = null; expanded.Clear();
+                if (terms.Length != 0) MarkMatches(roots);
                 else foreach (string path in window.expandedNodeCategories)
                     if (ids.TryGetValue("group/" + path, out int id)) expanded.Add(id);
                 RebuildVisible(); tree.RestoreAnchor(0, 0);
-                empty.EnableInClassList("whimshader-hidden", filtered.Count != 0);
+                empty.EnableInClassList("whimshader-hidden", visibleItems.Count != 0);
             }
 
-            private void AddGroups(IEnumerable<TreeViewItemData<Item>> items)
-            {
-                foreach (var item in items) if (item.hasChildren) { expanded.Add(item.id); AddGroups(item.children); }
-            }
             private void RebuildVisible()
             {
                 visibleItems.Clear();
-                void Visit(IEnumerable<TreeViewItemData<Item>> items)
-                {
-                    foreach (var item in items)
-                    { visibleItems.Add(item.data); if (expanded.Contains(item.id)) Visit(item.children); }
-                }
-                Visit(filtered); tree.Rebuild();
+                Visit(roots);
+                tree.Rebuild();
             }
+
+            private void Visit(List<Item> items)
+            {
+                foreach (var item in items)
+                {
+                    if (terms.Length != 0 && !item.matches) continue;
+                    visibleItems.Add(item);
+                    if (expanded.Contains(item.id)) Visit(item.children);
+                }
+            }
+
             private void SetExpanded(Item item, bool value)
             {
                 if (item.choice != null) return;
@@ -282,27 +287,29 @@ namespace DCFApixels.WhimShader
                 Select(visibleItems[Mathf.Max(0, index)]); tree.ScrollToItem(Mathf.Max(0, index)); e.StopPropagation();
             }
 
-            private List<TreeViewItemData<Item>> FilterItems(List<Item> source)
+            // Keep the original hierarchy and mark it bottom-up. Expansion never
+            // has to materialize or enumerate a second copy of the catalog.
+            private bool MarkMatches(List<Item> source)
             {
-                var result = new List<TreeViewItemData<Item>>();
+                bool any = false;
                 foreach (var item in source)
                 {
                     if (item.choice == null)
                     {
-                        var children = FilterItems(item.children);
-                        if (children.Count != 0) result.Add(new TreeViewItemData<Item>(item.id, item, children));
+                        item.matches = MarkMatches(item.children);
+                        if (item.matches) expanded.Add(item.id);
                     }
                     else
                     {
-                        bool match = true;
+                        item.matches = true;
                         foreach (string term in terms)
                             if (item.path.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 &&
                                 !(item.choice is CatalogChoice choice && choice.aliases.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0))
-                            { match = false; break; }
-                        if (match) result.Add(new TreeViewItemData<Item>(item.id, item));
+                            { item.matches = false; break; }
                     }
+                    any |= item.matches;
                 }
-                return result;
+                return any;
             }
 
             private sealed class PaletteDrag : PointerManipulator

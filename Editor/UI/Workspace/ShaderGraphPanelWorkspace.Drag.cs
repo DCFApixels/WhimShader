@@ -96,6 +96,13 @@ namespace DCFApixels.WhimShader
             dropHint.style.width = rect.width; dropHint.style.height = rect.height;
             if (viewport[viewport.childCount - 1] != dropHint) dropHint.BringToFront();
         }
+        private Pane TabPane(ShaderGraphPanelKind kind)
+        {
+            foreach (var pane in panes)
+                if (pane.node.tabs.Contains(kind)) return pane;
+            return null;
+        }
+
         private bool DragTab(ShaderGraphPanelKind kind, Vector2 position, Vector2 start)
         {
             if (disposed) return false;
@@ -105,7 +112,7 @@ namespace DCFApixels.WhimShader
                 var header = tabsByKind[kind].tabHeader.worldBound;
                 draggedTabOffset = Mathf.Clamp(start.x - header.xMin, 0, header.width);
             }
-            var pane = panes.Find(p => p.node.tabs.Contains(kind));
+            var pane = TabPane(kind);
             if (pane == null || pane.node.tabs.Count < 2 || !pane.header.worldBound.Contains(position))
             { ClearTabPreview(); return false; }
             ShowTabPreview(pane, position, null, kind);
@@ -113,8 +120,8 @@ namespace DCFApixels.WhimShader
         }
         private void DropTab(ShaderGraphPanelKind kind, Vector2 position, bool cancelled)
         {
-            var pane = panes.Find(p => p.node.tabs.Contains(kind));
-            int to = pane == null ? 0 : TabDropIndex(pane, position);
+            var pane = TabPane(kind);
+            int to = cancelled || pane == null ? 0 : TabDropIndex(pane, position);
             HideDropHint();
             if (disposed || cancelled) return;
             if (pane == null || !pane.header.worldBound.Contains(position)) return;

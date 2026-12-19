@@ -31,6 +31,7 @@ namespace DCFApixels.WhimShader
         // come from the actual Editor GUIStyles rather than a second color/font palette.
         internal const float DefaultWidth = 240, DefaultHeight = 320, TransitionSeconds = .25f;
         static WhimShaderSearchDropdown current;
+        internal static bool IsOpen => current != null;
         Item root;
         Func<Item, bool> select;
         UnityEngine.Object owner;

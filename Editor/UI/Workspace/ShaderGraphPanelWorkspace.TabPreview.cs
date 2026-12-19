@@ -6,7 +6,7 @@ namespace DCFApixels.WhimShader
 {
     internal sealed partial class ShaderGraphPanelWorkspace
     {
-        private sealed class TabHeaderState
+        private struct TabHeaderState
         {
             internal VisualElement header;
             internal Rect bounds;
@@ -23,7 +23,9 @@ namespace DCFApixels.WhimShader
         private StyleLength tabPreviewViewportWidth;
         private ShaderGraphPanelKind? draggedTab;
         private float draggedTabOffset, tabPreviewWidth, tabPreviewStart;
-        private int tabPreviewIndex;
+        private int tabPreviewIndex, appliedSlot;
+        private Rect overlayBounds;
+        private readonly List<ShaderGraphPanelKind> singleTab = new(1);
 
         private void ShowTabPreview(Pane pane, Vector2 position, ShaderGraphFloatingPanel moving, ShaderGraphPanelKind? except)
         {
@@ -31,6 +33,7 @@ namespace DCFApixels.WhimShader
             {
                 ClearTabPreview();
                 tabPreviewPane = pane; tabPreviewMoving = moving;
+                appliedSlot = -1;
                 if (moving != null) { tabPreviewMovingOpacity = moving.style.opacity; moving.style.opacity = 0; }
                 if (tabPreviewOverlay == null)
                 {
@@ -51,7 +54,9 @@ namespace DCFApixels.WhimShader
                     if (kind == except) header.style.opacity = 0;
                 }
                 tabPreviewStart = tabPreviewHeaders[0].bounds.x;
-                var members = except.HasValue ? new List<ShaderGraphPanelKind> { except.Value } : layout.Members(panels[moving].root);
+                singleTab.Clear();
+                if (except.HasValue) singleTab.Add(except.Value);
+                var members = except.HasValue ? singleTab : layout.Members(panels[moving].root);
                 tabPreviewWidth = 0;
                 for (int i = 0; i < members.Count; i++)
                 {
@@ -81,7 +86,7 @@ namespace DCFApixels.WhimShader
                 tabPreviewOverlay.style.display = DisplayStyle.Flex;
                 tabPreviewOverlay.BringToFront();
             }
-            hintVisible = false; dropHint.style.display = DisplayStyle.None;
+            if (hintVisible) { hintVisible = false; dropHint.style.display = DisplayStyle.None; }
             UpdateTabPreview(position);
         }
         private int InitialTabSlot(float x)
@@ -112,17 +117,26 @@ namespace DCFApixels.WhimShader
                 if (index >= tabPreviewIndex && center > middle) next = index + 1;
                 edge += state.bounds.width; index++;
             }
-            tabPreviewIndex = next; edge = tabPreviewStart; index = 0;
-            foreach (var state in tabPreviewHeaders)
+            tabPreviewIndex = next;
+            if (appliedSlot != next)
             {
-                if (state.excluded) continue;
-                float x = edge + (index >= tabPreviewIndex ? tabPreviewWidth : 0);
-                state.header.style.translate = new Translate(x - state.bounds.x, 0);
-                edge += state.bounds.width; index++;
+                appliedSlot = next;
+                edge = tabPreviewStart; index = 0;
+                foreach (var state in tabPreviewHeaders)
+                {
+                    if (state.excluded) continue;
+                    float x = edge + (index >= next ? tabPreviewWidth : 0);
+                    state.header.style.translate = new Translate(x - state.bounds.x, 0);
+                    edge += state.bounds.width; index++;
+                }
             }
-            var local = viewport.WorldToLocal(bar.position);
-            tabPreviewOverlay.style.left = local.x; tabPreviewOverlay.style.top = local.y;
-            tabPreviewOverlay.style.width = bar.width; tabPreviewOverlay.style.height = bar.height;
+            var bounds = new Rect(viewport.WorldToLocal(bar.position), bar.size);
+            if (overlayBounds != bounds)
+            {
+                overlayBounds = bounds;
+                tabPreviewOverlay.style.left = bounds.x; tabPreviewOverlay.style.top = bounds.y;
+                tabPreviewOverlay.style.width = bounds.width; tabPreviewOverlay.style.height = bounds.height;
+            }
             tabGhostStrip.style.translate = new Translate(ghostX, 0);
         }
         private int TabDropIndex(Pane pane, Vector2 position)

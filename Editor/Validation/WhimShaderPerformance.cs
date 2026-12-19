@@ -10,6 +10,8 @@ using UnityEditor;
 using Unity.Profiling;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
+using PreviewRenderData = UnityEditor.ShaderGraph.Drawing.PreviewRenderData;
+using OnPreviewChanged = UnityEditor.ShaderGraph.Drawing.OnPreviewChanged;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -17,7 +19,7 @@ namespace DCFApixels.WhimShader
 {
     // A real Editor window, native graph edits and the regular throttled preview loop.
     // No synthetic mouse input, forced frame pumping or shader cache clearing.
-    public static class WhimShaderPerformance
+    public static partial class WhimShaderPerformance
     {
         // Account for UI Toolkit callbacks, including work outside EditorWindow.Update.
         internal readonly struct PanelTiming : IDisposable
@@ -41,6 +43,28 @@ namespace DCFApixels.WhimShader
         static object activeGraph, activeView;
         internal static PanelTiming MeasurePanel(object source, bool nodes) =>
             measuring != null && ReferenceEquals(source, nodes ? activeView : activeGraph) ? new PanelTiming(nodes) : default;
+
+        internal enum Stage { Generate, Submit, Raw, Display }
+        internal readonly struct StageTiming : IDisposable
+        {
+            readonly Stage stage;
+            readonly long start;
+            internal StageTiming(Stage stage) { this.stage = stage; start = Stopwatch.GetTimestamp(); }
+            public void Dispose()
+            {
+                if (start == 0 || measuring == null) return;
+                double ms = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
+                switch (stage)
+                {
+                    case Stage.Generate: measuring.generateMs += ms; break;
+                    case Stage.Submit: measuring.submitMs += ms; break;
+                    case Stage.Raw: measuring.rawMs += ms; break;
+                    case Stage.Display: measuring.displayMs += ms; break;
+                }
+            }
+        }
+        internal static StageTiming MeasureStage(GraphData graph, Stage stage) =>
+            measuring != null && ReferenceEquals(graph, activeGraph) ? new StageTiming(stage) : default;
 
         public static async Task<object> RunPanel(int repeats, int nodes, int branches = 4, int chain = 0)
         {
@@ -264,7 +288,82 @@ namespace DCFApixels.WhimShader
                 var sample = bench.samples.Last();
                 if (sample.visible != visible.Length || sample.edits != 30)
                     throw new InvalidOperationException("Incomplete burst.");
+                if (sample.scenario == "burstWire")
+                {
+                    // The vertical Vertex-to-Fragment connector has no model wire.
+                    var displayed = window.PreviewService.Editor.graphView.edges.ToList().Where(e => e.userData is IEdge);
+                    var model = new HashSet<IEdge>(graph.edges);
+                    foreach (var e in displayed)
+                        if (e.input == null || e.output == null || !model.Remove((IEdge)e.userData))
+                            throw new InvalidOperationException("Stale or duplicate wire in GraphView.");
+                    if (model.Count != 0) throw new InvalidOperationException($"GraphView missing {model.Count} wires.");
+                }
                 sample.nodeHashes = visible.Select(n => bench.Pixels(n)).ToArray();
+            }
+        }
+
+        public static async Task<object> CheckRenderPaths()
+        {
+            using var fixture = new WhimShaderValidationFixture();
+            var request = BuildGraph(2);
+            request["nodes"]["multi"] = JObject.Parse(
+                @"{'type':'Combine','preview':true,'in':{'R':-0.5,'G':0.25,'B':2.0,'A':0.375}}");
+            var path = fixture.Create(request);
+            var timer = Stopwatch.StartNew();
+            var window = fixture.Open(path);
+            var bench = new Bench(window);
+            var previews = window.PreviewService;
+            var multi = WhimShaderApi.Resolve(window.Graph, "multi");
+            var noise = WhimShaderApi.Resolve(window.Graph, "noise0");
+            await bench.Sample("open", null, null, timer);
+            bench.Pixels(multi, verifyRange: true);
+            var view = previews.Editor.graphView;
+            var position = view.viewTransform.position;
+            var scale = view.viewTransform.scale;
+            string before = bench.Pixels(null);
+            view.UpdateViewTransform(new Vector3(100000, 100000, 0), scale);
+            while (bench.nodes.Any(previews.IsPreviewVisible))
+            {
+                if (timer.Elapsed.TotalSeconds > 30) throw new TimeoutException("Cannot pan outside the graph.");
+                await Task.Delay(20);
+            }
+            await bench.Sample("offscreen", null, () =>
+            {
+                noise.FindInputSlot<Vector1MaterialSlot>(GradientNoiseNode.ScaleSlotId).value = 7.75f;
+                noise.Dirty(ModificationScope.Node);
+            });
+            var hidden = bench.samples.Last();
+            hidden.finalHash = bench.Pixels(null);
+            if (hidden.raw != 1 || hidden.finalHash == before)
+                throw new InvalidOperationException($"Expected only a new final preview, got {hidden.raw} raw renders.");
+            await bench.Sample("settle", null, () => view.UpdateViewTransform(position, scale));
+            var state = WhimShaderNodePresentationMetadata.Read(multi);
+            var final = WhimShaderNodePresentationMetadata.ReadFinal(window.Graph);
+            foreach (var mode in new[] { WhimShaderPreviewMode.Flat, WhimShaderPreviewMode.Height, WhimShaderPreviewMode.ThreeD })
+            {
+                state.mode = final.mode = mode;
+                state.channelMask = final.channelMask = mode == WhimShaderPreviewMode.Height ? 8 : 15;
+                await bench.Sample("settle", null, () =>
+                {
+                    previews.SetNodeSettings(multi, state);
+                    previews.SetFinalPreviewSettings(final);
+                }, detail: mode.ToString());
+                Capture();
+            }
+            state.mode = WhimShaderPreviewMode.Flat;
+            state.outputSlotId = 6;
+            await bench.Sample("settle", null, () => previews.SetNodeSettings(multi, state), detail: "RG");
+            Capture();
+            if (bench.samples.Any(m => m.nativeDraws != 0 || m.nativeBuilds != 0))
+                throw new InvalidOperationException("The hidden Shader Graph renderer ran.");
+            return Report(window, request, bench, 0, 1, 2, 0, null);
+
+            void Capture()
+            {
+                var sample = bench.samples.Last();
+                sample.finalHash = bench.Pixels(null);
+                sample.editedHash = bench.Pixels(null, true);
+                sample.nodeHashes = new[] { bench.Pixels(noise), bench.Pixels(multi), bench.Pixels(multi, true) };
             }
         }
 
@@ -532,6 +631,56 @@ namespace DCFApixels.WhimShader
             return new JObject { ["nodes"] = nodes, ["parameters"] = parameters, ["fragment"] = new JObject { ["Color"] = sum } };
         }
 
+        // Observe Unity independently of the WhimShader queue. SG also sends callbacks
+        // for invalidation, missing textures and errors. Count only completed RT draws.
+        sealed class NativeProbe : IDisposable
+        {
+            readonly List<(PreviewRenderData data, OnPreviewChanged handler)> subscriptions = new();
+            readonly Material[] materials;
+            readonly Measurement sample;
+
+            internal NativeProbe(WhimShaderWindow window, Measurement sample)
+            {
+                this.sample = sample;
+                var previews = window.PreviewService;
+                var manager = previews.Editor.previewManager;
+                var seen = new HashSet<PreviewRenderData>();
+                foreach (var node in window.Graph.GetNodes<AbstractMaterialNode>().Prepend(null))
+                {
+                    var data = node == null ? manager.masterRenderData : manager.GetPreviewRenderData(node);
+                    if (data == null || !seen.Add(data)) continue;
+                    void Rendered()
+                    {
+                        if (data.renderTexture == null || data.texture != data.renderTexture ||
+                            data.shaderData.isOutOfDate || data.shaderData.hasError || data.shaderData.passesCompiling != 0) return;
+                        sample.nativeDraws++;
+                        if (node == null) sample.nativeFinal++;
+                        else if (!previews.IsPreviewVisible(node)) sample.nativeHidden++;
+                    }
+                    data.onPreviewChanged += Rendered;
+                    subscriptions.Add((data, Rendered));
+                }
+                materials = subscriptions.Select(s => s.data.shaderData?.mat).ToArray();
+            }
+
+            // SG 17.7 BeginCompile creates a fresh material per shader submission.
+            internal void ObserveBuilds()
+            {
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var next = subscriptions[i].data.shaderData?.mat;
+                    if (ReferenceEquals(next, materials[i])) continue;
+                    materials[i] = next;
+                    if (next != null) sample.nativeBuilds++;
+                }
+            }
+
+            public void Dispose()
+            {
+                foreach (var (data, handler) in subscriptions) data.onPreviewChanged -= handler;
+            }
+        }
+
         sealed class Measurement
         {
             public string scenario, detail;
@@ -544,6 +693,8 @@ namespace DCFApixels.WhimShader
             public double? editedMs, finalMs, allMs;
             public List<double> updateMs = new();
             public int raw, display, ownedBuilds, visible;
+            public int nativeDraws, nativeHidden, nativeFinal, nativeBuilds;
+            public double generateMs, submitMs, rawMs, displayMs;
         }
 
         sealed class Bench
@@ -562,7 +713,7 @@ namespace DCFApixels.WhimShader
                 if (nodes.Length == 0) throw new InvalidOperationException("Empty benchmark.");
             }
 
-            bool Ready(AbstractMaterialNode node)
+            internal bool Ready(AbstractMaterialNode node)
             {
                 if (!previews.IsPreviewVisible(node)) return false;
                 if (!previews.TryGetPreview(node, out var raw, out var display, out string error, out bool pending, out _)) return false;
@@ -571,7 +722,7 @@ namespace DCFApixels.WhimShader
             }
 
             // Synchronous verification is deliberately outside the measured interval.
-            internal string Pixels(AbstractMaterialNode node, bool displayed = false)
+            internal string Pixels(AbstractMaterialNode node, bool displayed = false, bool verifyRange = false)
             {
                 previews.TryGetPreview(node, out var raw, out var display, out _, out _, out _);
                 if (displayed) raw = display;
@@ -581,6 +732,11 @@ namespace DCFApixels.WhimShader
                 {
                     RenderTexture.active = raw;
                     copy.ReadPixels(new Rect(0, 0, raw.width, raw.height), 0, 0, false);
+                    if (verifyRange)
+                    {
+                        var actual = copy.GetPixel(raw.width / 2, raw.height / 2);
+                        if (actual != new Color(-.5f, .25f, 2f, .375f)) throw new InvalidOperationException("Lost HDR/alpha: " + actual);
+                    }
                     return Hash128.Compute(copy.GetRawTextureData<byte>()).ToString();
                 }
                 finally { RenderTexture.active = previous; UnityEngine.Object.DestroyImmediate(copy); }
@@ -597,6 +753,7 @@ namespace DCFApixels.WhimShader
                 string oldFinalHash = edited == null ? null : Pixels(null);
                 string oldEditedHash = edited == null ? null : Pixels(edited);
                 var revisions = expected == null ? null : nodes.Select(previews.DisplayRevision).ToArray();
+                using var probe = new NativeProbe(window, m);
                 activeGraph = window.Graph; activeView = previews.Editor.graphView; measuring = m;
                 var clock = opening ?? Stopwatch.StartNew();
                 try { apply?.Invoke(); }
@@ -632,6 +789,7 @@ namespace DCFApixels.WhimShader
                     if (failure != null) return;
                     try
                     {
+                        probe.ObserveBuilds();
                         m.updateMs.Add(1000d * ticks / Stopwatch.Frequency);
                         if (stream != null && m.edits < 30) return;
                         if (stream != null && !m.editedMs.HasValue) m.editedTick++;
@@ -651,7 +809,7 @@ namespace DCFApixels.WhimShader
                         m.visible = visible;
                         // GraphView can restore its transform after the window's initial Frame All.
                         // Wait for layout before framing. Never benchmark a smaller visible subset.
-                        if (visible != nodes.Length)
+                        if (visible != (name == "offscreen" ? 0 : nodes.Length))
                         {
                             ready = false;
                             if ((name == "open" || name == "animateOpen") && m.updateMs.Count is 2 or 6)
@@ -670,6 +828,7 @@ namespace DCFApixels.WhimShader
                                     }
                                 }
                             }
+                            if (name == "offscreen" && m.updateMs.Count > 14) throw new InvalidOperationException("Unexpected visible preview.");
                             if (m.updateMs.Count > 14)
                                 throw new InvalidOperationException($"Visible {visible}/{nodes.Length}. " +
                                     previews.DescribePreview(nodes.First(n => !previews.IsPreviewVisible(n))));
@@ -679,7 +838,7 @@ namespace DCFApixels.WhimShader
                             stable = 0;
                             m.allMs = null;
                         }
-                        if (ready && visible != 0)
+                        if (ready && (visible != 0 || name == "offscreen"))
                         {
                             if (!ui) m.allMs ??= time;
                             stable++;
@@ -749,6 +908,10 @@ namespace DCFApixels.WhimShader
                 canvasMs = g.Sum(m => m.canvasMs), panelMs = g.Sum(m => m.panelMs),
                 canvasRefreshes = g.Sum(m => m.canvasRefreshes), panelRefreshes = g.Sum(m => m.panelRefreshes),
                 elapsed = g.Sum(m => m.durationMs),
+                nativeDraws = g.Sum(m => m.nativeDraws), nativeHidden = g.Sum(m => m.nativeHidden),
+                nativeFinal = g.Sum(m => m.nativeFinal), nativeBuilds = g.Sum(m => m.nativeBuilds),
+                generateMs = g.Sum(m => m.generateMs), submitMs = g.Sum(m => m.submitMs),
+                rawMs = g.Sum(m => m.rawMs), displayMs = g.Sum(m => m.displayMs),
                 raw = g.Sum(m => m.raw), display = g.Sum(m => m.display), ownedBuilds = g.Sum(m => m.ownedBuilds)
             }).ToArray();
 

@@ -13,7 +13,7 @@ using Node = UnityEditor.Experimental.GraphView.Node;
 
 namespace DCFApixels.WhimShader
 {
-    internal sealed class WhimShaderNodeBranches : IDisposable
+    internal sealed partial class WhimShaderNodeBranches : IDisposable
     {
         internal const string BranchHighlight = "whimshader-shader-graph-branch-highlight";
         readonly MaterialGraphView graphView;

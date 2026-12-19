@@ -3,7 +3,7 @@
 All APIs are in `DCFApixels.WhimShader`. Lifecycle hooks in the window partial:
 
 ```csharp
-InitializePreviews(); // after editor, workspace and native UpdateMasterPreview
+InitializePreviews(); // after creating the editor and workspace
 UpdatePreviews();     // after HandleGraphChanges, before Graph.ClearChanges
 DisposePreviews();    // first in DisposeView, before native editor/workspace/LUT cleanup
 ```
@@ -11,27 +11,25 @@ DisposePreviews();    // first in DisposeView, before native editor/workspace/LU
 The service owns `WhimShaderNodePresentation`; do not attach a second presentation.
 `window.PreviewService.SetEdgeConnectorListener(listener)` forwards the window's
 catalog edge listener to the node presentation without exposing its private owner.
-It retains the native MasterPreviewView in the hierarchy with `display: none` and
-restores its display on disposal. It neither disposes nor drives PreviewManager.
-The native master compilation/render lifecycle remains active. Our raw rerender
-adds work after native updates; it is needed because native RTs contain checkerboard
-and `BlitNoAlpha`. Static entries do not redraw in idle; dirty callbacks, native
-completion notifications, size/settings changes and time-dependent branches trigger work.
+The WhimShader window passes `disablePreviewsForTesting: true` to the pinned
+Shader Graph 17.7 GraphEditorView constructor. In this version the switch only
+short-circuits PreviewManager.RenderPreviews. The native view still owns its graph
+metadata, placeholder textures, node views and validation. Its MasterPreviewView
+stays hidden. The native display targets contain a checkerboard and discard alpha,
+so they cannot provide linear RGBA input to channel selection and Height.
 
-Native material borrowing covers the first float1/2/3/bool output. Own shader source
-is needed for another selected output, float4 alpha, subgraph outputs, and missing
-master blocks whose defaults live in the native manager's private MPB. That last
-case uses native Generator's public `temporaryBlocks` with its matching owned
-shader, never private reflection. Existing native compilation errors are reported;
-the service does not bypass them. Owned compilation warms only the forward pass
-(node preview has one pass); all-pass validation is separate.
+The service calls Unity's Generator in Preview mode for each visible dirty root.
+Master stack defaults come from the same generator's temporary blocks. URP targets
+configure a fresh material when shader code changes. The queue requests the
+forward pass first and only waits for the pass being displayed. Full validation
+of the exported shader remains separate. A changed output, Undo or a rewire
+invalidates obsolete submissions before publishing any pixels or errors.
 
-Presentation contexts are reconciled after Attach and on Update, with explicit
-creation/removal subscriptions. They do not depend on a native Image existing or
-remaining attached. Eligibility comes from `WhimShaderNodePresentation.SupportsPreview`.
-If an eligible node has no native compilation path (for example, a nonnumeric first
-output), the service uses native Generator directly instead of waiting forever for
-its uncompiled PreviewShaderData. The native `hasError` flag is still respected.
+The service preserves Unity's default numeric output for ordinary first ports.
+Secondary outputs, float4 alpha, Sub Graph outputs and nodes without native previews
+use the output adapter. Visibility and expansion gate generation and rendering.
+On returning to the viewport, dirty nodes use current inputs and settings.
+
 The copied node UI and final panel own their controls, collapse behavior and
 loading indicators. Pending work calls `SetUpdating(true)` and preserves old pixels;
 `SetMessage` is reserved for actual errors. The service creates no preview chrome.
@@ -57,8 +55,8 @@ space. Renderer `encodeGamma` is false for node previews and true for final prev
 matching WhimTex. Height display RTs are square, fitted by Image.ScaleToFit; switching
 Flat/Height preserves the raw RT and source footprint (`canvasSize=raw dimensions`).
 The shared renderer handles output conversion. RTs and materials are reused
-until size/source/lifetime changes. Async compilations finish before a new source
-is submitted for the same owned shader. No blocking waits or per-frame source scans.
+until size/source/lifetime changes. Obsolete in-flight shaders are released
+before a replacement is submitted. No blocking waits or per-frame source scans.
 All graph preview properties use native collection/MPB assignment, plus explicit
 Texture2D texel size. A single time value is used throughout each service update.
 
@@ -66,6 +64,12 @@ Modes/channels/output IDs persist through presentation metadata, including `$fin
 The final panel uses shared floating-panel anchoring, drag and resize, and existing
 workspace layout persistence. Shader graphs have one final shader output; subgraphs
 expose their output ports. Preview settings are never shader/material asset changes.
+
+### Offscreen resources
+
+The pinned package creates GPU storage even with native rendering disabled. After the native views bind, WhimShader calls Release on unused preview targets and leaves the wrappers attached to Shader Graph. On teardown it also checks the private view's unused master target after native disposal. In 17.7 this target is separate from the dictionary disposed by PreviewManager.
+
+The final result and visible previews retain their full size and format. Each window keeps up to 24 recently hidden previews plus 24 from longer visits (at least two seconds continuously visible). Within each group the oldest hidden entries go first. Eviction drops the generated source, material, shader and Height resources. Up to eight detached raw/display pairs can be reused at matching dimensions. Reuse requires valid backing and a fresh draw before presentation. A cache miss can require shader generation again. The limits apply to hidden previews only, so Frame All can still use substantial memory.
 
 ## Validation
 
@@ -95,13 +99,13 @@ textured=true, highlightOutOfRange=false, subject="all")` and
 Begin creates a fresh saved native URP Unlit graph with `_PreviewRGBA=(.2,.4,.6,.25)`,
 expanded native Add(float4), Combine and Add(scalar) previews, and transparent final.
 Property and Split are collapsed source helpers: neither has native `hasPreview`.
-The scalar Add checks native material borrowing; Combine checks output selection;
+The scalar Add checks the default numeric remap. Combine checks output selection.
 float4 Add checks alpha preservation. Begin opens only its own fixture window.
 End closes that window and
 retains the original graph and snapshots; experimental metadata edits are discarded.
 
 Snapshot returns JSON and saves PNGs/JSON under `Temp/WhimShader/PreviewValidation`.
-It records root RGBA, graph hash, persisted settings, native state, visibility,
+It records root RGBA, graph hash, persisted settings, compilation state, visibility,
 errors/pending status, shader/RT ownership, compile/raw/display counters, float
 readback hashes, center RGBA and alpha extrema. PNGs are clipped debug images;
 hashes use original float readbacks. `ready` is warm/completed status, not a test PASS.
@@ -114,7 +118,7 @@ a fixture, for example the current PBR preview. No private reflection is used.
 
 Check each mode/channel combination after warm frames. Flat float4 raw center should
 retain alpha .25; scalar Add raw center is R=.2 replicated to RGB with A=1 and
-`ownsShader=false`. Combine's RGBA output retains alpha .25; RGB/RG use native
+`ownsShader=true`. Combine's RGBA output retains alpha .25; RGB/RG use native
 preview adaptation with alpha 1.
 Channel A on float4 should show grayscale .25. Switching only channels should not
 compile or rerender the raw material. Flat ↔ Height should reuse the raw quad.

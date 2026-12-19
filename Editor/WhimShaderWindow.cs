@@ -154,9 +154,16 @@ namespace DCFApixels.WhimShader
             localEdit = forceGraphRefresh = false;
             DisposePreviews();
             parameterPanel?.Dispose(); parameterPanel = null;
-            catalogProvider?.Dispose(); catalogProvider = null;
+            catalogProvider?.Dispose(); catalogProvider = null; nodePalette = null;
             workspace?.Dispose(); workspace = null;
+            // In SG 17.7 PreviewManager.Dispose destroys per-node render data,
+            // but its master placeholder lives outside that dictionary. Only
+            // reclaim our private view's unused target if it survived disposal.
+            var master = editor?.previewManager?.masterRenderData;
+            var placeholder = master?.texture == null ? master?.renderTexture : null;
             editor?.Dispose(); editor = null;
+            if (placeholder != null && !EditorUtility.IsPersistent(placeholder))
+                UnityEngine.Object.DestroyImmediate(placeholder);
             if (Graph != null) WhimLutGraphProperties.ReleasePreview(Graph);
         }
 
@@ -210,7 +217,10 @@ namespace DCFApixels.WhimShader
                 var body = new VisualElement { name = "whimshader-body" };
                 body.style.flexGrow = 1; body.style.overflow = Overflow.Hidden;
                 rootVisualElement.Add(body);
-                editor = new GraphEditorView(this, Graph, messages, Path.GetFileNameWithoutExtension(assetPath));
+                // SG 17.7 exposes this constructor switch to skip PreviewManager.RenderPreviews.
+                // Keep graph editing, validation and metadata. Only WhimShader draws these previews.
+                editor = new GraphEditorView(this, Graph, messages, Path.GetFileNameWithoutExtension(assetPath),
+                    disablePreviewsForTesting: true);
                 editor.style.flexGrow = 1;
                 editor.saveRequested = SaveGraph;
                 editor.saveAsRequested = SaveAs;
@@ -268,11 +278,10 @@ namespace DCFApixels.WhimShader
                 editor.viewSettings.isBlackboardVisible = false;
                 editor.viewSettings.isInspectorVisible = true;
                 editor.viewSettings.isPreviewVisible = true;
-                editor.previewManager.UpdateMasterPreview(ModificationScope.Topological);
                 InitializePreviews();
                 HideMetadataNodes();
                 Graph.ClearChanges();
-                editor.schedule.Execute(FrameGraph).StartingIn(100);
+                if (autoFrame) editor.schedule.Execute(FrameGraph).StartingIn(100);
             }
             finally { rebuilding = false; }
         }
@@ -374,6 +383,22 @@ namespace DCFApixels.WhimShader
             if (!validationWindow) EditorPrefs.SetString("WhimShader.Workspace", JsonUtility.ToJson(layout));
         }
 
+        readonly HashSet<IEdge> removedWires = new();
+
+        // SG 17.7 records every disconnect, including transient wires added and removed
+        // within one batch. GraphEditorView indexes by endpoint equality and nulls both
+        // ports on first removal. Send each removal once, retaining the last addition.
+        // This is the pending notification list only. Graph edges and Undo are untouched.
+        void CoalesceWireRemovals()
+        {
+            if (Graph.removedEdges is not List<IEdge> removed || removed.Count < 2) return;
+            int count = 0;
+            for (int i = 0; i < removed.Count; ++i)
+                if (removedWires.Add(removed[i])) removed[count++] = removed[i];
+            removed.RemoveRange(count, removed.Count - count);
+            removedWires.Clear();
+        }
+
         void Update()
         {
             if (editor == null || Graph == null || rebuilding) return;
@@ -399,11 +424,13 @@ namespace DCFApixels.WhimShader
             }
             held = null;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            CoalesceWireRemovals();
             bool undo = graphObject.wasUndoRedoPerformed;
             if (undo)
             {
                 editor.HandleGraphChanges(true); Graph.ClearChanges();
                 graphObject.HandleUndoRedo();
+                CoalesceWireRemovals();
                 editor.inspectorView.RefreshInspectables();
                 RefreshReplacedGraph();
             }
@@ -417,11 +444,11 @@ namespace DCFApixels.WhimShader
             {
                 hasUnsavedChanges = true;
                 graphObject.isDirty = false;
-                // Native HandleGraphChanges already propagates rewires and node edits to the master
-                // when a block or Sub Graph output is downstream of the changed input.
+                // Wires and node edits invalidate their own downstream set. Catch changes
+                // without a node callback (e.g. a change to the active target).
                 if (forceGraphRefresh || undo || inputs ||
                     !(local || edges || previewService?.HasNodeChanges == true))
-                    editor.previewManager.UpdateMasterPreview(ModificationScope.Topological);
+                    previewService?.InvalidateFinal();
                 if (status != null) status.text = "Modified";
                 if (sourceExpanded && (!local || edges || previewService?.HasNodeChanges == true))
                     sourceRefreshAt = EditorApplication.timeSinceStartup + .2;
@@ -434,18 +461,14 @@ namespace DCFApixels.WhimShader
                 Graph.addedCategories.Any() || Graph.removedCategories.Any() || Graph.movedCategories.Any();
             bool reconcile = structure || messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate;
             // Uniform edits already reach our own MPB via the model callbacks. While
-            // dragging, batch native preview and graph view work. Never delay topology.
+            // dragging, batch graph view work. Never delay topology.
             bool draining = deferredValues && !edit && !documentDirty && previewService?.NextDelay == 0;
             if ((valueEdit || draining) && !reconcile && now < nextNativeData)
                 deferredValues = true;
             else if (documentDirty || reconcile || previewService?.HasNodeChanges == true || deferredValues)
             {
                 foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
-                if (edges) previewService?.BeforeRewire();
-                if (previewService != null)
-                    previewService.FlushValues = deferredValues && !reconcile && !documentDirty && !edit;
-                try { editor.HandleGraphChanges(undo); }
-                finally { if (previewService != null) previewService.FlushValues = false; }
+                editor.HandleGraphChanges(undo);
                 deferredValues = false;
                 nextNativeData = valueEdit ? EditorApplication.timeSinceStartup + NativeSyncInterval : 0;
                 WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
@@ -463,7 +486,6 @@ namespace DCFApixels.WhimShader
                 // Native HandleGraphChanges builds a lookup over every graph element. There is
                 // nothing to reconcile, but compilation, animation and selection still need ticks.
                 editor.inspectorView.HandleGraphChanges();
-                editor.previewManager.RenderPreviews(this);
             }
             nodePalette?.RefreshIfNeeded();
             UpdatePreviews();

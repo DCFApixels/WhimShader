@@ -54,6 +54,8 @@ foreach ($a in $left.summary) {
         UpdateAfter = $b.update.p50
         FinalBefore = $a.final.p50
         FinalAfter = $b.final.p50
+        FinalP95Before = $a.final.p95
+        FinalP95After = $b.final.p95
         EditedBefore = $a.edited.p50
         EditedAfter = $b.edited.p50
         GapBefore = $a.maxGapMs
@@ -66,5 +68,9 @@ foreach ($a in $left.summary) {
         TailAfter = $b.all.p95
         RawBefore = $a.raw
         RawAfter = $b.raw
+        NativeBefore = $a.nativeDraws
+        NativeAfter = $b.nativeDraws
+        BuildsBefore = $a.nativeBuilds + $a.ownedBuilds
+        BuildsAfter = $b.nativeBuilds + $b.ownedBuilds
     }
 }

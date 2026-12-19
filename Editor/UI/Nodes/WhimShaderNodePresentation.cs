@@ -29,7 +29,7 @@ namespace DCFApixels.WhimShader
         internal void SetMessage(string text, string detail = null) => Message?.Invoke(text, detail);
     }
 
-    internal sealed class WhimShaderNodePresentation : IDisposable
+    internal sealed partial class WhimShaderNodePresentation : IDisposable
     {
         const string Root = "Packages/com.dcfapixels.whimshader/Editor/UI/";
         readonly GraphEditorView editor;

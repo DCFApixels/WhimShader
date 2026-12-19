@@ -20,7 +20,8 @@ namespace DCFApixels.WhimShader
         sealed class CatalogChoice
         {
             internal NodeEntry entry;
-            internal string aliases => string.Join(" ", entry.node.synonyms ?? Array.Empty<string>());
+            string searchAliases;
+            internal string aliases => searchAliases ??= string.Join(" ", entry.node.synonyms ?? Array.Empty<string>());
         }
 
         VisualElement BuildCatalog()
@@ -200,12 +201,22 @@ namespace DCFApixels.WhimShader
         void OpenCreateNode(NodeCreationContext request, ShaderPort connectedPort = null)
         {
             if (!Editable) return;
+            var root = PrepareCreateNode(request, connectedPort);
+            ShowCreateNode(request, connectedPort, root);
+        }
+
+        WhimShaderSearchDropdown.Item PrepareCreateNode(NodeCreationContext request, ShaderPort connectedPort)
+        {
             catalogProvider.connectedPort = connectedPort; catalogProvider.target = request.target;
             // Share the palette's templates only for the same unconstrained context.
             // CopyNodeForGraph creates a fresh instance, including dynamic property bindings.
             List<SearchTreeEntry> tree;
-            if (connectedPort == null && request.target == null && !Graph.addedInputs.Any() && !Graph.removedInputs.Any())
+            bool reusable = connectedPort == null && request.target == null && !Graph.addedInputs.Any() && !Graph.removedInputs.Any();
+            if (reusable)
+            {
                 tree = nodePalette.Entries();
+                if (nodePalette.menu != null) return nodePalette.menu;
+            }
             else
             {
                 catalogProvider.GenerateNodeEntries();
@@ -224,10 +235,18 @@ namespace DCFApixels.WhimShader
                 };
                 parents[^1].children.Add(item); if (item.group) parents.Add(item);
             }
+            // Item definitions are immutable between catalog rebuilds. Selection,
+            // filter text, navigation and the drop position belong to each popup.
+            if (reusable) nodePalette.menu = root;
+            return root;
+        }
+
+        WhimShaderSearchDropdown ShowCreateNode(NodeCreationContext request, ShaderPort connectedPort, WhimShaderSearchDropdown.Item root)
+        {
             var graph = Graph;
             Vector2 panelPosition = request.screenMousePosition - position.position;
             Vector2 nodePosition = editor.graphView.contentViewContainer.WorldToLocal(panelPosition);
-            WhimShaderSearchDropdown.Show(request.screenMousePosition, root, item => {
+            return WhimShaderSearchDropdown.Show(request.screenMousePosition, root, item => {
                 var entry = (SearchTreeEntry)item.data;
                 if (entry.userData is not CatalogChoice choice) return false;
                 return CreateNodeChoice(choice, nodePosition, request.target as ContextView, connectedPort);
