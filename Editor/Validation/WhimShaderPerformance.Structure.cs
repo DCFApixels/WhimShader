@@ -115,8 +115,17 @@ namespace DCFApixels.WhimShader
                     }
                     double readyMs = watch.Elapsed.TotalMilliseconds;
                     // Readback, graph verification and file IO are outside the timed region.
+                    if (scenario is "value.edit" or "value.undo" or "value.redo")
+                    {
+                        if (service.Generations != generations || service.ShaderBuildCount != builds ||
+                            panel.Rebuilds != rebuilds || service.BindingRefreshes != bindings ||
+                            service.DependencyBuilds != dependencies)
+                            throw new InvalidOperationException(scenario + " regenerated a shader or rebuilt unchanged controls.");
+                    }
                     if (scenario is "move.edit" or "move.undo" or "move.redo")
                     {
+                        if (panel.Rebuilds != rebuilds || service.BindingRefreshes != bindings || service.DependencyBuilds != dependencies)
+                            throw new InvalidOperationException(scenario + " rebuilt graph bindings or panel controls.");
                         if (service.Generations != generations || service.ShaderBuildCount != builds ||
                             service.RawRenderCount != raw || service.DisplayRenderCount != displayed)
                             throw new InvalidOperationException($"{scenario} changed settled previews: " +
@@ -138,7 +147,8 @@ namespace DCFApixels.WhimShader
                     window.validationGuard?.Check();
                     if (scenario == "resume") return string.Concat(pixels);
                     var edges = graph.edges.Count();
-                    samples.Add(new { run, scenario, editMs, syncMs, updateMs = 1000d * updateTicks / Stopwatch.Frequency,
+                    var destination = scenario.StartsWith("hlsl.", StringComparison.Ordinal) ? progress.Catalog : samples;
+                    destination.Add(new { run, scenario, editMs, syncMs, updateMs = 1000d * updateTicks / Stopwatch.Frequency,
                         finalMs, readyMs, timing.modelMs, timing.graphViewMs, timing.panelsMs, timing.previewsMs,
                         generations = service.Generations - generations, rebuilds = panel.Rebuilds - rebuilds, views = service.BindingRefreshes - bindings, dependencies = service.DependencyBuilds - dependencies,
                         builds = service.ShaderBuildCount - builds, raw = service.RawRenderCount - raw,

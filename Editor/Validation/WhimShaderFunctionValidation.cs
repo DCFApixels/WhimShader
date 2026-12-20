@@ -30,7 +30,8 @@ namespace DCFApixels.WhimShader
                 var nativeEntry = searcher.currentNodeEntries.Single(entry => entry.node is CustomFunctionNode);
                 Require(nativeEntry.node.GetType() == typeof(CustomFunctionNode) && nativeEntry.title.SequenceEqual(new[] { "Utility", "Custom Function" }),
                     "The built-in searcher must list only the native Custom Function.");
-                var whimEntry = WhimShaderWindow.CatalogEntries(searcher, graph).Single(entry => entry.node is CustomFunctionNode);
+                var whimEntry = WhimShaderWindow.CatalogEntries(searcher, graph)
+                    .Single(entry => entry.node is CustomFunctionNode && entry.title.SequenceEqual(new[] { "HLSL", "Custom Function" }));
                 Require(whimEntry.node is WhimShaderCustomFunctionNode && whimEntry.title.SequenceEqual(new[] { "HLSL", "Custom Function" }),
                     "The Whim catalog must list its own Custom Function.");
 

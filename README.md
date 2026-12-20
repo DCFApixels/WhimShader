@@ -34,6 +34,22 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 
 The node catalog comes from the installed Unity packages, including dynamic parameter, keyword, custom-interpolator and Sub Graph entries. Nodes unavailable for this URP target remain unavailable. Native node algorithms and names are preserved. Extensions include **SoftSign**, **Inverse SoftSign**, **Unity PBR**, **Scene Lighting**, **Sample Gradient LUT** and **Sample Curve LUT**.
 
+## HLSL function catalog
+
+Put a line comment directly above a supported function definition in a project `.hlsl` file. The path is relative to **HLSL** in **Nodes** and **Create Node**.
+
+```hlsl
+// @whimshader-node Lighting/Rim Light
+float WhimRim(float3 normalWS, float3 viewWS, float exponent)
+{
+    return pow(1.0 - saturate(dot(normalize(normalWS), normalize(viewWS))), max(0.001, exponent));
+}
+```
+
+Search for **Rim Light** or **WhimRim**, drag the entry onto the canvas or release a wire to choose a compatible port. Inputs, outputs, return values and `inout` arguments follow the Custom Function file rules. **Replace Node** and the authoring API use the same catalog. Functions with the same menu path are distinguished by signature and file.
+
+The index covers imported `.hlsl` files up to 8 MiB in Assets and non-Unity packages. Discovery reads declarations without compiling code, expanding macros or resolving conditional branches. Use distinct, unambiguous signatures. Unmarked helpers stay out of the catalog. Changes to a library refresh its entries after import. Each created node stores a file GUID and its own ports and draft. Use the node's **Refresh** or **Compile** after changing a signature. **Convert to Code** makes an editable embedded copy.
+
 ## Lighting and stages
 
 The Fragment output accepts **Color, Alpha and Alpha Clip Threshold**. Connect **Unity PBR** to Color for URP lighting, or supply a color directly for an unlit result. Lighting is an ordinary node, so additional color/math operations can follow it.

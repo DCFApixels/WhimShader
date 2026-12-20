@@ -50,7 +50,7 @@ namespace DCFApixels.WhimShader
                 try
                 {
                     if (drag.choice is not CatalogChoice choice || choice.entry.node is BlockNode) { Clear(); return; }
-                    var model = window.catalogProvider.CopyNodeForGraph(choice.entry.node);
+                    var model = CopyCatalogNode(window.catalogProvider, choice.entry.node);
                     WhimShaderStages.Prepare(model);
                     model.owner = detachedGraph ??= new GraphData { isSubGraph = drag.graph.isSubGraph };
                     if (model.GetSlots<MaterialSlot>().Any(s => s is DynamicValueMaterialSlot or DynamicMatrixMaterialSlot or DynamicVectorMaterialSlot))

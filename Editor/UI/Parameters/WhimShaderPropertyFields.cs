@@ -19,6 +19,7 @@ namespace DCFApixels.WhimShader
         internal delegate VisualElement DefaultDrawer(AbstractShaderProperty property, string label,
             Action<string, Action> edit, List<Action> refresh);
         static readonly List<DefaultDrawer> drawers = new();
+        internal static bool UsesBuiltInFields => drawers.Count == 0;
         internal static void RegisterDefaultDrawer(DefaultDrawer drawer) { if (!drawers.Contains(drawer)) drawers.Add(drawer); }
         internal static void UnregisterDefaultDrawer(DefaultDrawer drawer) => drawers.Remove(drawer);
 

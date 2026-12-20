@@ -22,7 +22,7 @@ namespace DCFApixels.WhimShader
             WhimShaderApi.Require(GUIUtility.hotControl == 0 && !EditorGUIUtility.editingTextField &&
                 rootVisualElement.panel?.GetCapturingElement(PointerId.mousePointerId) == null &&
                 !(focus is TextElement { isSelectable: true }), "Finish the active graph gesture or text edit first.", "editor_busy");
-            if (graphObject.wasUndoRedoPerformed) { nextUpdate = 0; Update(); }
+            FlushHistory();
         }
         internal Dictionary<string, WhimShaderArrangement.Geometry> AuthoringGeometry()
         {

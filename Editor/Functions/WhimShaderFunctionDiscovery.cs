@@ -11,6 +11,7 @@ namespace DCFApixels.WhimShader
         {
             internal string Name;
             internal string ReturnType;
+            internal string MenuPath;
             internal string Body;
             internal List<Argument> Arguments;
 
@@ -32,6 +33,7 @@ namespace DCFApixels.WhimShader
         sealed class Token
         {
             internal string Text;
+            internal string MenuPath;
             internal int Start, End, Line;
             internal int Closing = -1;
             internal bool Directive;
@@ -102,6 +104,7 @@ namespace DCFApixels.WhimShader
                                     result.Add(new Definition
                                     {
                                         Name = scope + name,
+                                        MenuPath = tokens[index].MenuPath,
                                         ReturnType = returnType,
                                         Arguments = arguments,
                                         Body = source.Substring(bodyStart, bodyEnd - bodyStart),
@@ -252,16 +255,30 @@ namespace DCFApixels.WhimShader
             var tokens = new List<Token>();
             int index = 0, line = 1;
             bool lineStart = true;
+            string menu = null;
             while (index < source.Length)
             {
                 char c = source[index];
                 if (IsNewline(c)) { ReadNewline(source, ref index, ref line); lineStart = true; continue; }
                 if (char.IsWhiteSpace(c) || c == '\uFEFF') { index++; continue; }
-                if (StartsWith(source, index, '/', '/')) { SkipLineComment(source, ref index, ref line); continue; }
+                if (StartsWith(source, index, '/', '/'))
+                {
+                    int comment = index + 2;
+                    SkipLineComment(source, ref index, ref line);
+                    if (lineStart)
+                    {
+                        string text = source.Substring(comment, index - comment).Trim();
+                        const string marker = WhimShaderFunctionCatalog.Marker;
+                        if (text.StartsWith(marker, StringComparison.Ordinal) && text.Length > marker.Length &&
+                            char.IsWhiteSpace(text[marker.Length])) menu = text.Substring(marker.Length).Trim();
+                    }
+                    continue;
+                }
                 if (StartsWith(source, index, '/', '*')) { SkipBlockComment(source, ref index, ref line, ref lineStart); continue; }
                 int start = index, startLine = line;
                 if (c == '#' && lineStart)
                 {
+                    menu = null;
                     SkipDirective(source, ref index, ref line, ref lineStart);
                     tokens.Add(new Token { Text = "#", Start = start, End = index, Line = startLine, Directive = true });
                     continue;
@@ -275,7 +292,8 @@ namespace DCFApixels.WhimShader
                 }
                 else if (StartsWith(source, index, ':', ':')) index += 2;
                 else index++;
-                tokens.Add(new Token { Text = source.Substring(start, index - start), Start = start, End = index, Line = startLine });
+                tokens.Add(new Token { Text = source.Substring(start, index - start), Start = start, End = index, Line = startLine, MenuPath = menu });
+                menu = null;
             }
             return tokens;
         }

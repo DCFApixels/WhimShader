@@ -51,7 +51,9 @@ namespace DCFApixels.WhimShader
                 DropdownNode d => d.dropdown == ((DropdownNode)candidate).dropdown,
                 SubGraphNode s => s.asset == ((SubGraphNode)candidate).asset,
                 CustomInterpolatorNode c => c.customBlockNodeName == ((CustomInterpolatorNode)candidate).customBlockNodeName,
-                WhimShaderCustomFunctionNode => true,
+                WhimShaderCustomFunctionNode f => candidate is WhimShaderCustomFunctionNode other &&
+                    (string.IsNullOrEmpty(other.appliedInclude) ? string.IsNullOrEmpty(f.appliedInclude) :
+                        f.appliedInclude == other.appliedInclude && f.functionBody == other.functionBody),
                 _ => node.name == candidate.name
             };
         }
@@ -105,7 +107,7 @@ namespace DCFApixels.WhimShader
             if (!Editable || !CanReplace(previous) || !ReferenceEquals(Graph.GetNodeFromId(previous.objectId), previous) ||
                 choice?.entry.node == null || choice.entry.node is BlockNode || !nodePalette.choices.Contains(choice)) return false;
             if (MatchesReplacement(previous, choice.entry.node)) return true;
-            var next = catalogProvider.CopyNodeForGraph(choice.entry.node);
+            var next = CopyCatalogNode(catalogProvider, choice.entry.node);
             WhimShaderStages.Prepare(next);
             next.drawState = previous.drawState;
             next.group = previous.group;

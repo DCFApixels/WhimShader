@@ -72,21 +72,38 @@ namespace DCFApixels.WhimShader
             if (provider.target is ContextView)
                 yield break;
 
-            var function = new WhimShaderCustomFunctionNode();
-            if (graph.isSubGraph ? !function.allowedInSubGraph : !function.allowedInMainGraph)
-                yield break;
-
-            var title = new[] { "HLSL", "Custom Function" };
             var connectedSlot = provider.connectedPort?.slot;
-            if (connectedSlot == null)
-            {
-                yield return new NodeEntry { node = function, title = title, compatibleSlotId = -1 };
-                yield break;
-            }
+            foreach (var item in FunctionEntries(new WhimShaderCustomFunctionNode(), new[] { "HLSL", "Custom Function" }))
+                yield return item;
+            foreach (var entry in WhimShaderFunctionCatalog.Entries)
+                foreach (var item in FunctionEntries(entry.template, entry.title))
+                    yield return item;
 
-            foreach (var slot in function.GetSlots<MaterialSlot>())
-                if (slot.IsCompatibleWith(connectedSlot) && WhimShaderStages.Compatible(slot, connectedSlot))
-                    yield return new NodeEntry { node = function, title = title, compatibleSlotId = slot.id, slotName = slot.displayName };
+            IEnumerable<NodeEntry> FunctionEntries(WhimShaderCustomFunctionNode function, string[] title)
+            {
+                if (graph.isSubGraph ? !function.allowedInSubGraph : !function.allowedInMainGraph)
+                    yield break;
+                if (connectedSlot == null)
+                {
+                    yield return new NodeEntry { node = function, title = title, compatibleSlotId = -1 };
+                    yield break;
+                }
+                foreach (var slot in function.GetSlots<MaterialSlot>())
+                    if (slot.IsCompatibleWith(connectedSlot) && WhimShaderStages.Compatible(slot, connectedSlot))
+                        yield return new NodeEntry { node = function, title = title, compatibleSlotId = slot.id, slotName = slot.displayName };
+            }
+        }
+
+        internal static AbstractMaterialNode CopyCatalogNode(SearcherProvider provider, AbstractMaterialNode template)
+        {
+            var copy = provider.CopyNodeForGraph(template);
+            if (template is WhimShaderCustomFunctionNode source && !string.IsNullOrEmpty(source.appliedInclude))
+            {
+                var function = (WhimShaderCustomFunctionNode)copy;
+                function.ApplyPrepared(source.draft, source.functionBody);
+                function.codeExpanded = source.codeExpanded;
+            }
+            return copy;
         }
 
         List<SearchTreeEntry> ToSearchTree(IEnumerable<NodeEntry> sourceEntries)
@@ -177,7 +194,7 @@ namespace DCFApixels.WhimShader
         bool CreateNodeChoice(object choice, Vector2 position, ContextView context = null, ShaderPort connectedPort = null)
         {
             if (!Editable || choice is not CatalogChoice candidate) return false;
-            var node = catalogProvider.CopyNodeForGraph(candidate.entry.node);
+            var node = CopyCatalogNode(catalogProvider, candidate.entry.node);
             WhimShaderStages.Prepare(node);
             if (connectedPort?.slot is { } connected && candidate.entry.compatibleSlotId >= 0 &&
                 !WhimShaderStages.Compatible(connected, node.FindSlot<MaterialSlot>(candidate.entry.compatibleSlotId))) return false;

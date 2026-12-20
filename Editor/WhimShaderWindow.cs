@@ -118,6 +118,8 @@ namespace DCFApixels.WhimShader
 
         void OnDestroy()
         {
+            ReleaseUniforms();
+            ReleaseMoves();
             if (graphObject != null) DestroyImmediate(graphObject);
         }
 
@@ -126,6 +128,8 @@ namespace DCFApixels.WhimShader
             assetPath = AuthoringPath;
             if (string.IsNullOrEmpty(assetPath) || !File.Exists(assetPath)) return;
             DisposeView();
+            ReleaseUniforms();
+            ReleaseMoves();
             if (graphObject != null) DestroyImmediate(graphObject);
             messages = new MessageManager();
             graphObject = CreateInstance<GraphObject>();
@@ -250,12 +254,13 @@ namespace DCFApixels.WhimShader
                 colorMode.RegisterValueChangedCallback(evt => editor.UserViewSettingsChangeCheck(colorMode.index));
                 toolbar.Add(colorMode);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
-                parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit);
+                parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit, EditUniform);
                 DockContent(editor.inspectorView);
                 parameterPanel.SetSelectedNodeInspector(editor.inspectorView);
                 var inspector = parameterPanel.Inspector;
                 var catalog = BuildCatalog();
                 BindClipboard();
+                BindMoves();
                 RefreshNotes();
                 settingsPanel = new VisualElement();
                 settingsPanel.style.flexGrow = 1;
@@ -346,17 +351,25 @@ namespace DCFApixels.WhimShader
             view.UpdateViewTransform(available.center - rectangle.center * scale, Vector3.one * scale);
         }
 
-        void RefreshSettingsPanel()
+        bool pendingSettings;
+
+        static bool HiddenTab(VisualElement content) =>
+            content?.GetFirstAncestorOfType<Tab>() is Tab tab &&
+            tab.GetFirstAncestorOfType<TabView>() is TabView parent && parent.activeTab != tab;
+
+        void RefreshSettingsPanel(bool deferHidden = false)
         {
             if (settingsPanel == null) return;
             settingsPanel.Clear();
+            pendingSettings = deferHidden && HiddenTab(settingsPanel);
+            if (pendingSettings) return;
             settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged));
         }
 
         void RefreshReplacedGraph(bool refreshInputs = true)
         {
             WhimShaderStages.Prepare(Graph);
-            RefreshSettingsPanel();
+            RefreshSettingsPanel(deferHidden: !refreshInputs);
             if (refreshInputs) parameterPanel?.Refresh();
             nodePalette?.Invalidate();
             if (sourceExpanded) sourceRefreshAt = 0;
@@ -385,7 +398,18 @@ namespace DCFApixels.WhimShader
             foreach (var node in Graph.GetNodes<AbstractMaterialNode>()) node.Dirty(ModificationScope.Graph);
         }
 
-        void OnUndoRedo() { nextUpdate = 0; }
+        void OnUndoRedo()
+        {
+            restoreUniforms = uniformHistory.Count != 0;
+            nextUpdate = nextEdit = 0;
+        }
+
+        void FlushHistory()
+        {
+            if (graphObject == null || !(graphObject.wasUndoRedoPerformed || restoreUniforms || moveHistory != null && moveHistory.Pending)) return;
+            nextUpdate = nextEdit = 0;
+            Update();
+        }
 
         void SaveWorkspace()
         {
@@ -426,6 +450,12 @@ namespace DCFApixels.WhimShader
             removedWires.Clear();
         }
 
+        bool PendingStructure(bool nodes, bool inputs, bool edges) =>
+            nodes || inputs || edges || Graph.checkAutoAddRemoveBlocks ||
+            Graph.movedContexts || Graph.addedGroups.Any() || Graph.removedGroups.Any() ||
+            Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any() || Graph.parentGroupChanges.Any() ||
+            Graph.addedCategories.Any() || Graph.removedCategories.Any() || Graph.movedCategories.Any();
+
         void Update()
         {
             if (editor == null || Graph == null || rebuilding || validationGuard?.Stopped == true) return;
@@ -455,11 +485,21 @@ namespace DCFApixels.WhimShader
             historyTiming?.Start();
             CoalesceGraphNotifications();
             bool undo = graphObject.wasUndoRedoPerformed;
+            if (!undo && moveHistory != null && moveHistory.Pending)
+            {
+                moveHistory.Restore(Graph, editor.graphView);
+                graphObject.isDirty = localEdit = true;
+            }
             if (undo)
             {
                 previewService?.BeginHistoryRestore();
                 historyTiming?.Previews();
-                editor.HandleGraphChanges(true); Graph.ClearChanges();
+                // Flush pending structural work only. ReplaceWith queues the actual
+                // removals/additions for the single native reconciliation below.
+                if (PendingStructure(Graph.addedNodes.Any() || Graph.removedNodes.Any(),
+                    Graph.addedInputs.Any() || Graph.removedInputs.Any() || Graph.movedInputs.Any(), wires))
+                    editor.HandleGraphChanges(true);
+                Graph.ClearChanges();
                 historyTiming?.GraphView();
                 graphObject.HandleUndoRedo();
                 if (validationGuard?.Stopped == true) return;
@@ -468,6 +508,14 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.RefreshInspectables();
                 RefreshReplacedGraph(refreshInputs: false);
                 historyTiming?.Panels();
+            }
+            if (restoreUniforms)
+            {
+                restoreUniforms = false;
+                // A single Undo group can include both a property edit and a
+                // graph replacement. Always resolve the property on the new model.
+                foreach (var entry in uniformHistory)
+                    if (entry != null) entry.Restore(Graph, parameterPanel);
             }
             bool inputs = Graph.addedInputs.Any() || Graph.removedInputs.Any() || Graph.movedInputs.Any();
             bool nodes = Graph.addedNodes.Any() || Graph.removedNodes.Any();
@@ -490,10 +538,7 @@ namespace DCFApixels.WhimShader
             }
             bool valueEdit = previewService?.ValuesOnly == true && !forceGraphRefresh && !edges;
             localEdit = forceGraphRefresh = false;
-            bool structure = nodes || undo || inputs || edges || Graph.checkAutoAddRemoveBlocks ||
-                Graph.movedContexts || Graph.addedGroups.Any() || Graph.removedGroups.Any() ||
-                Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any() || Graph.parentGroupChanges.Any() ||
-                Graph.addedCategories.Any() || Graph.removedCategories.Any() || Graph.movedCategories.Any();
+            bool structure = undo || PendingStructure(nodes, inputs, edges);
             bool reconcile = structure || messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate;
             // Uniform edits already reach our own MPB via the model callbacks. While
             // dragging, batch graph view work. Never delay topology.
@@ -502,8 +547,13 @@ namespace DCFApixels.WhimShader
                 deferredValues = true;
             else if (documentDirty || reconcile || previewService?.HasNodeChanges == true || deferredValues)
             {
-                foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
+                if (!undo) foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
                 editor.HandleGraphChanges(undo);
+                if (undo && moveHistory != null)
+                {
+                    if (moveHistory.Pending) moveHistory.Restore(Graph, editor.graphView);
+                    moveHistory.Capture(Graph);
+                }
                 historyTiming?.GraphView();
                 if (undo || Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any()) RefreshNotes();
                 deferredValues = false;
@@ -526,7 +576,8 @@ namespace DCFApixels.WhimShader
                 // nothing to reconcile, but compilation, animation and selection still need ticks.
                 editor.inspectorView.HandleGraphChanges();
             }
-            nodePalette?.RefreshIfNeeded();
+            if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
+            if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();
             UpdatePreviews();
             historyTiming?.Previews();
@@ -602,6 +653,7 @@ namespace DCFApixels.WhimShader
 
         internal void SaveGraphCore()
         {
+            FlushHistory();
             if (Graph == null || string.IsNullOrEmpty(assetPath)) throw new IOException("No open graph.");
             OnProjectChange();
             document.Save(assetPath, MultiJson.Serialize(Graph));
@@ -612,6 +664,7 @@ namespace DCFApixels.WhimShader
 
         void SaveAs()
         {
+            FlushHistory();
             string extension = Graph.isSubGraph ? "shadersubgraph" : "whimshader";
             string path = EditorUtility.SaveFilePanelInProject("Save Graph As", Path.GetFileNameWithoutExtension(assetPath), extension, "Choose a graph file.");
             if (string.IsNullOrEmpty(path)) return;

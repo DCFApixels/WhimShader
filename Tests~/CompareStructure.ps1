@@ -25,6 +25,20 @@ if ($a.profile -eq 'Light') {
                 throw "Wrong visible preview count for $($sample.scenario)."
             }
         }
+        if ($null -ne $record.hlsl) {
+            if ($record.mixedHistory -eq $false) { throw 'Incomplete mixed Undo verification.' }
+            $probe = $record.hlsl.samples
+            if ($record.hlsl.discovery.tagged -ne 3 -or $record.hlsl.discovery.repeatedReads -ne 0 -or
+                $probe.Count -ne 3 -or ($probe.scenario -join ',') -cne 'hlsl.edit,hlsl.undo,hlsl.redo' -or
+                ($probe[0].pixels -join '') -cne ($probe[2].pixels -join '') -or
+                ($probe[1].pixels -join '') -cne ($record.samples[-1].pixels -join '') -or
+                ($probe[0].pixels -join '') -ceq ($probe[1].pixels -join '') -or
+                $probe[0].pixels[0] -cne $probe[1].pixels[0]) { throw 'Invalid HLSL history or catalog report.' }
+            foreach ($sample in $probe) {
+                if ($sample.memory.visible -ne 4 -or $sample.pixels.Count -ne 5 -or
+                    @($sample.pixels -cnotmatch '^[0-9a-f]{64}$').Count) { throw 'Invalid HLSL preview sample.' }
+            }
+        }
     }
 }
 foreach ($key in 'unity','gpu','dpi','nodes','repeats') {
@@ -43,6 +57,13 @@ if ($a.samples[1].scenario -ceq 'value.edit') {
 }
 if ($a.samples.Count -ne $a.repeats * $scenarios.Count -or $b.samples.Count -ne $a.samples.Count) {
     throw 'Missing or extra structural edits.'
+}
+# Earlier Light builds predate the HLSL probe. Keep the original 13 samples
+# comparable and compare the additional cycle when both reports have it.
+if ($a.profile -eq 'Light' -and $null -ne $a.hlsl -and $null -ne $b.hlsl) {
+    $scenarios += 'hlsl.edit','hlsl.undo','hlsl.redo'
+    $a.samples += $a.hlsl.samples
+    $b.samples += $b.hlsl.samples
 }
 $hashes = 0
 for ($i = 0; $i -lt $a.samples.Count; $i++) {

@@ -26,9 +26,28 @@ For a lightweight check, `-Check Graph` validates the graph model and generates 
 2. The render phase keeps both connected Gradient Noise branches. It schedules one preview shader at a time, checks the final image and five expanded visible nodes, and verifies that an expanded node outside the viewport acquired no shader or render target. It uses the usual preview resolution and formats.
 3. A value change, move, rewire and deletion each run through native Undo and Redo. Each step verifies dependencies and hashes the raw and displayed pixels. Deletion leaves four visible node previews. A single readback buffer is reused within a batch and released before the next action. The check discards each verified cycle's temporary Undo records and verifies tracked preview resources are released on close.
 
-For the move, Undo and Redo, the same static previews stay visible. The check requires zero new shader generations, shader builds, raw renders and display renders across each of those steps.
+For the move, Undo and Redo, the same static previews stay visible. The check sends the move through GraphView's normal change callback and compares model and view positions. It requires zero new shader generations, shader builds, raw renders, display renders, parameter panel rebuilds, binding refreshes and dependency rebuilds across each of those steps.
+
+After the original 13 samples, Light imports an isolated HLSL library in the fixture directory. It checks marked functions, hidden helpers, duplicate menu paths, inferred ports, warm search and creation from a wire. The new output drives a visible branch outside the final output. Undo must restore the original pixels and Redo must reproduce the changed branch. Discovery timings and this cycle are recorded separately under `hlsl`. Comparisons against older baselines use the common 152 pixel hashes. Pairs of extended reports compare 182. A resumed run repeats the HLSL probe in the new temporary directory.
+
+Changing a numeric default, undoing and redoing it must keep the original Inspector field and shader bindings. The affected previews update their pixels. Finally, with rendering suspended, a single Undo group combines a value change, node move and parameter group creation. Light verifies the three changes after both Undo and Redo and records `mixedHistory`.
 
 Light exercises interactive correctness at a small scale. Keep the existing 100, 300 and 500 node benchmarks for scaling and the full History run for isolation between documents.
+
+#### Light measurements for local Undo and the function catalog
+
+Unity 6000.7.0a6, 32 nodes. Each cell shows the saved baseline at `27820aa` and one final guarded run, in milliseconds until the previews were ready (`readyMs`). The move uses the same displacement in both runs. The baseline changed the model directly and the new check goes through GraphView. These are individual observations.
+
+| Change | Edit | Undo | Redo |
+| --- | ---: | ---: | ---: |
+| Numeric default | 17.29 → 10.15 | 557.30 → 28.25 | 406.49 → 14.15 |
+| Move | 11.03 → 7.96 | 369.57 → 17.75 | 336.50 → 17.54 |
+| Rewire | 535.89 → 498.14 | 623.13 → 620.58 | 668.24 → 596.57 |
+| Delete | 495.51 → 574.63 | 595.16 → 624.60 | 611.64 → 486.46 |
+
+All 152 shared pixel hashes matched. Value and move Undo/Redo each dropped from 39 view rebindings and one parameter panel rebuild to zero of both. Moving required no shader builds or renders. Structural history still rebinds 38–39 views. Deleting and undoing deletion took longer in this sample.
+
+The separate library probe indexed three marked functions in 10.91 ms. Menu construction took 24.75 ms and connected search took 30.54 ms with no repeated file reads. Both extended runs matched on all 182 pixel hashes. The final run also passed the mixed Undo group check. Minimum free headroom observed during the final run was 9,754 MiB physical RAM, 12,481 MiB Windows commit and 4,568 MiB VRAM.
 
 ### Checkpoints
 

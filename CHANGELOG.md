@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Undo and Redo now restore ungrouped node positions and built-in numeric parameter defaults in place. Changes to groups, contexts and connections keep Unity's full graph history. Restoring a graph can reuse parameter controls from native categories and defer updates to hidden panels.
+- Added [tagged HLSL functions](README.md#hlsl-function-catalog) to **Nodes**, **Create Node**, wire searches, **Replace Node** and the authoring API. Use `// @whimshader-node Category/Name` above a function. The catalog reindexes changed libraries and each node retains its own file binding and ports.
+- Extended the [guarded Light benchmark](Documentation~/Performance.md#light-measurements-for-local-undo-and-the-function-catalog) to check GraphView moves, unnecessary view rebuilds, mixed Undo groups and creating, undoing and redoing a node from an HLSL file.
+
 - Moving nodes records their positions for saving and Undo without regenerating or recompiling the final preview shader.
 - Undo and Redo now rebind compatible fields in Parameters and Inspector to the restored properties. The panels rebuild when the layout or field definitions require it.
 - Undo and Redo can reuse completed shaders and static preview images when the restored dependencies, settings and values match. Numeric parameter changes can reuse the shader and redraw the affected previews. Other edits still check generated source before reusing a shader.

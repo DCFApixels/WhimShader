@@ -62,6 +62,7 @@ namespace DCFApixels.WhimShader
 
             private List<SearchTreeEntry> catalogEntries;
             private bool dirty = true;
+            int functionRevision = -1;
             private bool thumbnails;
             private string[] terms = Array.Empty<string>();
 
@@ -182,7 +183,8 @@ namespace DCFApixels.WhimShader
 
             internal void RefreshIfNeeded()
             {
-                if (!dirty) return;
+                if (!dirty && functionRevision == WhimShaderFunctionCatalog.Revision) return;
+                functionRevision = WhimShaderFunctionCatalog.Revision;
                 dirty = false;
                 var entries = window.CreateNodeSearchTree();
                 if (SameCatalog(entries)) return;

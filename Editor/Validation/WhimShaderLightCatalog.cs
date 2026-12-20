@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Experimental.GraphView;
+using UnityEditor.Graphing;
+using UnityEditor.ShaderGraph;
+using UnityEditor.ShaderGraph.Drawing;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace DCFApixels.WhimShader
+{
+    public sealed partial class WhimShaderWindow
+    {
+        // Executed after the comparable Light samples, in the same disposable graph.
+        internal Action PrepareHlslCheck(string folder, AbstractMaterialNode target, out object result)
+        {
+            validationGuard.Check();
+            string path = folder + "/WhimLightCatalog.hlsl";
+            const string testSource = @"// Helpers, comments and unmarked functions must stay hidden.
+/*
+// @whimshader-node Validation/Not A Node
+*/
+float WhimLightHelper(float x) { return x * 0.25; }
+// @whimshader-node Validation/Light Probe
+float WhimLightCatalogProbe(float amount) { return 0.25 + WhimLightHelper(amount); }
+// @whimshader-node Validation/Other
+void WhimLightOther(inout float amount, out float twice) { twice = 2 * amount; amount += twice; }
+// @whimshader-node Validation/Other
+float2 WhimLightPair(float2 xy) { return xy.yx; }
+";
+            if (File.Exists(path)) throw new IOException("Occupied HLSL fixture.");
+            File.WriteAllText(path, testSource);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            validationGuard.Check();
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            var watch = Stopwatch.StartNew();
+            var files = WhimShaderFunctionCatalog.Entries.Where(e => e.path == path).ToList();
+            double indexMs = watch.Elapsed.TotalMilliseconds;
+            if (files.Count != 3 || files.Select(e => string.Join("/", e.title)).Distinct().Count() != 3 ||
+                files.Any(e => e.menuPath.Contains("Not A Node")) ||
+                files.Single(e => e.template.draft.entry.StartsWith("WhimLightOther(")).template.draft.ports.Count != 3)
+                throw new InvalidOperationException("Incorrect tagged HLSL discovery or duplicate names.");
+            int reads = WhimShaderFunctionCatalog.FilesRead;
+            int builds = previewService.ShaderBuildCount;
+            var request = new NodeCreationContext { screenMousePosition = position.center };
+            var port = editor.graphView.GetNodeByGuid(target.objectId).Query<ShaderPort>().ToList()
+                .Single(p => p.slot.isInputSlot && p.slot.RawDisplayName() == "B");
+
+            bool Matches(CatalogChoice choice) => choice.entry.node is WhimShaderCustomFunctionNode f &&
+                f.appliedInclude == guid && f.draft.entry.StartsWith("WhimLightCatalogProbe(");
+            IEnumerable<CatalogChoice> Leaves(WhimShaderSearchDropdown.Item item)
+            {
+                if (item.data is SearchTreeEntry { userData: CatalogChoice choice }) yield return choice;
+                foreach (var child in item.children)
+                    foreach (var leaf in Leaves(child)) yield return leaf;
+            }
+
+            watch.Restart();
+            var palette = nodePalette.Entries().Select(e => e.userData).OfType<CatalogChoice>().Single(Matches);
+            var root = PrepareCreateNode(request, null);
+            if (!Leaves(root).Any(Matches) || !palette.entry.title.SequenceEqual(new[] { "HLSL", "Validation", "Light Probe" }))
+                throw new InvalidOperationException("Missing Light Probe in Nodes or Create Node.");
+            double menuMs = watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            var connected = Leaves(PrepareCreateNode(request, port)).Single(Matches);
+            double connectedMs = watch.Elapsed.TotalMilliseconds;
+            if (WhimShaderFunctionCatalog.FilesRead != reads || previewService.ShaderBuildCount != builds ||
+                !connected.entry.node.FindSlot<MaterialSlot>(connected.entry.compatibleSlotId).isOutputSlot)
+                throw new InvalidOperationException("HLSL search reread sources, compiled shaders or selected an input.");
+            result = new { tagged = files.Count, indexMs, menuMs, connectedMs, repeatedReads = WhimShaderFunctionCatalog.FilesRead - reads };
+            return () =>
+            {
+                if (!CreateNodeChoice(connected, new Vector2(-1000, -1000), connectedPort: port))
+                    throw new InvalidOperationException("HLSL connection was rejected.");
+                var node = Graph.GetNodes<WhimShaderCustomFunctionNode>().Single(n => n.appliedInclude == guid);
+                node.previewExpanded = false;
+                if (ReferenceEquals(node.draft, ((WhimShaderCustomFunctionNode)palette.entry.node).draft))
+                    throw new InvalidOperationException("The catalog shared a live draft.");
+            };
+        }
+
+        internal bool HasHlslProbe(AbstractMaterialNode target)
+        {
+            var node = Graph.GetNodes<WhimShaderCustomFunctionNode>().SingleOrDefault();
+            if (node == null) return false;
+            if (node.draft.mode != WhimFunctionSource.File || node.appliedInclude != node.draft.fileGuid ||
+                string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath(node.appliedInclude)) ||
+                !Graph.edges.Any(edge => edge.outputSlot.node == node && edge.inputSlot.node == target))
+                throw new InvalidOperationException("Lost the HLSL include or its connection.");
+            return true;
+        }
+    }
+}

@@ -73,9 +73,11 @@ namespace DCFApixels.WhimShader
             return File.ReadAllText(physical);
         }
 
-        static string PhysicalPath(string assetPath)
+        internal static string PhysicalPath(string assetPath)
         {
             if (string.IsNullOrEmpty(assetPath)) return "";
+            if (assetPath.StartsWith("Assets/", StringComparison.Ordinal))
+                return Path.Combine(Application.dataPath, assetPath.Substring("Assets/".Length));
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(assetPath);
             return package == null ? Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath) :
                 Path.Combine(package.resolvedPath, assetPath.Substring(("Packages/" + package.name + "/").Length));
@@ -113,9 +115,10 @@ namespace DCFApixels.WhimShader
         internal static string Key(WhimShaderFunctionDiscovery.Definition definition) => definition.Name + "(" +
             string.Join(",", definition.Arguments.Select(a => a.Direction + " " + a.Type + " " + a.Name)) + ")";
 
-        internal static void DiscoverPorts(WhimFunctionDraft draft)
+        internal static void DiscoverPorts(WhimFunctionDraft draft) => DiscoverPorts(draft, Definition(draft));
+
+        internal static void DiscoverPorts(WhimFunctionDraft draft, WhimShaderFunctionDiscovery.Definition definition)
         {
-            var definition = Definition(draft);
             draft.entry = Key(definition);
             var previous = draft.ports ?? new();
             draft.portIdentities ??= new();
@@ -145,9 +148,10 @@ namespace DCFApixels.WhimShader
             draft.ports = ports;
         }
 
-        internal static string Invocation(WhimFunctionDraft draft)
+        internal static string Invocation(WhimFunctionDraft draft) => Invocation(draft, Definition(draft));
+
+        internal static string Invocation(WhimFunctionDraft draft, WhimShaderFunctionDiscovery.Definition definition)
         {
-            var definition = Definition(draft);
             var body = new StringBuilder();
             var args = new List<string>();
             var outputs = draft.ports.Where(p => p.direction == SlotType.Output).ToArray();
@@ -165,6 +169,13 @@ namespace DCFApixels.WhimShader
 
         internal static void Validate(WhimFunctionDraft draft)
         {
+            ValidatePorts(draft);
+            if (string.IsNullOrWhiteSpace(Source(draft))) throw new FormatException("Function code is empty.");
+            if (draft.mode != WhimFunctionSource.Body) Definition(draft);
+        }
+
+        internal static void ValidatePorts(WhimFunctionDraft draft)
+        {
             if (draft == null || draft.ports == null) throw new FormatException("Function settings are missing.");
             if (draft.ports.Count > 64) throw new FormatException("A function supports at most 64 ports.");
             if (!draft.ports.Any(p => p.direction == SlotType.Output)) throw new FormatException("Add at least one output port.");
@@ -175,8 +186,6 @@ namespace DCFApixels.WhimShader
                 if (!names.Add(port.name) || !ids.Add(port.id)) throw new FormatException("Port names and IDs must be unique.");
                 if (!PortTypes.Contains(port.type)) throw new FormatException("Unsupported port type: " + port.type);
             }
-            if (string.IsNullOrWhiteSpace(Source(draft))) throw new FormatException("Function code is empty.");
-            if (draft.mode != WhimFunctionSource.Body) Definition(draft);
         }
 
         internal static void CompileAndApply(WhimShaderCustomFunctionNode node)

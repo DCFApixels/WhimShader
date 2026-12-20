@@ -299,7 +299,7 @@ namespace DCFApixels.WhimShader
                             var prop = FindProperty(graph, (string)spec["property"]);
                             var pn = new PropertyNode(); graph.AddNode(pn); pn.property = prop; n = pn;
                         }
-                        else { n = catalog.provider.CopyNodeForGraph(catalog.Find((string)spec["type"]).node); graph.AddNode(n); }
+                        else { n = WhimShaderWindow.CopyCatalogNode(catalog.provider, catalog.Find((string)spec["type"]).node); graph.AddNode(n); }
                         Name(graph, item.Name, n); moving.Add(n.objectId);
                     }
                     else

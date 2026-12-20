@@ -133,6 +133,11 @@ namespace DCFApixels.WhimShader
         internal void ApplyUnchecked(WhimFunctionDraft value)
         {
             WhimShaderFunctions.Validate(value);
+            ApplyPrepared(value, value.mode == WhimFunctionSource.Body ? value.code : WhimShaderFunctions.Invocation(value));
+        }
+
+        internal void ApplyPrepared(WhimFunctionDraft value, string body)
+        {
             appliedTitle = string.IsNullOrWhiteSpace(value.title) ? "Custom Function" : value.title;
             sourceType = HlslSourceType.String;
             functionName = "WhimFunction_" + objectId;
@@ -140,7 +145,7 @@ namespace DCFApixels.WhimShader
             appliedSource = value.mode == WhimFunctionSource.Source ? value.code : null;
             appliedInclude = value.mode == WhimFunctionSource.File ? value.fileGuid : null;
             includePragmas = value.usePragmas;
-            functionBody = value.mode == WhimFunctionSource.Body ? value.code : WhimShaderFunctions.Invocation(value);
+            functionBody = body;
             name = appliedTitle;
             var old = this.GetSlots<MaterialSlot>().ToArray();
             foreach (var port in value.ports)
@@ -154,7 +159,8 @@ namespace DCFApixels.WhimShader
             RemoveSlotsNameNotMatching(value.ports.Select(p => p.id), true);
             SetSlotOrder(value.ports.OrderBy(p => p.direction).Select(p => p.id).ToList());
             draft = value.Clone();
-            Concretize();
+            // Detached catalog entries have typed slots but no GraphData yet.
+            if (owner != null) Concretize();
             Dirty(ModificationScope.Topological);
         }
     }

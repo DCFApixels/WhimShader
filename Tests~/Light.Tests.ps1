@@ -46,7 +46,24 @@ try {
     Assert-InvalidLightReport { param($r) $r.samples[-1].memory.visible++ } 'Wrong visible'
     Assert-InvalidLightReport { param($r) $r.samples[3].pixels[0] = 'b' * 64 } 'Raw or display'
     Assert-InvalidLightReport { param($r) $r.samples[2].scenario = 'value.redo' } 'Different graph'
-    'Passed 7 offline Light report checks.'
+    $fixture.hlsl = @{
+        discovery = @{ tagged = 3; repeatedReads = 0 }
+        samples = @(foreach ($step in 'edit','undo','redo') {
+            $sample = $fixture.samples[-1].Clone()
+            $sample.scenario = "hlsl.$step"
+            $sample.pixels = $sample.pixels.Clone()
+            if ($step -ne 'undo') { $sample.pixels[1] = 'b' * 64 }
+            $sample
+        })
+    }
+    [IO.File]::WriteAllText($target, ($fixture | ConvertTo-Json -Depth 8 -Compress))
+    if (@(& $compare -Before $source -After $target).Count -ne 18) { throw 'Old Light baseline rejected.' }
+    [IO.File]::Copy($target, $source, $true)
+    if (@(& $compare -Before $source -After $target).Count -ne 21) { throw 'Missing HLSL samples.' }
+    Assert-InvalidLightReport { param($r) $r.hlsl.discovery.repeatedReads++ } 'Invalid HLSL'
+    Assert-InvalidLightReport { param($r) $r.hlsl.samples[-1].pixels[1] = 'c' * 64 } 'Invalid HLSL'
+    Assert-InvalidLightReport { param($r) $r | Add-Member -NotePropertyName mixedHistory -NotePropertyValue $false } 'Incomplete mixed'
+    'Passed 12 offline Light report checks.'
 } finally {
     [IO.File]::Delete($source)
     [IO.File]::Delete($target)

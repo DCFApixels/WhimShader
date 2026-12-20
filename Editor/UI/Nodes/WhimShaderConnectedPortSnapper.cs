@@ -137,7 +137,7 @@ namespace DCFApixels.WhimShader
             return canvas.contentViewContainer.WorldToLocal(connector.worldBound.center).y +
                 CurrentRect(port.node).y - port.node.GetPosition().y;
         }
-        private static Rect CurrentRect(GraphNodeView node)
+        internal static Rect CurrentRect(GraphElement node)
         {
             var rect = node.GetPosition();
             // SetPosition updates inline coordinates before UI Toolkit's next layout pass.

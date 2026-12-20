@@ -20,6 +20,7 @@ namespace DCFApixels.WhimShader
         readonly MaterialGraphView graphView;
         readonly Action changed;
         readonly Action<AbstractShaderProperty> localEdit;
+        readonly Action<AbstractShaderProperty, string, Action> editUniform;
         readonly ScrollView definitions = new(ScrollViewMode.Vertical);
         readonly ScrollView inspectorRoot = new(ScrollViewMode.Vertical);
         readonly VisualElement inspector = new();
@@ -36,16 +37,18 @@ namespace DCFApixels.WhimShader
         // Extensions opt in only after their ToConcreteNode implementation preserves their authored default.
         internal static Func<AbstractShaderProperty, bool> CanConvertExtensionToConcrete { get; set; }
         WhimShaderParameterLayout layout;
-        string signature, selectedId;
+        string signature, selectedId, layoutSignature;
         bool disposed, queued, rebuilding, rebuildFields;
         internal VisualElement Inspector => inspectorRoot;
 
-        internal WhimShaderParametersPanel(GraphData graph, MaterialGraphView graphView, Action changed, Action<AbstractShaderProperty> localEdit)
+        internal WhimShaderParametersPanel(GraphData graph, MaterialGraphView graphView, Action changed,
+            Action<AbstractShaderProperty> localEdit, Action<AbstractShaderProperty, string, Action> editUniform)
         {
             this.graph = graph ?? throw new ArgumentNullException(nameof(graph));
             this.graphView = graphView ?? throw new ArgumentNullException(nameof(graphView));
             this.changed = changed ?? (() => { });
             this.localEdit = localEdit;
+            this.editUniform = editUniform;
             name = "whimshader-parameters";
             AddToClassList("whimshader-parameters-panel");
             inspectorRoot.AddToClassList("whimshader-parameters-panel"); inspectorRoot.name = "whimshader-parameter-inspector";
@@ -71,6 +74,12 @@ namespace DCFApixels.WhimShader
         {
             var result = new StringBuilder();
             foreach (var input in AllInputs()) result.Append(input.Serialize());
+            return result.Append(LayoutFingerprint()).ToString();
+        }
+
+        string LayoutFingerprint()
+        {
+            var result = new StringBuilder();
             var metadata = WhimShaderParameterLayoutNode.Find(graph);
             result.Append(metadata == null ? string.Empty : JsonUtility.ToJson(metadata.layout));
             if (metadata == null) foreach (var category in graph.categories)
@@ -134,9 +143,9 @@ namespace DCFApixels.WhimShader
                         old.objectId != next.objectId || !propertyBindings.TryGetValue(next.objectId, out var binding) ||
                         !binding.Compatible(next)) return false;
                 }
-                var model = WhimShaderParameterLayoutNode.Find(graph)?.layout?.Copy() ?? WhimShaderParameterLayout.FromGraph(graph);
-                model.Normalize(graph);
-                return JsonUtility.ToJson(model) == JsonUtility.ToJson(layout);
+                // FromGraph assigns new UI ids on each call. Compare the source
+                // categories and property ids instead of those temporary ids.
+                return LayoutFingerprint() == layoutSignature;
             }
         }
 
@@ -162,6 +171,7 @@ namespace DCFApixels.WhimShader
                 }
                 definitions.Clear(); inspector.Clear();
                 layout = model;
+                layoutSignature = LayoutFingerprint();
                 renderedInputs.Clear(); renderedInputs.AddRange(inputs);
                 signature = next;
                 if (!layout.Supported)
@@ -252,8 +262,13 @@ namespace DCFApixels.WhimShader
                 return;
             }
             if (disposed || graph.owner == null || !ReferenceEquals(Property(property.objectId), property)) return;
-            graph.owner.RegisterCompleteObjectUndo(label);
-            edit();
+            if (WhimShaderPreviewHistory.Numeric(property) && WhimShaderPropertyFields.UsesBuiltInFields)
+                editUniform(property, label, edit);
+            else
+            {
+                graph.owner.RegisterCompleteObjectUndo(label);
+                edit();
+            }
             ValueChanged(property);
         }
 

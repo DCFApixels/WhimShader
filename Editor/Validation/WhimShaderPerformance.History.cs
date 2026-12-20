@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEditor.Experimental.GraphView;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Internal;
@@ -37,6 +38,23 @@ namespace DCFApixels.WhimShader
     public sealed partial class WhimShaderWindow
     {
         internal HistoryTiming historyTiming;
+
+        internal void ClearLocalUndo()
+        {
+            if (moveHistory != null) Undo.ClearUndo(moveHistory);
+            foreach (var item in uniformHistory)
+                if (item != null) Undo.ClearUndo(item);
+        }
+
+        internal void MoveForHistory(AbstractMaterialNode node, Vector2 position)
+        {
+            var canvas = editor.graphView;
+            var view = canvas.GetNodeByGuid(node.objectId);
+            var rect = view.GetPosition();
+            rect.position = canvas.contentViewContainer.ChangeCoordinatesTo(view.parent, position);
+            view.SetPosition(rect);
+            canvas.graphViewChanged(new GraphViewChange { movedElements = new List<GraphElement> { view } });
+        }
     }
 
     public static partial class WhimShaderPerformance
@@ -46,6 +64,10 @@ namespace DCFApixels.WhimShader
         sealed class HistoryReport
         {
             internal readonly List<object> Samples = new(), Ui = new();
+            internal readonly List<object> Catalog = new();
+            internal object Discovery;
+            internal bool MixedHistory;
+            internal string Folder;
             internal readonly HashSet<UnityEngine.Object> Tracked = new();
             internal readonly bool Light;
             internal readonly string PathName;
@@ -85,6 +107,11 @@ namespace DCFApixels.WhimShader
                 report["replayedCycles"] = Restored;
                 report["ui"] = JArray.FromObject(Ui);
                 report["samples"] = JArray.FromObject(Samples);
+                if (Discovery != null)
+                {
+                    report["hlsl"] = JObject.FromObject(new { discovery = Discovery, samples = Catalog });
+                    report["mixedHistory"] = MixedHistory;
+                }
                 WhimShaderWindow.WriteAtomic(PathName, report.ToString(Formatting.Indented));
             }
         }
@@ -116,6 +143,7 @@ namespace DCFApixels.WhimShader
                     for (int j = 2; j < 24; j++)
                         request["parameters"]["Amount" + j] = new JObject { ["type"] = "Float", ["value"] = j * .01 };
                 var window = fixture.Open(fixture.Create(request), false);
+                progress.Folder = fixture.folder;
                 await MeasureStructure(window, aliases, null, progress.Samples, 0, progress);
             }
             await Task.Yield();
@@ -160,6 +188,7 @@ namespace DCFApixels.WhimShader
                     Undo.FlushUndoRecordObjects();
                     Check(label, state());
                     Undo.ClearUndo(window.Graph.owner);
+                    window.ClearLocalUndo();
                     if (cycle == progress.Restored)
                     {
                         window.validationGuard.SuspendDraws = false;
@@ -175,7 +204,8 @@ namespace DCFApixels.WhimShader
                     Undo.FlushUndoRecordObjects();
                     Undo.IncrementCurrentGroup();
                 });
-                Check(label, state() && (affectsFinal ? changed.Substring(0, 64) != initial.Substring(0, 64) : changed == initial));
+                bool finalChanged = changed.Substring(0, 64) != initial.Substring(0, 64);
+                Check(label, state() && finalChanged == affectsFinal && (label == "hlsl" ? changed != initial : affectsFinal || changed == initial));
                 async Task<string> Restore(bool redo)
                 {
                     var key = label + (redo ? ".redo" : ".undo");
@@ -192,21 +222,29 @@ namespace DCFApixels.WhimShader
                 await Restore(false);
                 initial = await Restore(true);
                 Undo.ClearUndo(owner.Graph.owner);
+                owner.ClearLocalUndo();
                 if (other == null) progress.Save();
             }
 
-            await Cycle("value", () => Field().value = .23f, () => Value() == .23f, true);
-            var origin = Node("freq0").drawState.position.position;
-            await Cycle("move", () =>
+            var originalField = Field();
+            await Cycle("value", () => originalField.value = .23f, () =>
             {
-                graph.owner.RegisterCompleteObjectUndo("Move node");
-                var node = Node("freq0");
-                var draw = node.drawState;
-                var bounds = draw.position;
-                bounds.position += new Vector2(10, 7);
-                draw.position = bounds;
-                node.drawState = draw;
-            }, () => Node("freq0").drawState.position.position != origin, false);
+                Check("value field binding", ReferenceEquals(originalField, Field()));
+                return Value() == .23f;
+            }, true);
+            var moved = Node("freq0");
+            var origin = moved.drawState.position.position;
+            var destination = origin + new Vector2(10, 7);
+            await Cycle("move", () => window.MoveForHistory(moved, destination), () =>
+            {
+                var point = moved.drawState.position.position;
+                var canvas = window.PreviewService.Editor.graphView;
+                var view = canvas.GetNodeByGuid(moved.objectId);
+                var visiblePoint = view.parent.ChangeCoordinatesTo(canvas.contentViewContainer, WhimShaderConnectedPortSnapper.CurrentRect(view).position);
+                Check("move bindings", ReferenceEquals(Node("freq0"), moved) && Vector2.Distance(visiblePoint, point) < .1f &&
+                    (Vector2.Distance(point, origin) < .1f || Vector2.Distance(point, destination) < .1f));
+                return Vector2.Distance(point, destination) < .1f;
+            }, false);
             await Cycle("wire", () =>
             {
                 graph.owner.RegisterCompleteObjectUndo("Reconnect");
@@ -219,7 +257,43 @@ namespace DCFApixels.WhimShader
                 wire(Node("freq1"), Node("abs1"), "In");
             }, () => Node("wave1") == null, true);
 
-            if (progress.Light) return;
+            if (progress.Light)
+            {
+                // After the rewire freq0 is visible but no longer feeds the final.
+                var probe = window.PrepareHlslCheck(progress.Folder, Node("freq0"), out progress.Discovery);
+                await Cycle("hlsl", probe, () => window.HasHlslProbe(Node("freq0")), false);
+
+                // Exercise local and native records within a single Unity Undo
+                // group on the same graph. This is a model check, with no draws.
+                window.validationGuard.Check();
+                window.validationGuard.SuspendDraws = true;
+                int Groups() => WhimShaderParameterLayoutNode.Find(graph)?.layout?.items
+                    .Count(i => i.kind == WhimShaderParameterItemKind.Group) ?? 0;
+                int groups = Groups();
+                var before = Node("freq0").drawState.position.position;
+                var after = before + new Vector2(9, 3);
+                Undo.IncrementCurrentGroup();
+                int group = Undo.GetCurrentGroup();
+                Field().value = .44f;
+                window.MoveForHistory(Node("freq0"), after);
+                panel.AddGroup(WhimShaderParameterItemKind.Group);
+                Undo.FlushUndoRecordObjects();
+                Undo.CollapseUndoOperations(group);
+                Undo.IncrementCurrentGroup();
+                window.SyncEdit();
+                void VerifyMixed(bool changed)
+                {
+                    window.validationGuard.Check();
+                    Check("mixed Undo/Redo", Groups() == groups + (changed ? 1 : 0) &&
+                        Value() == (changed ? .44f : .23f) &&
+                        Vector2.Distance(Node("freq0").drawState.position.position, changed ? after : before) < .1f);
+                }
+                VerifyMixed(true);
+                Undo.PerformUndo(); window.SyncEdit(); VerifyMixed(false);
+                Undo.PerformRedo(); window.SyncEdit(); VerifyMixed(true);
+                progress.MixedHistory = true;
+                return;
+            }
             // Only the cross-document isolation case needs two windows at once.
             using var second = new WhimShaderValidationFixture(window.validationGuard);
             var other = second.Open(second.Create(BuildGraph(2)));
