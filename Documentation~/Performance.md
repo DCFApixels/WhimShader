@@ -1,5 +1,45 @@
 # Editor reliability and preview measurements
 
+## Memory checks for local runs
+
+On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments checks headroom against the Graph limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
+
+| Minimum free | Graph and Light | History |
+| --- | ---: | ---: |
+| Available system RAM | 3 GiB | 5 GiB |
+| Windows commit headroom | 3 GiB | 6 GiB |
+| VRAM on each reported NVIDIA GPU | 1.5 GiB | 3 GiB |
+
+The launcher takes readings before and after the Editor readiness check. It then monitors independently of the Unity main thread, waiting 100 ms before the first in-run measurement and 750 ms between subsequent queries. It measures the change in each reserve over the actual elapsed time between readings. If the current rate of decline would reach a minimum within three seconds, it refuses to start or cancels the run early. The counters cover all applications on the machine.
+
+Only a successful sample renews the run's unique signal under `Temp/WhimShader`. A low reading, missing counter, change in GPU count or failed query revokes it. Unity also cancels if the signal is missing or five seconds old, or if it detects an out-of-memory diagnostic. The runner allows one guarded command at a time.
+
+Cancellation is cooperative. The test stops at a checkpoint, abandons new preview work and releases its temporary windows and assets. A native operation or shader submission already in progress can finish. The guard cannot enforce a hard memory cap or prevent spikes between samples. After a refusal the launcher waits up to 15 seconds for the command to exit. If cleanup is unconfirmed, inspect the Editor before any further work. There is no automatic retry or forced Editor shutdown.
+
+For a lightweight check, `-Check Graph` validates the graph model and generates ShaderLab source without opening GraphView or rendering previews. Use `Tests~/MemoryBudget.Tests.ps1` for synthetic counter tests without Unity or driver queries.
+
+### Light
+
+`-Check Light -Verbose` runs a fixed 32-node graph in one temporary window. It does not accept `-Nodes`. Use it only when a preview check has been requested. Save work first and leave Unity's Undo history and the test window alone during the run.
+
+1. The UI phase measures pan/zoom, branch hover, tab drag, tab switching and search with preview submission suspended. It checks that the preview service made no builds or draws. These two-sample timings are smoke checks. They omit the large allocation recorder used in Workspace.
+2. The render phase keeps both connected Gradient Noise branches. It schedules one preview shader at a time, checks the final image and five expanded visible nodes, and verifies that an expanded node outside the viewport acquired no shader or render target. It uses the usual preview resolution and formats.
+3. A value change, move, rewire and deletion each run through native Undo and Redo. Each step verifies dependencies and hashes the raw and displayed pixels. Deletion leaves four visible node previews. A single readback buffer is reused within a batch and released before the next action. The check discards each verified cycle's temporary Undo records and verifies tracked preview resources are released on close.
+
+For the move, Undo and Redo, the same static previews stay visible. The check requires zero new shader generations, shader builds, raw renders and display renders across each of those steps.
+
+Light exercises interactive correctness at a small scale. Keep the existing 100, 300 and 500 node benchmarks for scaling and the full History run for isolation between documents.
+
+### Checkpoints
+
+Light and History write a JSON report under `Temp/WhimShader/Benchmarks` after each completed phase and verified edit/Undo/Redo cycle. A report is marked complete only after cleanup. `Tests~/CompareStructure.ps1` rejects incomplete reports and comparisons between Light and other fixtures.
+
+After an explicit decision to continue a stopped run, add `-Resume <checkpoint-id>` to the same guarded command. The 32-character ID is printed at launch and appears in the report file name. A preflight refusal creates no checkpoint. The launcher always checks memory again. The Editor requires the same profile, graph size, assembly, Unity version, graphics device and display density. It rebuilds the fixture, reapplies completed edits without drawing, and checks the last saved pixels before measuring new work. A new report preserves the previous checkpoint. Use fresh runs for timing comparisons because resumed reports combine samples from different sessions. Unity may remove Temp on restart.
+
+The `History` adapter requires a live monitor from the guarded runner. An explicit `-Check History -Nodes 100` requests one run. It checks a value edit, node movement, rewiring, deletion and an edit to a second document, with Undo and Redo on each. Both windows share the same monitor. Reports include model restoration, GraphView, panel and preview times. `Tests~/CompareStructure.ps1` accepts a matched pair of History reports. Save reports outside Unity's Temp directory before restarting the Editor.
+
+The older direct Pipeline entries below do not enforce these thresholds. Treat them as manual benchmarks. Stop a series on any memory error, including a failed auxiliary shader pass.
+
 Run in an idle URP project using the pinned Unity and Shader Graph versions. Each check opens a temporary editor window and owns a unique subfolder under `Assets/WhimShaderValidation`. Cleanup closes the test window and removes that subfolder. Reliability exercises real Editor Undo and Redo. Run with saved work and no pending Redo history. Leave the temporary window and Undo stack alone until the run ends.
 
 ## Run

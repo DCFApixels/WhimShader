@@ -26,12 +26,14 @@ namespace DCFApixels.WhimShader
             previewService = new WhimShaderPreviewService(Graph, editor, viewport, layout.preview,
                 SaveWorkspace,
                 () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); });
+            previewService.validationGuard = validationGuard;
             previewService.SetEdgeConnectorListener(new CatalogEdgeListener(this));
         }
 
         // After editor.HandleGraphChanges, BEFORE Graph.ClearChanges.
         internal void UpdatePreviews()
         {
+            if (validationGuard?.Stopped == true) return;
             if (editor == null || Graph == null) { DisposePreviews(); return; }
             if (previewService == null || !ReferenceEquals(previewService.Graph, Graph) || !ReferenceEquals(previewService.Editor, editor))
                 InitializePreviews();

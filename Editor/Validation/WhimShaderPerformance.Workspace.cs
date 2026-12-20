@@ -89,7 +89,7 @@ namespace DCFApixels.WhimShader
                     }
                     double readyMs = watch.Elapsed.TotalMilliseconds;
                     var memory = service.WorkspaceMemory(tracked);
-                    var pixels = expected.Prepend(null).Select(node => bench.Pixels(node) + bench.Pixels(node, true)).ToArray();
+                    var pixels = bench.PixelPairs(expected.Prepend(null));
                     pages.Add(new { page, readyMs, memory, pixels });
                 }
 
@@ -173,8 +173,42 @@ namespace DCFApixels.WhimShader
             return new { fresh, cached };
         }
 
+        static async Task MeasureLightUi(WhimShaderWindow window, List<object> timings)
+        {
+            var service = window.PreviewService;
+            var view = service.Editor.graphView;
+            var tabs = window.rootVisualElement.Query<Tab>(className: "whimshader-shader-graph-tab").ToList();
+            var inspector = tabs.Single(t => t.userData is ShaderGraphPanelKind k && k == ShaderGraphPanelKind.Inspector);
+            var group = inspector.GetFirstAncestorOfType<TabView>();
+            var prior = group.activeTab;
+            var search = window.rootVisualElement.Q<ToolbarSearchField>("node-palette-search");
+            var hover = service.FixtureHover(WhimShaderApi.Resolve(window.Graph, "sum1"));
+            try
+            {
+                activeGraph = window.Graph;
+                activeView = view;
+                await Measure("panZoom", i => view.UpdateViewTransform(new Vector2(60 + i % 2 * 5, 20),
+                    Vector3.one * (.409f + i % 2 * .002f)), timings, 2, window);
+                await Measure("hover", i => hover(), timings, 2, window);
+                await Measure("tabDrag", i => window.FixtureDrag(), timings, 2, window);
+                await Measure("switch", i => group.activeTab = i % 2 == 0 ? inspector : prior, timings, 2, window);
+                await Measure("search", i => search.value = i % 2 == 0 ? "noise" : "sin", timings, 2, window);
+                if (service.ShaderBuildCount != 0 || service.RawRenderCount != 0 || service.DisplayRenderCount != 0)
+                    throw new InvalidOperationException("Preview work during UI-only measurements.");
+            }
+            finally
+            {
+                window.measureUpdate = null;
+                activeGraph = activeView = null;
+                measuring = null;
+                search.value = "";
+                group.activeTab = prior;
+            }
+        }
+
         static async Task Measure(string name, Action<int> action, List<object> timings, int repeats, WhimShaderWindow window)
         {
+            window.validationGuard?.Check();
             action(0);
             await Task.Delay(40);
             var sample = measuring = new Measurement();
@@ -183,6 +217,7 @@ namespace DCFApixels.WhimShader
             var turns = new double[repeats];
             for (int i = 0; i < repeats; i++)
             {
+                window.validationGuard?.Check();
                 var start = Stopwatch.GetTimestamp();
                 action(i + 1);
                 cpu[i] = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
@@ -191,17 +226,20 @@ namespace DCFApixels.WhimShader
             }
             window.measureUpdate = null;
             measuring = null;
-            using var gc = new ProfilerRecorder(ProfilerCategory.Internal, "GC.Alloc", 262144, ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
             long? events = null;
-            if (gc.Valid)
+            if (window.validationGuard?.Light != true)
             {
-                gc.Start();
-                try { action(repeats + 1); action(repeats + 2); }
-                finally { gc.Stop(); }
-                if (gc.Count < gc.Capacity)
+                using var gc = new ProfilerRecorder(ProfilerCategory.Internal, "GC.Alloc", 262144, ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
+                if (gc.Valid)
                 {
-                    events = 0;
-                    for (int i = 0; i < gc.Count; i++) events += gc.GetSample(i).Count;
+                    gc.Start();
+                    try { action(repeats + 1); action(repeats + 2); }
+                    finally { gc.Stop(); }
+                    if (gc.Count < gc.Capacity)
+                    {
+                        events = 0;
+                        for (int i = 0; i < gc.Count; i++) events += gc.GetSample(i).Count;
+                    }
                 }
             }
             timings.Add(new { name, cpu, turns, allocEventsPerAction = events / 2d, sample.updateMs, sample.canvasRefreshes, sample.panelRefreshes,
@@ -284,6 +322,14 @@ namespace DCFApixels.WhimShader
     internal sealed partial class WhimShaderPreviewService
     {
         internal Action FixtureHover(AbstractMaterialNode node) => presentation.FixtureHover(node);
+
+        internal object LightMemory(HashSet<Object> tracked, int expected)
+        {
+            if (entries.Values.Count(e => e.Visible) != expected ||
+                entries.Values.Any(e => !e.Visible && (e.raw != null || e.display != null || e.shader != null)))
+                throw new InvalidOperationException("Light rendered an unexpected or hidden preview.");
+            return WorkspaceMemory(tracked);
+        }
 
         internal object WorkspaceMemory(HashSet<Object> tracked)
         {

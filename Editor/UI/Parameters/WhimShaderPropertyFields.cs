@@ -36,8 +36,25 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        internal static VisualElement Create(AbstractShaderProperty property, string label, Action<string, Action> edit, List<Action> refresh)
+        // Both the definition and the Inspector edit the same live property.
+        internal sealed class Binding
         {
+            internal AbstractShaderProperty Current;
+            readonly string contract;
+            internal Binding(AbstractShaderProperty property)
+            {
+                Current = property;
+                if (drawers.Count == 0 && WhimShaderPreviewHistory.Numeric(property))
+                    contract = WhimShaderPreviewHistory.Contract(property);
+            }
+            internal bool Compatible(AbstractShaderProperty property) =>
+                drawers.Count == 0 && contract != null && Current.GetType() == property.GetType() &&
+                contract == WhimShaderPreviewHistory.Contract(property);
+        }
+
+        internal static VisualElement Create(Binding target, string label, Action<string, Action> edit, List<Action> refresh)
+        {
+            var property = target.Current;
             foreach (var drawer in drawers)
             {
                 var custom = drawer(property, label, edit, refresh);
@@ -45,15 +62,22 @@ namespace DCFApixels.WhimShader
             }
             switch (property)
             {
-                case Vector1ShaderProperty p: return Float(p, label, edit, refresh);
-                case Vector2ShaderProperty p:
-                    return Bind(new Vector2Field(label), () => (Vector2)p.value, v => p.value = new Vector4(v.x, v.y, p.value.z, p.value.w), edit, refresh);
-                case Vector3ShaderProperty p:
-                    return Bind(new Vector3Field(label), () => (Vector3)p.value, v => p.value = new Vector4(v.x, v.y, v.z, p.value.w), edit, refresh);
-                case Vector4ShaderProperty p: return Bind(new Vector4Field(label), () => p.value, v => p.value = v, edit, refresh);
-                case BooleanShaderProperty p: return Bind(new Toggle(label), () => p.value, v => p.value = v, edit, refresh);
+                case Vector1ShaderProperty: return Float(target, label, edit, refresh);
+                case Vector2ShaderProperty:
+                    Vector2ShaderProperty Vector2Value() => (Vector2ShaderProperty)target.Current;
+                    return Bind(new Vector2Field(label), () => (Vector2)Vector2Value().value, v => Vector2Value().value = new Vector4(v.x, v.y, Vector2Value().value.z, Vector2Value().value.w), edit, refresh);
+                case Vector3ShaderProperty:
+                    Vector3ShaderProperty Vector3Value() => (Vector3ShaderProperty)target.Current;
+                    return Bind(new Vector3Field(label), () => (Vector3)Vector3Value().value, v => Vector3Value().value = new Vector4(v.x, v.y, v.z, Vector3Value().value.w), edit, refresh);
+                case Vector4ShaderProperty:
+                    Vector4ShaderProperty Vector4Value() => (Vector4ShaderProperty)target.Current;
+                    return Bind(new Vector4Field(label), () => Vector4Value().value, v => Vector4Value().value = v, edit, refresh);
+                case BooleanShaderProperty:
+                    BooleanShaderProperty BooleanValue() => (BooleanShaderProperty)target.Current;
+                    return Bind(new Toggle(label), () => BooleanValue().value, v => BooleanValue().value = v, edit, refresh);
                 case ColorShaderProperty p:
-                    return Bind(new ColorField(label) { hdr = p.colorMode == ColorMode.HDR, showAlpha = true }, () => p.value, v => p.value = v, edit, refresh);
+                    ColorShaderProperty ColorValue() => (ColorShaderProperty)target.Current;
+                    return Bind(new ColorField(label) { hdr = p.colorMode == ColorMode.HDR, showAlpha = true }, () => ColorValue().value, v => ColorValue().value = v, edit, refresh);
                 case Texture2DShaderProperty p: return Texture(label, typeof(Texture), () => p.value.texture, v => p.value.texture = (Texture)v, edit, refresh);
                 case Texture2DArrayShaderProperty p: return Texture(label, typeof(Texture2DArray), () => p.value.textureArray, v => p.value.textureArray = (Texture2DArray)v, edit, refresh);
                 case Texture3DShaderProperty p: return Texture(label, typeof(Texture3D), () => p.value.texture, v => p.value.texture = (Texture3D)v, edit, refresh);
@@ -112,18 +136,20 @@ namespace DCFApixels.WhimShader
             return root;
         }
 
-        static VisualElement Float(Vector1ShaderProperty p, string label, Action<string, Action> edit, List<Action> refresh)
+        static VisualElement Float(Binding target, string label, Action<string, Action> edit, List<Action> refresh)
         {
+            Vector1ShaderProperty Number() => (Vector1ShaderProperty)target.Current;
+            var p = Number();
             if (p.floatType == FloatType.Integer)
-                return Bind(new IntegerField(label), () => (int)p.value, v => p.value = v, edit, refresh);
+                return Bind(new IntegerField(label), () => (int)Number().value, v => Number().value = v, edit, refresh);
             if (p.floatType == FloatType.Slider && p.rangeValues.x < p.rangeValues.y)
             {
                 if (p.sliderType == SliderType.Integer)
                     return Bind(new SliderInt(label, Mathf.CeilToInt(p.rangeValues.x), Mathf.FloorToInt(p.rangeValues.y)) { showInputField = true },
-                        () => Mathf.RoundToInt(p.value), v => p.value = v, edit, refresh);
+                        () => Mathf.RoundToInt(Number().value), v => Number().value = v, edit, refresh);
                 // Power range defaults are edited numerically; native settings retains its power metadata.
                 if (p.sliderType != SliderType.Power)
-                    return Bind(new Slider(label, p.rangeValues.x, p.rangeValues.y) { showInputField = true }, () => p.value, v => p.value = v, edit, refresh);
+                    return Bind(new Slider(label, p.rangeValues.x, p.rangeValues.y) { showInputField = true }, () => Number().value, v => Number().value = v, edit, refresh);
             }
             if (p.floatType == FloatType.Enum && p.enumNames.Count > 0)
             {
@@ -132,20 +158,20 @@ namespace DCFApixels.WhimShader
                 var field = new PopupField<string>(label, names, 0);
                 void Sync()
                 {
-                    int index = values.IndexOf((int)p.value);
+                    int index = values.IndexOf((int)Number().value);
                     // Preserve an out-of-list serialized value until the user selects an entry.
-                    field.SetValueWithoutNotify(index >= 0 && index < names.Count ? names[index] : p.value.ToString());
+                    field.SetValueWithoutNotify(index >= 0 && index < names.Count ? names[index] : Number().value.ToString());
                 }
                 Sync(); refresh.Add(Sync);
                 field.AddToClassList(BaseField<string>.alignedFieldUssClassName);
                 field.RegisterValueChangedCallback(evt =>
                 {
                     int index = names.IndexOf(evt.newValue);
-                    if (index >= 0) edit("Change Shader Parameter", () => p.value = index < values.Count ? values[index] : index);
+                    if (index >= 0) edit("Change Shader Parameter", () => Number().value = index < values.Count ? values[index] : index);
                 });
                 return field;
             }
-            return Bind(new UnityEngine.UIElements.FloatField(label), () => p.value, v => p.value = v, edit, refresh);
+            return Bind(new UnityEngine.UIElements.FloatField(label), () => Number().value, v => Number().value = v, edit, refresh);
         }
 
         static VisualElement Matrix(string label, int dimension, Func<Matrix4x4> read, Action<Matrix4x4> write,

@@ -13,7 +13,14 @@ namespace DCFApixels.WhimShader
 {
     public static class WhimShaderValidation
     {
-        public static object Run()
+        public static object Run() => Run(null);
+        public static object RunChecked(string monitor)
+        {
+            using var guard = new ValidationMemoryGuard(monitor, 30);
+            return Run(guard);
+        }
+
+        static object Run(ValidationMemoryGuard guard)
         {
             var checks = new List<string>();
             var graph = WhimShaderURP.CreateGraph();
@@ -29,11 +36,14 @@ namespace DCFApixels.WhimShader
                 graph.Connect(value.GetSlotReference(Vector1Node.OutputSlotId), vertex.GetSlotReference(0));
                 graph.ValidateGraph();
                 AssertNoGraphErrors(graph, "Shared vertex/fragment branch"); checks.Add("Shared vertex/fragment branch");
+                guard?.Check();
                 string source = new Generator(graph, graph.outputNode, GenerationMode.ForReals, "WhimShader/Validation", humanReadable: true).generatedShader;
+                guard?.Check();
                 if (!source.Contains("VertexDescriptionFunction") || !source.Contains("SurfaceDescriptionFunction") || !source.Contains("ShadowCaster"))
                     throw new Exception("Generated shader is missing stage/pass functions.");
                 checks.Add("ShaderLab contains vertex, fragment and shadow passes");
                 string json = MultiJson.Serialize(graph);
+                guard?.Check();
                 var reopened = new GraphData { messageManager = new MessageManager() };
                 MultiJson.Deserialize(reopened, json); reopened.OnEnable();
                 try
@@ -43,6 +53,7 @@ namespace DCFApixels.WhimShader
                         throw new Exception("Graph roundtrip changed nodes or edges.");
                 }
                 finally { reopened.OnDisable(); }
+                guard?.Check();
                 checks.Add("Native graph serialization roundtrip");
                 var derivative = new DDXNode(); graph.AddNode(derivative);
                 graph.Connect(value.GetSlotReference(0), derivative.GetSlotReference(0));
@@ -58,6 +69,7 @@ namespace DCFApixels.WhimShader
                 if (kinds.Length != 4 || kinds.Distinct().Count() != 4 || !kinds.Contains(ShaderGraphPanelKind.ShaderSettings))
                     throw new Exception("Workspace defaults do not contain all four panels exactly once.");
                 checks.Add("Docking defaults and Shader Settings tab");
+                guard?.Check();
                 return new { passed = checks.Count, checks, shaderCharacters = source.Length };
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }

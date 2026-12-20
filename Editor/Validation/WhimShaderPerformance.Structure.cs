@@ -48,8 +48,9 @@ namespace DCFApixels.WhimShader
             return new { report, nodes, repeats, count = samples.Count };
         }
 
-        static async Task MeasureStructure(WhimShaderWindow window, string[] names, string fragment, List<object> samples, int run)
+        static async Task MeasureStructure(WhimShaderWindow window, string[] names, string fragment, List<object> samples, int run, HistoryReport progress = null)
         {
+            bool history = progress != null;
             var graph = window.Graph;
             var service = window.PreviewService;
             var view = service.Editor.graphView;
@@ -58,16 +59,35 @@ namespace DCFApixels.WhimShader
             void Pan() => view.UpdateViewTransform(new Vector2(60, 20), Vector3.one * .409f);
             Pan();
             await Task.Delay(150);
+            window.validationGuard?.Check();
             Pan();
             var group = new GroupData("Twenty", PageOrigin(1));
-            graph.CreateGroup(group);
-            foreach (var id in names.Skip(PageSize).Take(PageSize)) graph.SetGroup(Node(id), group);
+            if (!history)
+            {
+                graph.CreateGroup(group);
+                foreach (var id in names.Skip(PageSize).Take(PageSize)) graph.SetGroup(Node(id), group);
+            }
+            else
+            {
+                if (progress.Light && progress.Ui.Count == 0)
+                {
+                    await MeasureLightUi(window, progress.Ui);
+                    progress.Save();
+                    Pan();
+                }
+                window.validationGuard.SuspendDraws = progress.Restored != 0;
+            }
             window.SyncEdit();
             var visible = names.Take(PageSize).Select(id => Node(id).objectId).ToList();
             async Task<string> Step(string scenario, Action action)
             {
+                window.validationGuard?.Check();
                 int bindings = service.BindingRefreshes, dependencies = service.DependencyBuilds;
                 int builds = service.ShaderBuildCount, raw = service.RawRenderCount, displayed = service.DisplayRenderCount;
+                int generations = service.Generations;
+                var panel = window.rootVisualElement.Q<WhimShaderParametersPanel>();
+                int rebuilds = panel.Rebuilds;
+                var timing = window.historyTiming = new HistoryTiming();
                 long updateTicks = 0;
                 window.measureUpdate = ticks => updateTicks += ticks;
                 var watch = Stopwatch.StartNew();
@@ -75,7 +95,9 @@ namespace DCFApixels.WhimShader
                 {
                     action();
                     double editMs = watch.Elapsed.TotalMilliseconds;
+                    window.validationGuard?.Check();
                     window.SyncEdit();
+                    window.validationGuard?.Check();
                     double syncMs = watch.Elapsed.TotalMilliseconds;
                     var expected = visible.Select(id => graph.GetNodeFromId(id) ?? throw new InvalidOperationException("Lost " + id))
                         .Where(n => n.previewExpanded && WhimShaderNodePresentation.SupportsPreview(n)).ToArray();
@@ -93,18 +115,37 @@ namespace DCFApixels.WhimShader
                     }
                     double readyMs = watch.Elapsed.TotalMilliseconds;
                     // Readback, graph verification and file IO are outside the timed region.
-                    var pixels = expected.Prepend(null).Select(n => bench.Pixels(n) + bench.Pixels(n, true)).ToArray();
+                    if (scenario is "move.edit" or "move.undo" or "move.redo")
+                    {
+                        if (service.Generations != generations || service.ShaderBuildCount != builds ||
+                            service.RawRenderCount != raw || service.DisplayRenderCount != displayed)
+                            throw new InvalidOperationException($"{scenario} changed settled previews: " +
+                                $"generations={service.Generations - generations}, builds={service.ShaderBuildCount - builds}, " +
+                                $"raw={service.RawRenderCount - raw}, display={service.DisplayRenderCount - displayed}");
+                    }
+                    var pixels = bench.PixelPairs(expected.Prepend(null));
+                    window.validationGuard?.Check();
                     if (service.NodePreviewCount != service.PresentationPreviewCount)
                         throw new InvalidOperationException("Stale preview bindings after " + scenario);
-                    service.ValidateStructure(scenario, bindings, dependencies);
+                    service.ValidateStructure(scenario, bindings, dependencies, history);
+                    object memory = null;
+                    if (progress?.Light == true)
+                    {
+                        if (expected.Length is < 4 or > 5)
+                            throw new InvalidOperationException("Unexpected Light preview count: " + expected.Length);
+                        memory = service.LightMemory(progress.Tracked, expected.Length);
+                    }
+                    window.validationGuard?.Check();
+                    if (scenario == "resume") return string.Concat(pixels);
                     var edges = graph.edges.Count();
                     samples.Add(new { run, scenario, editMs, syncMs, updateMs = 1000d * updateTicks / Stopwatch.Frequency,
-                        finalMs, readyMs, views = service.BindingRefreshes - bindings, dependencies = service.DependencyBuilds - dependencies,
+                        finalMs, readyMs, timing.modelMs, timing.graphViewMs, timing.panelsMs, timing.previewsMs,
+                        generations = service.Generations - generations, rebuilds = panel.Rebuilds - rebuilds, views = service.BindingRefreshes - bindings, dependencies = service.DependencyBuilds - dependencies,
                         builds = service.ShaderBuildCount - builds, raw = service.RawRenderCount - raw,
-                        display = service.DisplayRenderCount - displayed, edges, properties = graph.properties.Count(), pixels });
+                        display = service.DisplayRenderCount - displayed, edges, properties = graph.properties.Count(), pixels, memory });
                     return string.Concat(pixels);
                 }
-                finally { window.measureUpdate = null; }
+                finally { window.measureUpdate = null; window.historyTiming = null; }
             }
 
             void Start(string label)
@@ -143,7 +184,15 @@ namespace DCFApixels.WhimShader
                 }
             }
 
-            string original = await Step("start", () => { });
+            string original = progress?.Boundary ?? await Step("start", () => { });
+            if (history)
+            {
+                if (progress.Boundary == null) progress.Save();
+                else if (progress.Restored == 0 && original != await Step("resume", () => { }))
+                    throw new InvalidOperationException("Restored starting pixels differ.");
+                await HistoryEdits(window, names, visible, original, Step, Wire, progress);
+                return;
+            }
             int wires = graph.edges.Count();
             var isolated = new SineNode();
             var inserted = new OneMinusNode();
@@ -203,7 +252,7 @@ namespace DCFApixels.WhimShader
     {
         // Independent oracle for this fixture (ordinary wires, no custom interpolators).
         // Check offscreen entries too, without warming them or replacing the cached sets.
-        internal void ValidateStructure(string scenario, int bindingsBefore, int dependenciesBefore)
+        internal void ValidateStructure(string scenario, int bindingsBefore, int dependenciesBefore, bool history)
         {
             if (!watched.SetEquals(graph.GetNodes<AbstractMaterialNode>()))
                 throw new InvalidOperationException("Stale model subscriptions after " + scenario);
@@ -223,7 +272,7 @@ namespace DCFApixels.WhimShader
                 if (!entry.dependencies.SetEquals(expected) || entry.timed != expected.Any(n => n.RequiresTime()))
                     throw new InvalidOperationException("Stale dependencies for " + (entry.node?.name ?? "final") + " after " + scenario);
             }
-            if (scenario is not ("start" or "undo" or "redo") &&
+            if (!history && scenario is not ("start" or "undo" or "redo") &&
                 (BindingRefreshes - bindingsBefore > 20 || DependencyBuilds - dependenciesBefore > 20))
                 throw new InvalidOperationException("Unrelated branches refreshed after " + scenario);
             if (scenario == "redo" || scenario == "paste")

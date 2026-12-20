@@ -715,6 +715,7 @@ namespace DCFApixels.WhimShader
 
             internal bool Ready(AbstractMaterialNode node)
             {
+                window.validationGuard?.Check(immediate: false);
                 if (!previews.IsPreviewVisible(node)) return false;
                 if (!previews.TryGetPreview(node, out var raw, out var display, out string error, out bool pending, out _)) return false;
                 if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(previews.DescribePreview(node));
@@ -724,10 +725,37 @@ namespace DCFApixels.WhimShader
             // Synchronous verification is deliberately outside the measured interval.
             internal string Pixels(AbstractMaterialNode node, bool displayed = false, bool verifyRange = false)
             {
+                Texture2D copy = null;
+                try { return ReadPixels(node, displayed, verifyRange, ref copy); }
+                finally { if (copy != null) UnityEngine.Object.DestroyImmediate(copy); }
+            }
+
+            // Reuse a single CPU buffer for a batch, including both images of a pair.
+            // Do not retain it while waiting for the next edit or another window.
+            internal string[] PixelPairs(IEnumerable<AbstractMaterialNode> targets)
+            {
+                Texture2D copy = null;
+                try
+                {
+                    var hashes = new List<string>();
+                    foreach (var node in targets)
+                        hashes.Add(ReadPixels(node, false, false, ref copy) + ReadPixels(node, true, false, ref copy));
+                    return hashes.ToArray();
+                }
+                finally { if (copy != null) UnityEngine.Object.DestroyImmediate(copy); }
+            }
+
+            string ReadPixels(AbstractMaterialNode node, bool displayed, bool verifyRange, ref Texture2D copy)
+            {
+                window.validationGuard?.Check();
                 previews.TryGetPreview(node, out var raw, out var display, out _, out _, out _);
                 if (displayed) raw = display;
                 var previous = RenderTexture.active;
-                var copy = new Texture2D(raw.width, raw.height, TextureFormat.RGBAFloat, false, true);
+                if (copy == null || copy.width != raw.width || copy.height != raw.height)
+                {
+                    if (copy != null) UnityEngine.Object.DestroyImmediate(copy);
+                    copy = new Texture2D(raw.width, raw.height, TextureFormat.RGBAFloat, false, true);
+                }
                 try
                 {
                     RenderTexture.active = raw;
@@ -739,7 +767,7 @@ namespace DCFApixels.WhimShader
                     }
                     return Hash128.Compute(copy.GetRawTextureData<byte>()).ToString();
                 }
-                finally { RenderTexture.active = previous; UnityEngine.Object.DestroyImmediate(copy); }
+                finally { RenderTexture.active = previous; }
             }
 
             internal async Task Sample(string name, AbstractMaterialNode edited, Action apply, Stopwatch opening = null, string detail = null,
@@ -855,6 +883,7 @@ namespace DCFApixels.WhimShader
                         await Task.Delay(12);
                         if (failure != null) throw failure;
                         if (window == null) throw new InvalidOperationException("Fixture closed.");
+                        window.validationGuard?.Check();
                         if (clock.Elapsed.TotalSeconds > 30)
                             throw new TimeoutException($"{name} {detail} visible={m.visible} final={m.finalMs} edited={m.editedMs} " +
                                 previews.DescribePreview(nodes.FirstOrDefault(n => !Ready(n)) ?? edited));

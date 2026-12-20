@@ -1,4 +1,4 @@
-# PowerShell 7. Compare matched runs of WhimShaderChecks.Structure.
+# PowerShell 7. Compare matched runs of Structure, Light or History.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Before,
@@ -7,10 +7,40 @@ param(
 $ErrorActionPreference = 'Stop'
 $a = Get-Content -LiteralPath $Before -Raw | ConvertFrom-Json
 $b = Get-Content -LiteralPath $After -Raw | ConvertFrom-Json
+if ($a.complete -eq $false -or $b.complete -eq $false) { throw 'Incomplete checkpoint. Finish the run before comparing.' }
+if (($a.profile -eq 'Light') -ne ($b.profile -eq 'Light')) { throw 'Light requires a matching Light report.' }
+if ($a.profile -eq 'Light') {
+    $ui = 'panZoom','hover','tabDrag','switch','search'
+    foreach ($record in $a,$b) {
+        if ($record.complete -ne $true -or $record.nodes -ne 32 -or $record.repeats -ne 1 -or
+            $record.ui.Count -ne $ui.Count -or $record.samples[1].scenario -cne 'value.edit') { throw 'Invalid Light report.' }
+        for ($i = 0; $i -lt $ui.Count; $i++) {
+            $item = $record.ui[$i]
+            if ($item.name -cne $ui[$i] -or $item.cpu.Count -ne 2 -or $item.turns.Count -ne 2 -or
+                $item.rawMs -ne 0 -or $item.displayMs -ne 0 -or $item.generateMs -ne 0) { throw "Invalid UI measurement $i." }
+        }
+        foreach ($sample in $record.samples) {
+            $expected = if ($sample.scenario -in 'delete.edit','delete.redo') { 4 } else { 5 }
+            if ($sample.memory.visible -ne $expected -or $sample.pixels.Count -ne $expected + 1) {
+                throw "Wrong visible preview count for $($sample.scenario)."
+            }
+        }
+    }
+}
 foreach ($key in 'unity','gpu','dpi','nodes','repeats') {
     if (!$a.$key -or $a.$key -cne $b.$key) { throw "Different fixture or environment ($key)." }
 }
 $scenarios = 'start','add','insert','delete','replace','undo','redo','duplicate20','paste'
+$metrics = 'editMs','syncMs','updateMs','finalMs','readyMs','views','dependencies','builds','raw','display'
+if ($a.samples[1].scenario -ceq 'value.edit') {
+    $scenarios = @('start')
+    $edits = @('value','move','wire','delete')
+    if ($a.profile -ne 'Light') { $edits += 'other' }
+    foreach ($edit in $edits) {
+        foreach ($step in 'edit','undo','redo') { $scenarios += "$edit.$step" }
+    }
+    $metrics += 'modelMs','graphViewMs','panelsMs','previewsMs','rebuilds','generations'
+}
 if ($a.samples.Count -ne $a.repeats * $scenarios.Count -or $b.samples.Count -ne $a.samples.Count) {
     throw 'Missing or extra structural edits.'
 }
@@ -38,11 +68,22 @@ function Get-StructureMedian($Values) {
     return [math]::Round(($sorted[$lo] + $sorted[$hi]) / 2, 2)
 }
 Write-Information "$($a.nodes) nodes, $hashes matching pixel hashes." -InformationAction Continue
+if ($a.profile -eq 'Light') {
+    for ($i = 0; $i -lt $ui.Count; $i++) {
+        [pscustomobject]@{
+            Nodes = $a.nodes; Scenario = 'ui.' + $ui[$i]
+            editMsBefore = Get-StructureMedian $a.ui[$i].cpu
+            editMsAfter = Get-StructureMedian $b.ui[$i].cpu
+            readyMsBefore = Get-StructureMedian $a.ui[$i].turns
+            readyMsAfter = Get-StructureMedian $b.ui[$i].turns
+        }
+    }
+}
 foreach ($scenario in $scenarios) {
     $old = @($a.samples | Where-Object { $_.scenario -eq $scenario })
     $new = @($b.samples | Where-Object { $_.scenario -eq $scenario })
     $row = [ordered]@{Nodes = $a.nodes; Scenario = $scenario}
-    foreach ($key in 'editMs','syncMs','updateMs','finalMs','readyMs','views','dependencies','builds','raw','display') {
+    foreach ($key in $metrics) {
         $row[$key + 'Before'] = Get-StructureMedian $old.$key
         $row[$key + 'After'] = Get-StructureMedian $new.$key
     }

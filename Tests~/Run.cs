@@ -5,10 +5,24 @@ using DCFApixels.WhimShader;
 public static class WhimShaderChecks
 {
     public static object Graph() => WhimShaderValidation.Run();
+    public static object CheckedGraph(string monitor) => WhimShaderValidation.RunChecked(monitor);
     public static object URP() => WhimShaderURPValidation.Run();
     public static Task<object> Reliability() => WhimShaderReliabilityValidation.Run();
     public static Task<object> CreateMenu() => WhimShaderPerformance.CheckCreateMenu();
     public static Task<object> Structure(int nodes, int repeats) => WhimShaderPerformance.RunStructure(nodes, repeats);
+    // Both preview fixtures require the monitor to stay alive for the entire run.
+    public static Task<object> Light(string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "")
+    {
+        if (ramMiB < 3072 || commitMiB < 3072 || gpuMiB < 1536)
+            throw new System.InvalidOperationException("Light cancelled. Low memory sample.");
+        return WhimShaderPerformance.RunLight(monitor, resume);
+    }
+    public static Task<object> History(int nodes, string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "")
+    {
+        if (ramMiB < 5120 || commitMiB < 6144 || gpuMiB < 3072)
+            throw new System.InvalidOperationException("History cancelled. Low memory sample.");
+        return WhimShaderPerformance.RunHistory(nodes, monitor, resume);
+    }
     public static Task<object> Workspace(int nodes, int repeats) => WhimShaderPerformance.RunWorkspace(nodes, repeats);
     public static Task<object> Benchmark() => WhimShaderPerformance.Run();
     public static Task<object> Editing() => WhimShaderPerformance.CheckEditing();

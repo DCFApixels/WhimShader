@@ -25,6 +25,7 @@ namespace DCFApixels.WhimShader
         readonly VisualElement inspector = new();
         readonly Foldout selectedNodeInspector = new() { text = "Selected Node", value = true };
         readonly Dictionary<AbstractShaderProperty, List<Action>> refreshValues = new();
+        readonly Dictionary<string, WhimShaderPropertyFields.Binding> propertyBindings = new();
         readonly Dictionary<string, Foldout> propertyBlocks = new();
         readonly Dictionary<string, VisualElement> inspectorFields = new();
         readonly Dictionary<string, bool> definitionExpanded = new();
@@ -101,8 +102,49 @@ namespace DCFApixels.WhimShader
             Rebuild(current, next);
         }
 
+        // WhimTex RefreshInterface separates values and panel layout. Here the
+        // restored model has new ShaderInput instances even for unchanged fields.
+        internal void Restore()
+        {
+            if (disposed || rebuilding) return;
+            var inputs = AllInputs().ToList();
+            if (!CanRetain()) { Refresh(); return; }
+            RefreshNodeHoverBindings();
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                var previous = (AbstractShaderProperty)renderedInputs[i];
+                var next = (AbstractShaderProperty)inputs[i];
+                renderedInputs[i] = next;
+                propertyBindings[next.objectId].Current = next;
+                if (refreshValues.Remove(previous, out var fields))
+                {
+                    refreshValues[next] = fields;
+                    if (previous.Serialize() != next.Serialize()) RefreshValues(next);
+                }
+            }
+            signature = Fingerprint();
+
+            bool CanRetain()
+            {
+                if (queued || rebuildFields || nativeDrawers.Count != 0 || layout?.Supported != true ||
+                    inputs.Count != renderedInputs.Count || HasEditingFocus()) return false;
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    if (inputs[i] is not AbstractShaderProperty next || renderedInputs[i] is not AbstractShaderProperty old ||
+                        old.objectId != next.objectId || !propertyBindings.TryGetValue(next.objectId, out var binding) ||
+                        !binding.Compatible(next)) return false;
+                }
+                var model = WhimShaderParameterLayoutNode.Find(graph)?.layout?.Copy() ?? WhimShaderParameterLayout.FromGraph(graph);
+                model.Normalize(graph);
+                return JsonUtility.ToJson(model) == JsonUtility.ToJson(layout);
+            }
+        }
+
+        internal int Rebuilds { get; private set; }
+
         void Rebuild(List<ShaderInput> inputs, string next, bool layoutOnly = false)
         {
+            Rebuilds++;
             rebuilding = true;
             try
             {
@@ -116,7 +158,7 @@ namespace DCFApixels.WhimShader
                         .All(i => propertyBlocks.ContainsKey(i.id) && layout.Find(i.id)?.propertyId == i.propertyId);
                 if (!retain)
                 {
-                    DisposeDrawers(); refreshValues.Clear(); propertyBlocks.Clear(); inspectorFields.Clear();
+                    DisposeDrawers(); refreshValues.Clear(); propertyBindings.Clear(); propertyBlocks.Clear(); inspectorFields.Clear();
                 }
                 definitions.Clear(); inspector.Clear();
                 layout = model;
@@ -259,6 +301,13 @@ namespace DCFApixels.WhimShader
             return content;
         }
 
+        WhimShaderPropertyFields.Binding BindingFor(AbstractShaderProperty property)
+        {
+            if (!propertyBindings.TryGetValue(property.objectId, out var binding))
+                propertyBindings.Add(property.objectId, binding = new WhimShaderPropertyFields.Binding(property));
+            return binding;
+        }
+
         VisualElement ValueField(AbstractShaderProperty property, string label)
         {
             if (!refreshValues.TryGetValue(property, out var fields))
@@ -291,7 +340,8 @@ namespace DCFApixels.WhimShader
                 }
                 Sync(); fields.Add(Sync); return root;
             }
-            return WhimShaderPropertyFields.Create(property, label, (undo, edit) => EditValue(property, undo, edit), fields) ?? NativeSettings(property);
+            var target = BindingFor(property);
+            return WhimShaderPropertyFields.Create(target, label, (undo, edit) => EditValue(target.Current, undo, edit), fields) ?? NativeSettings(property);
         }
 
         void BuildAddMenu(DropdownMenu menu)

@@ -42,24 +42,25 @@ namespace DCFApixels.WhimShader
             type.AddToClassList("whimshader-parameter-type"); header.Add(type);
             if (property != null)
             {
-                header.RegisterCallback<MouseEnterEvent>(_ => HoverProperty(property.objectId, true));
-                header.RegisterCallback<MouseLeaveEvent>(_ => HoverProperty(property.objectId, false));
-                var exposed = new Toggle("Exposed") { value = property.isExposed };
+                var target = BindingFor(property);
+                header.RegisterCallback<MouseEnterEvent>(_ => HoverProperty(target.Current.objectId, true));
+                header.RegisterCallback<MouseLeaveEvent>(_ => HoverProperty(target.Current.objectId, false));
+                var exposed = new Toggle("Exposed") { value = target.Current.isExposed };
                 exposed.AddToClassList("whimshader-parameter-exposed");
                 exposed.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
-                exposed.SetEnabled(property.isExposable && !property.isAlwaysExposed && (!graph.isSubGraph || property.promoteToFinalShader));
+                exposed.SetEnabled(target.Current.isExposable && !target.Current.isAlwaysExposed && (!graph.isSubGraph || target.Current.promoteToFinalShader));
                 exposed.RegisterValueChangedCallback(evt =>
                 {
-                    EditDefinition(property, "Change Exposed Parameter", () =>
+                    EditDefinition(target.Current, "Change Exposed Parameter", () =>
                     {
-                        if (!property.overrideHLSLDeclaration || property.hlslDeclarationOverride == HLSLDeclaration.DoNotDeclare)
-                        { property.hlslDeclarationOverride = property.GetDefaultHLSLDeclaration(); property.overrideHLSLDeclaration = true; }
-                        property.generatePropertyBlock = evt.newValue;
+                        if (!target.Current.overrideHLSLDeclaration || target.Current.hlslDeclarationOverride == HLSLDeclaration.DoNotDeclare)
+                        { target.Current.hlslDeclarationOverride = target.Current.GetDefaultHLSLDeclaration(); target.Current.overrideHLSLDeclaration = true; }
+                        target.Current.generatePropertyBlock = evt.newValue;
                     });
                     QueueRebuild();
                 });
                 foldout.Add(exposed);
-                PropertyDefinition(foldout, property);
+                PropertyDefinition(foldout, target);
                 propertyBlocks.Add(item.id, foldout);
             }
             else
@@ -113,31 +114,31 @@ namespace DCFApixels.WhimShader
                 element.EnableInClassList("whimshader-parameter-block--selected", element.name == "parameter-item-" + id);
         }
 
-        void PropertyDefinition(VisualElement container, AbstractShaderProperty property)
+        void PropertyDefinition(VisualElement container, WhimShaderPropertyFields.Binding target)
         {
-            var name = new TextField("Name") { value = property.displayName, isDelayed = true };
-            name.AddToClassList(BaseField<string>.alignedFieldUssClassName); name.SetEnabled(property.isRenamable);
+            var name = new TextField("Name") { value = target.Current.displayName, isDelayed = true };
+            name.AddToClassList(BaseField<string>.alignedFieldUssClassName); name.SetEnabled(target.Current.isRenamable);
             name.RegisterValueChangedCallback(evt =>
             {
-                EditDefinition(property, "Rename Shader Parameter", () => property.SetDisplayNameAndSanitizeForGraph(graph, evt.newValue));
-                name.SetValueWithoutNotify(property.displayName); QueueRebuild();
+                EditDefinition(target.Current, "Rename Shader Parameter", () => target.Current.SetDisplayNameAndSanitizeForGraph(graph, evt.newValue));
+                name.SetValueWithoutNotify(target.Current.displayName); QueueRebuild();
             });
             container.Add(name);
-            var reference = new TextField("Reference") { value = property.referenceNameForEditing, isDelayed = true };
-            reference.AddToClassList(BaseField<string>.alignedFieldUssClassName); reference.SetEnabled(property.isReferenceRenamable);
+            var reference = new TextField("Reference") { value = target.Current.referenceNameForEditing, isDelayed = true };
+            reference.AddToClassList(BaseField<string>.alignedFieldUssClassName); reference.SetEnabled(target.Current.isReferenceRenamable);
             reference.RegisterValueChangedCallback(evt =>
             {
-                EditDefinition(property, "Change Parameter Reference", () => property.SetReferenceNameAndSanitizeForGraph(graph, evt.newValue));
-                reference.SetValueWithoutNotify(property.referenceNameForEditing);
+                EditDefinition(target.Current, "Change Parameter Reference", () => target.Current.SetReferenceNameAndSanitizeForGraph(graph, evt.newValue));
+                reference.SetValueWithoutNotify(target.Current.referenceNameForEditing);
             });
             container.Add(reference);
-            container.Add(ValueField(property, "Default"));
+            container.Add(ValueField(target.Current, "Default"));
             var settings = new Foldout { text = "Native settings", value = false };
             bool built = false;
             settings.RegisterValueChangedCallback(evt =>
             {
                 if (evt.target != settings || !evt.newValue || built) return;
-                built = true; settings.Add(NativeSettings(property));
+                built = true; settings.Add(NativeSettings(target.Current));
             });
             container.Add(settings);
         }

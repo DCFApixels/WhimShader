@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+- Moving nodes records their positions for saving and Undo without regenerating or recompiling the final preview shader.
+- Undo and Redo now rebind compatible fields in Parameters and Inspector to the restored properties. The panels rebuild when the layout or field definitions require it.
+- Undo and Redo can reuse completed shaders and static preview images when the restored dependencies, settings and values match. Numeric parameter changes can reuse the shader and redraw the affected previews. Other edits still check generated source before reusing a shader.
+- Added a guarded 32-node Light benchmark with separate UI and visible preview measurements, pixel checks and native Undo/Redo. Light and History can resume from verified checkpoints. Workspace and structural checks reuse temporary readback textures within each batch.
+- Added RAM, Windows commit and NVIDIA VRAM monitoring for Graph, Light and History, with higher reserves for History. The launcher requests a stop if a reserve is breached, the current rate of use would reach it within three seconds, or monitoring fails.
+
 - Structural edits now refresh added nodes and affected ports and rebuild preview dependencies along the changed branches. Pasting a fragment with a new uniform can keep unrelated previews and the final image intact.
-- Undo and Redo can reuse completed shaders after checking restored node identity, type and regenerated source. Restored nodes still get fresh bindings, dependencies and pixels.
 - Added `WhimShaderChecks.Structure` and `Tests~/CompareStructure.ps1` to measure structural edits at 100, 300 and 500 nodes, check offscreen dependencies and compare raw and displayed pixels across runs.
 
 - Added **Reset** for individual unconnected node inputs and hue dragging on color labels. A single Undo restores the color before the drag.

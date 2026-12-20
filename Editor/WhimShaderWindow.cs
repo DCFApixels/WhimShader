@@ -353,11 +353,11 @@ namespace DCFApixels.WhimShader
             settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged));
         }
 
-        void RefreshReplacedGraph()
+        void RefreshReplacedGraph(bool refreshInputs = true)
         {
             WhimShaderStages.Prepare(Graph);
             RefreshSettingsPanel();
-            parameterPanel?.Refresh();
+            if (refreshInputs) parameterPanel?.Refresh();
             nodePalette?.Invalidate();
             if (sourceExpanded) sourceRefreshAt = 0;
         }
@@ -428,7 +428,7 @@ namespace DCFApixels.WhimShader
 
         void Update()
         {
-            if (editor == null || Graph == null || rebuilding) return;
+            if (editor == null || Graph == null || rebuilding || validationGuard?.Stopped == true) return;
             paletteDragPreview?.Validate();
             // Respond immediately to the first edit. While a gesture continues, batch
             // intermediate values and wire deltas before invoking native Shader Graph.
@@ -452,15 +452,22 @@ namespace DCFApixels.WhimShader
             }
             held = null;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            historyTiming?.Start();
             CoalesceGraphNotifications();
             bool undo = graphObject.wasUndoRedoPerformed;
             if (undo)
             {
+                previewService?.BeginHistoryRestore();
+                historyTiming?.Previews();
                 editor.HandleGraphChanges(true); Graph.ClearChanges();
+                historyTiming?.GraphView();
                 graphObject.HandleUndoRedo();
+                if (validationGuard?.Stopped == true) return;
+                historyTiming?.Model();
                 CoalesceGraphNotifications();
                 editor.inspectorView.RefreshInspectables();
-                RefreshReplacedGraph();
+                RefreshReplacedGraph(refreshInputs: false);
+                historyTiming?.Panels();
             }
             bool inputs = Graph.addedInputs.Any() || Graph.removedInputs.Any() || Graph.movedInputs.Any();
             bool nodes = Graph.addedNodes.Any() || Graph.removedNodes.Any();
@@ -474,8 +481,8 @@ namespace DCFApixels.WhimShader
                 graphObject.isDirty = false;
                 // Wires and node edits invalidate their own downstream set. Catch changes
                 // without a node callback (e.g. a change to the active target).
-                if (forceGraphRefresh || undo || (inputs && !nodes) ||
-                    !(local || nodes || edges || previewService?.HasNodeChanges == true))
+                if (!undo && (forceGraphRefresh || (inputs && !nodes) ||
+                    !(local || nodes || edges || previewService?.HasNodeChanges == true)))
                     previewService?.InvalidateFinal();
                 if (status != null) status.text = "Modified";
                 if (sourceExpanded && (!local || edges || previewService?.HasNodeChanges == true))
@@ -497,15 +504,17 @@ namespace DCFApixels.WhimShader
             {
                 foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
                 editor.HandleGraphChanges(undo);
+                historyTiming?.GraphView();
                 if (undo || Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any()) RefreshNotes();
                 deferredValues = false;
                 nextNativeData = valueEdit ? EditorApplication.timeSinceStartup + NativeSyncInterval : 0;
                 WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
-                if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
+                if (undo) parameterPanel?.Restore();
+                else if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
                 if (nodes || undo || Graph.addedNodes.Any() || Graph.removedNodes.Any())
                 {
                     // New metadata views are hidden by their presentation binding.
-                    if (undo || Graph.addedNodes.Any(n => n is PropertyNode) || Graph.removedNodes.Any(n => n is PropertyNode))
+                    if (!undo && !inputs && (Graph.addedNodes.Any(n => n is PropertyNode) || Graph.removedNodes.Any(n => n is PropertyNode)))
                         parameterPanel?.RefreshNodeHoverBindings();
                     if (Graph.addedNodes.Concat(Graph.removedNodes).Any(n => n is BlockNode))
                         nodePalette?.Invalidate();
@@ -518,7 +527,9 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.HandleGraphChanges();
             }
             nodePalette?.RefreshIfNeeded();
+            historyTiming?.Panels();
             UpdatePreviews();
+            historyTiming?.Previews();
             Graph.ClearChanges();
             if (sourceExpanded && EditorApplication.timeSinceStartup >= sourceRefreshAt) RefreshSource();
             nextUpdate = now + (previewService?.NextDelay ?? .05);

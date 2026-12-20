@@ -1,0 +1,97 @@
+#requires -Version 7.2
+# Local Windows / NVIDIA runner. The default operation only reports headroom.
+[CmdletBinding()]
+param(
+    [ValidateSet('Budget', 'Graph', 'Light', 'History')][string]$Check = 'Budget',
+    [ValidateSet(100, 300, 500)][int]$Nodes,
+    [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'MemoryBudget.ps1')
+if (($Check -eq 'History') -ne $PSBoundParameters.ContainsKey('Nodes')) {
+    throw 'Only an explicit History check takes a graph size. Both -Check History and -Nodes are required.'
+}
+if ($Resume -and $Check -notin 'Light','History') { throw 'Only Light and History support checkpoints.' }
+$limits = Get-WhimShaderMemoryLimits $Check
+$initial = Get-WhimShaderMemoryBudget -Limits $limits
+if ($Check -eq 'Budget') {
+    return $initial | Select-Object AvailableRamMiB, FreeCommitMiB, FreeGpuMiB
+}
+
+# Graph is a model check. Light and History open temporary windows.
+$project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+if (!(Test-Path -LiteralPath (Join-Path $project 'ProjectSettings/ProjectVersion.txt') -PathType Leaf)) {
+    throw 'Expected a WhimShader checkout directly inside a Unity project.'
+}
+$unityCli = (Get-Command unity -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$status = & $unityCli command editor_status --project-path $project --timeout 6 --format json
+if ($LASTEXITCODE -ne 0) { throw 'Cannot verify Unity connection. Check cancelled.' }
+$state = ($status | ConvertFrom-Json).data.result
+if (!$state.projectPath -or [IO.Path]::GetFullPath($state.projectPath) -ne $project -or $state.status -ne 'ready' -or
+    $state.compiling -ne $false -or $state.domainReloadInProgress -ne $false -or $state.playMode -ne 'stopped') {
+    throw 'Project mismatch or Editor unavailable. Check cancelled.'
+}
+$adapter = Join-Path $PSScriptRoot 'Run.cs'
+$folder = [IO.Directory]::CreateDirectory((Join-Path $project 'Temp/WhimShader'))
+$id = [Guid]::NewGuid().ToString('N')
+$pulse = Join-Path $folder.FullName "memory-$id.live"
+$info = [Diagnostics.ProcessStartInfo]::new($unityCli)
+$info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$info.RedirectStandardOutput = $true
+$info.RedirectStandardError = $true
+
+# Keep the caller responsive while the single CLI command waits for Unity.
+# Each side stops if the other side disappears. Never terminate the Editor.
+$lock = [IO.FileStream]::new((Join-Path $folder.FullName 'memory-runner.lock'), [IO.FileMode]::CreateNew,
+    [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+$cli = $null
+$created = $false
+try {
+    $stamp = [DateTime]::UtcNow
+    $snapshot = Get-WhimShaderMemoryBudget -Limits $limits
+    Test-WhimShaderMemoryTrend $initial $snapshot $limits
+    if (([DateTime]::UtcNow - $stamp).TotalSeconds -ge 5) { throw 'Stale memory sample. Check cancelled.' }
+    if ($Check -in 'Light','History') {
+        $values = @($id, $snapshot.AvailableRamMiB, $snapshot.FreeCommitMiB, $snapshot.FreeGpuMiB)
+        if ($Check -eq 'History') {
+            $entry = 'WhimShaderChecks.History'
+            $values = @($Nodes) + $values
+            $seconds = 180
+        } else {
+            $entry = 'WhimShaderChecks.Light'
+            $seconds = 90
+        }
+        if ($Resume) { $values += $Resume }
+        Write-Information "Checkpoint ID $id (available after the first completed stage)." -InformationAction Continue
+    } else {
+        $entry = 'WhimShaderChecks.CheckedGraph'
+        $values = @($id)
+        $seconds = 30
+    }
+    foreach ($argument in @('command', 'run_script', '--project-path', $project, '--file', $adapter,
+        '--entry', $entry, '--args', (ConvertTo-Json -InputObject $values -Compress),
+        '--timeout_ms', ($seconds * 1000), '--timeout', ($seconds + 20), '--format', 'json')) {
+        $info.ArgumentList.Add([string]$argument)
+    }
+    [IO.File]::Open($pulse, [IO.FileMode]::CreateNew).Dispose()
+    $created = $true
+    [IO.File]::SetLastWriteTimeUtc($pulse, $stamp)
+    $cli = [Diagnostics.Process]::Start($info)
+    $stdout = $cli.StandardOutput.ReadToEndAsync()
+    $stderr = $cli.StandardError.ReadToEndAsync()
+    Watch-WhimShaderMemoryBudget -Path $pulse -Previous $snapshot -Limits $limits -WaitForExit { param($ms) $cli.WaitForExit($ms) }
+    $result = $stdout.GetAwaiter().GetResult()
+    if ($cli.ExitCode -ne 0) { throw "$Check failed. $($stderr.GetAwaiter().GetResult()) $result" }
+    $response = $result | ConvertFrom-Json
+    if (!$response.success -or !$response.data.result.success) { throw "$Check failed. $result" }
+    $response.data.result.result
+} finally {
+    try {
+        if ($created) { [IO.File]::Delete($pulse) }
+    } finally {
+        if ($null -ne $cli) { $cli.Dispose() }
+        $lock.Dispose()
+    }
+}

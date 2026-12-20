@@ -18,6 +18,7 @@ namespace DCFApixels.WhimShader
     /// <summary>Owns presentation renders, never native PreviewManager resources.</summary>
     internal sealed partial class WhimShaderPreviewService : IDisposable
     {
+        internal ValidationMemoryGuard validationGuard;
         readonly GraphData graph;
         readonly GraphEditorView editor;
         readonly WhimShaderNodePresentation presentation;
@@ -53,6 +54,7 @@ namespace DCFApixels.WhimShader
         internal GraphEditorView Editor => editor;
         internal int BindingRefreshes => presentation.BindingRefreshes;
         internal int DependencyBuilds { get; private set; }
+        internal int Generations { get; private set; }
         internal int ShaderBuildCount { get; private set; }
         internal int HeightDispatches => renderer.HeightDispatches;
         internal int RawRenderCount { get; private set; }
@@ -121,7 +123,6 @@ namespace DCFApixels.WhimShader
             presentation.PreviewCreated += AddNode;
             presentation.PreviewRemoved += RemoveNode;
             SynchronizePresentations();
-            Undo.undoRedoPerformed += OnUndo;
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             EditorApplication.quitting += Dispose;
             SynchronizeNodes(true);
@@ -139,12 +140,42 @@ namespace DCFApixels.WhimShader
         }
 
         void PresentationChanged() { HasPresentationChanges = settingsDirty = true; changed?.Invoke(); }
-        void OnUndo()
+        WhimShaderPreviewHistory history;
+        readonly Dictionary<Entry, (HashSet<string> ids, WhimShaderNodePreviewSettings settings)> settled = new();
+
+        // The window checks GraphObject.wasUndoRedoPerformed before calling us.
+        // Global Undo also fires for edits to another graph, object or selection.
+        internal void BeginHistoryRestore()
         {
+            history = null;
+            settled.Clear();
+            // An immediate Undo can arrive before a layout notification is consumed.
+            // Actual preview settings changes still block reuse via settingsDirty.
+            if (!HasNodeChanges && !topologyDirty && !settingsDirty &&
+                dirtyDependencies.Count == 0 && !graph.addedEdges.Any() && !graph.removedEdges.Any() &&
+                !graph.addedNodes.Any() && !graph.removedNodes.Any() && !graph.addedInputs.Any() && !graph.removedInputs.Any())
+            {
+                history = WhimShaderPreviewHistory.Capture(graph);
+                if (history != null)
+                {
+                    Remember(final);
+                    foreach (var entry in entries.Values) Remember(entry);
+                }
+            }
+            changedProperties.Clear();
             edits.Clear(); hasEditPosition = false;
             reconcile = true;
             propertiesDirty = topologyDirty = settingsDirty = true;
             InvalidateAll(true);
+
+            void Remember(Entry entry)
+            {
+                if (entry.codeDirty || entry.rawDirty || entry.displayDirty || entry.compiling || entry.error != null ||
+                    entry.shader == null || entry.material == null || entry.raw == null || entry.display == null ||
+                    !entry.raw.IsCreated() || !entry.display.IsCreated() || entry.timed) return;
+                history.Remember(entry.dependencies);
+                settled.Add(entry, (new HashSet<string>(entry.dependencies.Select(n => n.objectId)), entry.settings));
+            }
         }
 
         // This editor disables PreviewManager.RenderPreviews. Keep SG's view
@@ -220,11 +251,25 @@ namespace DCFApixels.WhimShader
             }
         }
 
+        void RefreshDependencies()
+        {
+            if (!ReferenceEquals(final.node, graph.outputNode))
+            { final.node = graph.outputNode; final.Invalidate(true); topologyDirty = settingsDirty = true; }
+            if (settingsDirty) RefreshSettings();
+            if (topologyDirty)
+            {
+                topologyDirty = false; BuildDependencies(final);
+                foreach (var entry in entries.Values) BuildDependencies(entry);
+            }
+            else
+                foreach (var entry in dirtyDependencies) BuildDependencies(entry);
+            dirtyDependencies.Clear();
+        }
+
         void RestoreBindings()
         {
-            // GraphData.ReplaceWith recreates even unchanged nodes. Never share
-            // views, dependencies, pending work or pixels across that boundary.
-            // Hold completed passes only until the new contexts have attached.
+            // Keep successful resources alive until the replacement views have
+            // their own settings and dependency closures. Never transfer live jobs.
             var passes = new List<Entry>();
             try
             {
@@ -240,21 +285,54 @@ namespace DCFApixels.WhimShader
                 SynchronizeNodes(true);
                 presentation.Refresh();
                 SynchronizePresentations();
+                RefreshDependencies();
+                var restoredState = history == null ? null : WhimShaderPreviewHistory.Capture(graph);
+                Reuse(final, final);
                 foreach (var old in passes)
                 {
                     var restored = graph.GetNodeFromId(old.node.objectId);
                     if (restored == null || !entries.TryGetValue(restored, out var fresh) || fresh.shader != null) continue;
-                    // codeDirty remains set. BuildShader regenerates the source and
-                    // checks exact equality before allowing the material to draw.
+                    // If the stamps differ, BuildShader still checks exact source
+                    // equality before deciding whether to submit a new program.
                     fresh.shader = old.shader;
                     fresh.material = old.material;
                     fresh.source = old.source;
                     fresh.compilePass = old.compilePass;
                     old.shader = null;
                     old.material = null;
+                    Reuse(old, fresh);
+                }
+
+                void Reuse(Entry old, Entry fresh)
+                {
+                    if (restoredState == null || !settled.TryGetValue(old, out var cached) ||
+                        fresh.timed || !fresh.settings.Equals(cached.settings) || fresh.shader == null ||
+                        ShaderUtil.ShaderHasError(fresh.shader) ||
+                        !restoredState.Match(history, fresh.dependencies, cached.ids, out bool values)) return;
+                    fresh.codeDirty = false;
+                    fresh.buildingRevision = fresh.codeRevision;
+                    if (!values) return;
+                    if (!ReferenceEquals(old, fresh))
+                    {
+                        old.image.image = null;
+                        fresh.raw = old.raw;
+                        fresh.display = old.display;
+                        old.raw = old.display = null;
+                        fresh.heightDirty = old.heightDirty;
+                        fresh.image.image = fresh.display;
+                        fresh.image.tintColor = Color.white;
+                        fresh.image.MarkDirtyRepaint();
+                    }
+                    fresh.rawDirty = fresh.displayDirty = false;
+                    fresh.Message(null);
                 }
             }
-            finally { foreach (var old in passes) ReleaseEntry(old); }
+            finally
+            {
+                history = null;
+                settled.Clear();
+                foreach (var old in passes) ReleaseEntry(old);
+            }
         }
 
         void InvalidateConnections()
@@ -293,7 +371,13 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             if (node is WhimShaderNodePresentationMetadata) { HasPresentationChanges = settingsDirty = true; return; }
-            if (scope == ModificationScope.Layout) return;
+            if (scope == ModificationScope.Layout)
+            {
+                // Moving a node dirties GraphObject for save/Undo. Account for that
+                // edit so the window's unknown-change fallback leaves the shader alone.
+                HasPresentationChanges = true;
+                return;
+            }
             edits.Add(node);
             EditVersion++;
             HasNodeChanges = true;
@@ -417,22 +501,12 @@ namespace DCFApixels.WhimShader
                     if (structure || graph.addedInputs.Any() || graph.removedInputs.Any()) SynchronizeNodes(false);
                     if (graph.addedEdges.Any() || graph.removedEdges.Any()) InvalidateConnections();
                     if (structure || !deferBindings) presentation.ApplyChanges(graph);
+                    RefreshDependencies();
                 }
-                if (!ReferenceEquals(final.node, graph.outputNode))
-                { final.node = graph.outputNode; final.Invalidate(true); topologyDirty = settingsDirty = true; }
-                if (settingsDirty) RefreshSettings();
-                if (topologyDirty)
-                {
-                    topologyDirty = false; BuildDependencies(final);
-                    foreach (var entry in entries.Values) BuildDependencies(entry);
-                }
-                else
-                    foreach (var entry in dirtyDependencies) BuildDependencies(entry);
-                dirtyDependencies.Clear();
                 frameTime = Time.realtimeSinceStartup;
                 timeBound = false;
                 finalPanel.style.display = editor.viewSettings.isPreviewVisible ? DisplayStyle.Flex : DisplayStyle.None;
-                Schedule();
+                if (validationGuard?.SuspendDraws != true) Schedule();
             }
             finally { edits.Clear(); HasNodeChanges = HasPresentationChanges = false; updating = false; }
         }
@@ -510,12 +584,20 @@ namespace DCFApixels.WhimShader
 
         void Schedule()
         {
+            if (validationGuard?.Stopped == true) return;
             now = EditorApplication.timeSinceStartup;
             NextDelay = .05;
             RememberLocation();
             animationDelay = EditorWindow.focusedWindow?.rootVisualElement?.Contains(viewport) == true
                 ? AnimationInterval : 2 * AnimationInterval;
             int builds = 2;
+            if (validationGuard?.Light == true)
+            {
+                // Poll existing submissions before starting the next visible shader.
+                bool pending = final.compiling && !final.codeDirty && final.Visible ||
+                    entries.Values.Any(e => e.compiling && !e.codeDirty && e.Visible);
+                builds = pending ? 0 : 1;
+            }
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             int initial = DisplayRenderCount;
             // Limit the number of intermediate frames during a gesture. Once input
@@ -569,6 +651,7 @@ namespace DCFApixels.WhimShader
             int attempted = 0;
             foreach (var entry in work)
             {
+                if (validationGuard?.Stopped == true) return;
                 // Always give the closest edit a turn, even after a costly final pass.
                 // Animated frames alone must never starve waiting static previews.
                 bool pair = !HasNodeChanges && !final.compiling && !final.codeDirty &&
@@ -646,7 +729,7 @@ namespace DCFApixels.WhimShader
                     buildBudget--;
                     BuildShader(entry);
                 }
-                if (!string.IsNullOrEmpty(entry.error)) return;
+                if (validationGuard?.Stopped == true || !string.IsNullOrEmpty(entry.error)) return;
                 Material material = entry.material;
                 if (material == null) { entry.Pending(); return; }
                 if (entry.compiling && !FinishCompilation(entry)) return;
@@ -654,7 +737,7 @@ namespace DCFApixels.WhimShader
                 if (!entry.EnsureTextures()) { entry.Pending(); return; }
                 if (entry.rawDirty)
                 {
-                    if (!RefreshProperties()) return;
+                    if (!RefreshProperties() || validationGuard?.Stopped == true) return;
                     properties.ApplyMaterialOnlyProperties(material);
                     using (WhimShaderPerformance.MeasureStage(graph, Stage.Raw))
                         renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw, entry.isFinal && !graph.isSubGraph);
@@ -663,6 +746,7 @@ namespace DCFApixels.WhimShader
                 }
                 if (entry.displayDirty)
                 {
+                    if (validationGuard?.Stopped == true) return;
                     using (WhimShaderPerformance.MeasureStage(graph, Stage.Display))
                         renderer.Render(entry.raw, entry.display, entry.settings.mode, entry.settings.EffectiveMask,
                             entry.settings.heightChannel, entry.settings.heightScale, entry.settings.heightTexture,
@@ -704,6 +788,7 @@ namespace DCFApixels.WhimShader
 
         void BuildShader(Entry entry)
         {
+            Generations++;
             var root = entry.isFinal ? graph.outputNode : entry.node;
             if (entry.isFinal && !graph.isSubGraph) renderer.EnsurePipeline();
             MaterialSlot slot = null;
@@ -734,6 +819,7 @@ namespace DCFApixels.WhimShader
                     propertiesDirty = true;
                 }
             }
+            if (validationGuard?.Stopped == true) return;
             if (string.IsNullOrEmpty(source)) throw new InvalidOperationException("No preview source was generated.");
             // A wire can return to the same expression while its first submission
             // is in flight. Only exact source equality lets that submission survive.
@@ -778,12 +864,13 @@ namespace DCFApixels.WhimShader
                         if (pass >= 0) { entry.compilePass = pass; break; }
                     }
                 }
+                if (validationGuard?.Stopped == true) return;
                 ShaderUtil.CompilePass(entry.material, entry.compilePass);
                 // A URP renderer may request depth on its first draw. Queue these
                 // variants behind forward rather than compiling inside Camera.Render.
                 // Only the forward pass gates presentation.
                 if (entry.isFinal && !graph.isSubGraph)
-                    for (int pass = 0; pass < entry.material.passCount; ++pass)
+                    for (int pass = 0; pass < entry.material.passCount && validationGuard?.Stopped != true; ++pass)
                         if (pass != entry.compilePass && entry.material.GetPassName(pass).ToUpperInvariant() is "DEPTHONLY" or "DEPTHNORMALS" or "DEPTHNORMALSONLY")
                             ShaderUtil.CompilePass(entry.material, pass);
                 entry.buildingRevision = entry.codeRevision;
@@ -796,7 +883,6 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             disposed = true;
-            Undo.undoRedoPerformed -= OnUndo;
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
             EditorApplication.quitting -= Dispose;
             foreach (var node in watched) node.UnregisterCallback(OnModified);
@@ -959,6 +1045,7 @@ namespace DCFApixels.WhimShader
             }
             internal void Fail(string detail)
             {
+                owner.validationGuard?.ReportError(detail);
                 error = detail; image.image = null; image.MarkDirtyRepaint();
                 Message("Preview unavailable", detail);
             }
