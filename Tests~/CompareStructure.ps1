@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Before,
-    [Parameter(Mandatory)][string]$After
+    [Parameter(Mandatory)][string]$After,
+    [switch]$CheckImportWork
 )
 $ErrorActionPreference = 'Stop'
 $a = Get-Content -LiteralPath $Before -Raw | ConvertFrom-Json
@@ -11,6 +12,7 @@ if ($a.complete -eq $false -or $b.complete -eq $false) { throw 'Incomplete check
 if (($a.profile -eq 'Light') -ne ($b.profile -eq 'Light')) { throw 'Light requires a matching Light report.' }
 if ($a.profile -eq 'Light') {
     $ui = 'panZoom','hover','tabDrag','switch','search'
+    $imports = 'imports.unrelated','imports.direct','imports.nested','imports.detach','imports.idle','imports.restore'
     foreach ($record in $a,$b) {
         if ($record.complete -ne $true -or $record.nodes -ne 32 -or $record.repeats -ne 1 -or
             $record.ui.Count -ne $ui.Count -or $record.samples[1].scenario -cne 'value.edit') { throw 'Invalid Light report.' }
@@ -25,6 +27,21 @@ if ($a.profile -eq 'Light') {
                 throw "Wrong visible preview count for $($sample.scenario)."
             }
         }
+        if ($null -ne $record.alternating) {
+            $switches = $record.alternating
+            if ($switches.Count -ne 4 -or $switches[0].pixels[0] -ceq $record.samples[-1].pixels[0]) {
+                throw 'Invalid alternating wire sequence.'
+            }
+            for ($i = 0; $i -lt 4; $i++) {
+                $sample = $switches[$i]
+                $expected = if ($i % 2) { $record.samples[-1] } else { $switches[0] }
+                if ($sample.scenario -cne "alternate.$i" -or $sample.memory.visible -ne 4 -or
+                    $sample.pixels.Count -ne 5 -or @($sample.pixels -cnotmatch '^[0-9a-f]{64}$').Count -or
+                    ($sample.pixels -join '') -cne ($expected.pixels -join '')) {
+                    throw "Invalid alternating wire sample $i."
+                }
+            }
+        }
         if ($null -ne $record.hlsl) {
             if ($record.mixedHistory -eq $false) { throw 'Incomplete mixed Undo verification.' }
             $probe = $record.hlsl.samples
@@ -37,6 +54,40 @@ if ($a.profile -eq 'Light') {
             foreach ($sample in $probe) {
                 if ($sample.memory.visible -ne 4 -or $sample.pixels.Count -ne 5 -or
                     @($sample.pixels -cnotmatch '^[0-9a-f]{64}$').Count) { throw 'Invalid HLSL preview sample.' }
+            }
+        }
+        if ($null -ne $record.imports) {
+            $steps = $record.imports
+            if ($null -eq $record.hlsl -or ($steps.scenario -join ',') -cne ($imports -join ',')) {
+                throw 'Invalid include sequence.'
+            }
+            $original = $record.hlsl.samples[-1].pixels
+            foreach ($sample in $steps) {
+                if ($sample.memory.visible -ne 4 -or $sample.pixels.Count -ne 5 -or
+                    @($sample.pixels -cnotmatch '^[0-9a-f]{64}$').Count -or $sample.pixels[0] -cne $original[0]) {
+                    throw 'Invalid include preview sample.'
+                }
+            }
+            $changed = @(1..4 | Where-Object { $steps[1].pixels[$_] -cne $original[$_] })
+            if ($changed.Count -ne 1 -or ($steps[0].pixels -join '') -cne ($original -join '') -or
+                ($steps[2].pixels -join '') -cne ($original -join '') -or
+                ($steps[3].pixels -join '') -ceq ($steps[1].pixels -join '') -or
+                ($steps[3].pixels -join '') -cne ($steps[4].pixels -join '') -or
+                ($steps[5].pixels -join '') -cne ($steps[1].pixels -join '')) {
+                throw 'Incorrect pixels after include change or cache restore.'
+            }
+        }
+    }
+}
+# Historical baselines rebuilt everything. Only enforce the work budget on
+# the new result, independently of variations in Editor and import timing.
+if ($CheckImportWork) {
+    if ($b.profile -ne 'Light' -or $null -eq $b.imports) { throw 'Missing Light import measurements.' }
+    foreach ($sample in @($b.hlsl.samples[0]) + $b.imports) {
+        $limit = if ($sample.scenario -in 'imports.unrelated','imports.idle') { 0 } else { 1 }
+        foreach ($counter in 'generations','builds','raw','display') {
+            if ($null -eq $sample.$counter -or $sample.$counter -lt 0 -or $sample.$counter -gt $limit) {
+                throw "Unexpected preview work in $($sample.scenario). $counter must be within 0..$limit."
             }
         }
     }
@@ -58,12 +109,22 @@ if ($a.samples[1].scenario -ceq 'value.edit') {
 if ($a.samples.Count -ne $a.repeats * $scenarios.Count -or $b.samples.Count -ne $a.samples.Count) {
     throw 'Missing or extra structural edits.'
 }
+if ($a.profile -eq 'Light' -and $null -ne $a.alternating -and $null -ne $b.alternating) {
+    $scenarios += 'alternate.0','alternate.1','alternate.2','alternate.3'
+    $a.samples += $a.alternating
+    $b.samples += $b.alternating
+}
 # Earlier Light builds predate the HLSL probe. Keep the original 13 samples
 # comparable and compare the additional cycle when both reports have it.
 if ($a.profile -eq 'Light' -and $null -ne $a.hlsl -and $null -ne $b.hlsl) {
     $scenarios += 'hlsl.edit','hlsl.undo','hlsl.redo'
     $a.samples += $a.hlsl.samples
     $b.samples += $b.hlsl.samples
+    if ($null -ne $a.imports -and $null -ne $b.imports) {
+        $scenarios += $imports
+        $a.samples += $a.imports
+        $b.samples += $b.imports
+    }
 }
 $hashes = 0
 for ($i = 0; $i -lt $a.samples.Count; $i++) {

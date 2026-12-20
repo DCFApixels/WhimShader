@@ -41,6 +41,7 @@ namespace DCFApixels.WhimShader
 
         internal void ClearLocalUndo()
         {
+            if (topologyHistory != null) Undo.ClearUndo(topologyHistory);
             if (moveHistory != null) Undo.ClearUndo(moveHistory);
             foreach (var item in uniformHistory)
                 if (item != null) Undo.ClearUndo(item);
@@ -65,6 +66,8 @@ namespace DCFApixels.WhimShader
         {
             internal readonly List<object> Samples = new(), Ui = new();
             internal readonly List<object> Catalog = new();
+            internal readonly List<object> Imports = new();
+            internal readonly List<object> Alternating = new();
             internal object Discovery;
             internal bool MixedHistory;
             internal string Folder;
@@ -107,9 +110,11 @@ namespace DCFApixels.WhimShader
                 report["replayedCycles"] = Restored;
                 report["ui"] = JArray.FromObject(Ui);
                 report["samples"] = JArray.FromObject(Samples);
+                if (Alternating.Count > 0) report["alternating"] = JArray.FromObject(Alternating);
                 if (Discovery != null)
                 {
                     report["hlsl"] = JObject.FromObject(new { discovery = Discovery, samples = Catalog });
+                    if (Imports.Count > 0) report["imports"] = JArray.FromObject(Imports);
                     report["mixedHistory"] = MixedHistory;
                 }
                 WhimShaderWindow.WriteAtomic(PathName, report.ToString(Formatting.Indented));
@@ -245,23 +250,66 @@ namespace DCFApixels.WhimShader
                     (Vector2.Distance(point, origin) < .1f || Vector2.Distance(point, destination) < .1f));
                 return Vector2.Distance(point, destination) < .1f;
             }, false);
-            await Cycle("wire", () =>
+            void Connect(string from, string to, string name)
             {
-                graph.owner.RegisterCompleteObjectUndo("Reconnect");
-                wire(Node("noise0"), Node("weight0"), "A");
-            }, () => graph.edges.Any(e => e.outputSlot.node == Node("noise0") && e.inputSlot.node == Node("weight0")), true);
+                if (!window.ConnectPorts(Node(from).GetOutputSlots<MaterialSlot>().Single(),
+                    Node(to).GetInputSlots<MaterialSlot>().Single(s => s.RawDisplayName() == name)))
+                    throw new InvalidOperationException("Rejected test connection from " + from);
+            }
+            await Cycle("wire", () => Connect("noise0", "weight0", "A"),
+                () => graph.edges.Any(e => e.outputSlot.node == Node("noise0") && e.inputSlot.node == Node("weight0")), true);
             await Cycle("delete", () =>
             {
-                graph.owner.RegisterCompleteObjectUndo("Delete");
-                graph.RemoveNode(Node("wave1"));
-                wire(Node("freq1"), Node("abs1"), "In");
-            }, () => Node("wave1") == null, true);
+                if (!progress.Light)
+                {
+                    graph.owner.RegisterCompleteObjectUndo("Delete");
+                    graph.RemoveNode(Node("wave1"));
+                    wire(Node("freq1"), Node("abs1"), "In");
+                    return;
+                }
+                // Exercise the same selection deletion and port drop as the editor.
+                var canvas = window.PreviewService.Editor.graphView;
+                canvas.ClearSelection();
+                canvas.AddToSelection(canvas.GetNodeByGuid(Node("wave1").objectId));
+                int group = Undo.GetCurrentGroup();
+                canvas.deleteSelection("Delete", GraphView.AskUser.DontAskUser);
+                Connect("freq1", "abs1", "In");
+                Undo.CollapseUndoOperations(group);
+            }, () =>
+            {
+                var wave = Node("wave1");
+                var source = wave ?? Node("freq1");
+                Check("deleted node connections", graph.edges.Any(e => e.outputSlot.node == source && e.inputSlot.node == Node("abs1")) &&
+                    (wave == null || wave.GetInputSlots<MaterialSlot>().Concat(wave.GetOutputSlots<MaterialSlot>()).All(s => s.owner == wave) &&
+                        graph.edges.Any(e => e.outputSlot.node == Node("freq1") && e.inputSlot.node == wave)));
+                return wave == null;
+            }, true);
 
             if (progress.Light)
             {
+                // Leave the graph at the delete checkpoint so a resumed Light can
+                // replay this probe without storing any graph or shader objects.
+                string alternate = null;
+                for (int i = 0; i < 4; i++)
+                {
+                    bool first = i % 2 == 0;
+                    string from = first ? "abs0" : "noise0";
+                    Undo.IncrementCurrentGroup();
+                    string pixels = await step("alternate." + i, () => Connect(from, "weight0", "A"));
+                    alternate ??= pixels;
+                    Check(from, alternate.Substring(0, 64) != initial.Substring(0, 64) &&
+                        pixels == (first ? alternate : initial) &&
+                        graph.edges.Any(e => e.outputSlot.node == Node(from) && e.inputSlot.node == Node("weight0")));
+                    Undo.FlushUndoRecordObjects();
+                    Undo.ClearUndo(graph.owner);
+                    window.ClearLocalUndo();
+                }
+                progress.Save();
                 // After the rewire freq0 is visible but no longer feeds the final.
                 var probe = window.PrepareHlslCheck(progress.Folder, Node("freq0"), out progress.Discovery);
                 await Cycle("hlsl", probe, () => window.HasHlslProbe(Node("freq0")), false);
+                await window.CheckLightImports(progress.Folder, Node("freq0"), Node("noise0"), initial, step);
+                progress.Save();
 
                 // Exercise local and native records within a single Unity Undo
                 // group on the same graph. This is a model check, with no draws.
@@ -291,6 +339,29 @@ namespace DCFApixels.WhimShader
                 VerifyMixed(true);
                 Undo.PerformUndo(); window.SyncEdit(); VerifyMixed(false);
                 Undo.PerformRedo(); window.SyncEdit(); VerifyMixed(true);
+                // Repeat a deletion without creating more preview surfaces.
+                // A second Undo must still have the serialized node and slots.
+                var canvas = window.PreviewService.Editor.graphView;
+                var keep = Node("freq1");
+                var retainedView = canvas.GetNodeByGuid(keep.objectId);
+                int edgeCount = graph.edges.Count();
+                Undo.IncrementCurrentGroup();
+                canvas.ClearSelection();
+                canvas.AddToSelection(canvas.GetNodeByGuid(Node("abs1").objectId));
+                canvas.deleteSelection("Delete", GraphView.AskUser.DontAskUser);
+                Undo.FlushUndoRecordObjects();
+                Undo.IncrementCurrentGroup();
+                window.SyncEdit();
+                for (int i = 0; i < 2; ++i)
+                {
+                    window.validationGuard.Check();
+                    Check("repeat delete", Node("abs1") == null);
+                    Undo.PerformUndo(); window.SyncEdit();
+                    Check("repeat restore", Node("abs1") != null && graph.edges.Count() == edgeCount &&
+                        graph.edges.Any(e => e.outputSlot.node == keep && e.inputSlot.node == Node("abs1")) &&
+                        ReferenceEquals(retainedView, canvas.GetNodeByGuid(keep.objectId)));
+                    if (i == 0) { Undo.PerformRedo(); window.SyncEdit(); }
+                }
                 progress.MixedHistory = true;
                 return;
             }

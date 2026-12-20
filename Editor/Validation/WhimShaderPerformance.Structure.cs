@@ -147,7 +147,9 @@ namespace DCFApixels.WhimShader
                     window.validationGuard?.Check();
                     if (scenario == "resume") return string.Concat(pixels);
                     var edges = graph.edges.Count();
-                    var destination = scenario.StartsWith("hlsl.", StringComparison.Ordinal) ? progress.Catalog : samples;
+                    var destination = scenario.StartsWith("hlsl.", StringComparison.Ordinal) ? progress.Catalog :
+                        scenario.StartsWith("imports.", StringComparison.Ordinal) ? progress.Imports :
+                        scenario.StartsWith("alternate.", StringComparison.Ordinal) ? progress.Alternating : samples;
                     destination.Add(new { run, scenario, editMs, syncMs, updateMs = 1000d * updateTicks / Stopwatch.Frequency,
                         finalMs, readyMs, timing.modelMs, timing.graphViewMs, timing.panelsMs, timing.previewsMs,
                         generations = service.Generations - generations, rebuilds = panel.Rebuilds - rebuilds, views = service.BindingRefreshes - bindings, dependencies = service.DependencyBuilds - dependencies,

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.Experimental.GraphView;
 using UnityEditor.Graphing;
@@ -81,6 +82,48 @@ float2 WhimLightPair(float2 xy) { return xy.yx; }
                 if (ReferenceEquals(node.draft, ((WhimShaderCustomFunctionNode)palette.entry.node).draft))
                     throw new InvalidOperationException("The catalog shared a live draft.");
             };
+        }
+
+        internal async Task CheckLightImports(string folder, AbstractMaterialNode target, AbstractMaterialNode alternate,
+            string original, Func<string, Action, Task<string>> step)
+        {
+            var library = folder + "/WhimLightCatalog.hlsl";
+            var child = folder + "/WhimLightBias.hlsl";
+            if (File.Exists(child)) throw new IOException("Occupied include fixture.");
+            var source = File.ReadAllText(library);
+            const string bias = "float WhimLightBias() { return 0.375; }\n";
+            void Import(string path, string text)
+            {
+                validationGuard.Check();
+                File.WriteAllText(path, text);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                validationGuard.Check();
+            }
+            void Connect(AbstractMaterialNode node)
+            {
+                if (!ConnectPorts(node.GetOutputSlots<MaterialSlot>().Single(),
+                    target.GetInputSlots<MaterialSlot>().Single(p => p.RawDisplayName() == "B")))
+                    throw new InvalidOperationException("Light could not switch the include probe.");
+            }
+            var same = await step("imports.unrelated", () => Import(child, bias));
+            var changed = await step("imports.direct", () => Import(library, "#include \"WhimLightBias.hlsl\"\n" +
+                source.Replace("0.25 + WhimLightHelper", "WhimLightBias() + WhimLightHelper")));
+            var nested = await step("imports.nested", () => Import(child, bias.Replace("0.375", "0.25")));
+            // The new include must affect exactly the one visible consumer, not the final pass.
+            if (same != original || nested != original || changed.Substring(0, 64) != original.Substring(0, 64) ||
+                Enumerable.Range(0, original.Length / 64).Count(i =>
+                    string.CompareOrdinal(changed, i * 64, original, i * 64, 64) != 0) != 1)
+                throw new InvalidOperationException("Incorrect pixels after reimporting HLSL or its relative include.");
+
+            Undo.IncrementCurrentGroup();
+            var detached = await step("imports.detach", () => Connect(alternate));
+            var idle = await step("imports.idle", () => Import(child, bias));
+            var restored = await step("imports.restore", () => Connect(Graph.GetNodes<WhimShaderCustomFunctionNode>().Single()));
+            if (detached == changed || idle != detached || restored != changed || !HasHlslProbe(target))
+                throw new InvalidOperationException("A retired program reused stale include data.");
+            Undo.FlushUndoRecordObjects();
+            Undo.ClearUndo(Graph.owner);
+            ClearLocalUndo();
         }
 
         internal bool HasHlslProbe(AbstractMaterialNode target)

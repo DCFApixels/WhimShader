@@ -23,11 +23,11 @@ $fixture = @{
 }
 $source = [IO.Path]::GetTempFileName()
 $target = [IO.Path]::GetTempFileName()
-function Assert-InvalidLightReport([scriptblock]$Edit, [string]$Expected) {
+function Assert-InvalidLightReport([scriptblock]$Edit, [string]$Expected, [switch]$CheckImportWork) {
     $record = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
     & $Edit $record
     [IO.File]::WriteAllText($target, ($record | ConvertTo-Json -Depth 8 -Compress))
-    try { $null = & $compare -Before $source -After $target }
+    try { $null = & $compare -Before $source -After $target -CheckImportWork:$CheckImportWork }
     catch {
         if ($_.Exception.Message -notlike "$Expected*") { throw }
         return
@@ -63,7 +63,42 @@ try {
     Assert-InvalidLightReport { param($r) $r.hlsl.discovery.repeatedReads++ } 'Invalid HLSL'
     Assert-InvalidLightReport { param($r) $r.hlsl.samples[-1].pixels[1] = 'c' * 64 } 'Invalid HLSL'
     Assert-InvalidLightReport { param($r) $r | Add-Member -NotePropertyName mixedHistory -NotePropertyValue $false } 'Incomplete mixed'
-    'Passed 12 offline Light report checks.'
+    $fixture.alternating = @(foreach ($i in 0..3) {
+        $sample = $fixture.samples[-1].Clone()
+        $sample.scenario = "alternate.$i"
+        $sample.pixels = $sample.pixels.Clone()
+        if ($i % 2 -eq 0) { $sample.pixels[0] = 'c' * 64 }
+        $sample
+    })
+    [IO.File]::WriteAllText($target, ($fixture | ConvertTo-Json -Depth 8 -Compress))
+    if (@(& $compare -Before $source -After $target).Count -ne 21) { throw 'Earlier HLSL report rejected.' }
+    [IO.File]::Copy($target, $source, $true)
+    if (@(& $compare -Before $source -After $target).Count -ne 25) { throw 'Missing alternating samples.' }
+    Assert-InvalidLightReport { param($r) $r.alternating = @() } 'Invalid alternating wire sequence'
+    Assert-InvalidLightReport { param($r) $r.alternating[2].pixels[1] = 'd' * 64 } 'Invalid alternating wire sample'
+    Assert-InvalidLightReport { param($r) $r.alternating[3].pixels[0] = 'c' * 64 } 'Invalid alternating wire sample'
+    $fixture.imports = @(foreach ($step in 'unrelated','direct','nested','detach','idle','restore') {
+        $sample = $fixture.hlsl.samples[-1].Clone()
+        $sample.scenario = "imports.$step"
+        $sample.pixels = $sample.pixels.Clone()
+        if ($step -in 'unrelated','idle') { $sample.generations = $sample.builds = $sample.raw = $sample.display = 0 }
+        if ($step -in 'direct','restore') { $sample.pixels[1] = 'c' * 64 }
+        if ($step -in 'detach','idle') { $sample.pixels[1] = 'a' * 64 }
+        $sample
+    })
+    [IO.File]::WriteAllText($target, ($fixture | ConvertTo-Json -Depth 8 -Compress))
+    if (@(& $compare -Before $source -After $target).Count -ne 25) { throw 'Earlier alternating report rejected.' }
+    [IO.File]::Copy($target, $source, $true)
+    if (@(& $compare -Before $source -After $target -CheckImportWork).Count -ne 31) { throw 'Missing include samples.' }
+    Assert-InvalidLightReport { param($r) $r.imports = $r.imports[0..4] } 'Invalid include sequence'
+    Assert-InvalidLightReport { param($r) $r.imports[1].pixels[0] = 'd' * 64 } 'Invalid include preview'
+    Assert-InvalidLightReport { param($r) $r.imports[2].pixels[1] = 'c' * 64 } 'Incorrect pixels'
+    Assert-InvalidLightReport { param($r) $r.imports[4].pixels[1] = 'd' * 64 } 'Incorrect pixels'
+    Assert-InvalidLightReport { param($r) $r.imports[-1].pixels[1] = 'b' * 64 } 'Incorrect pixels'
+    Assert-InvalidLightReport { param($r) $r.imports[0].builds = 1 } 'Unexpected preview work' -CheckImportWork
+    Assert-InvalidLightReport { param($r) $r.imports[1].raw = 5 } 'Unexpected preview work' -CheckImportWork
+    Assert-InvalidLightReport { param($r) $r.imports[4].generations = 1 } 'Unexpected preview work' -CheckImportWork
+    'Passed 27 offline Light report checks.'
 } finally {
     [IO.File]::Delete($source)
     [IO.File]::Delete($target)

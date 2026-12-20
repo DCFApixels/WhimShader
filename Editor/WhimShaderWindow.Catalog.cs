@@ -300,9 +300,8 @@ namespace DCFApixels.WhimShader
                 !a.IsCompatibleWith(b) || !WhimShaderStages.Compatible(a, b)) return false;
             var output = a.isOutputSlot ? a : b;
             var input = a.isInputSlot ? a : b;
-            graphObject.RegisterCompleteObjectUndo("Connect Edge");
-            bool connected = Graph.Connect(output.slotReference, input.slotReference) != null;
-            nextUpdate = 0;
+            bool connected = false;
+            EditTopology("Connect Edge", () => connected = Graph.Connect(output.slotReference, input.slotReference) != null);
             return connected;
         }
 

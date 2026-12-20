@@ -118,6 +118,7 @@ namespace DCFApixels.WhimShader
 
         void OnDestroy()
         {
+            ReleaseTopology();
             ReleaseUniforms();
             ReleaseMoves();
             if (graphObject != null) DestroyImmediate(graphObject);
@@ -128,6 +129,7 @@ namespace DCFApixels.WhimShader
             assetPath = AuthoringPath;
             if (string.IsNullOrEmpty(assetPath) || !File.Exists(assetPath)) return;
             DisposeView();
+            ReleaseTopology();
             ReleaseUniforms();
             ReleaseMoves();
             if (graphObject != null) DestroyImmediate(graphObject);
@@ -261,6 +263,7 @@ namespace DCFApixels.WhimShader
                 var catalog = BuildCatalog();
                 BindClipboard();
                 BindMoves();
+                BindTopology();
                 RefreshNotes();
                 settingsPanel = new VisualElement();
                 settingsPanel.style.flexGrow = 1;
@@ -400,13 +403,18 @@ namespace DCFApixels.WhimShader
 
         void OnUndoRedo()
         {
+            // Process each topology record even if several Undo commands run
+            // before the next frame. The view and preview work stays batched.
+            if (graphObject != null && !graphObject.wasUndoRedoPerformed && topologyHistory != null && topologyHistory.Pending)
+                topologyHistory.Restore(Graph, false);
             restoreUniforms = uniformHistory.Count != 0;
             nextUpdate = nextEdit = 0;
         }
 
         void FlushHistory()
         {
-            if (graphObject == null || !(graphObject.wasUndoRedoPerformed || restoreUniforms || moveHistory != null && moveHistory.Pending)) return;
+            if (graphObject == null || !(graphObject.wasUndoRedoPerformed || restoreUniforms ||
+                topologyHistory != null && topologyHistory.Pending || moveHistory != null && moveHistory.Pending)) return;
             nextUpdate = nextEdit = 0;
             Update();
         }
@@ -508,6 +516,12 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.RefreshInspectables();
                 RefreshReplacedGraph(refreshInputs: false);
                 historyTiming?.Panels();
+            }
+            if (topologyHistory != null && topologyHistory.Pending)
+            {
+                topologyHistory.Restore(Graph, undo);
+                CoalesceGraphNotifications();
+                historyTiming?.Model();
             }
             if (restoreUniforms)
             {

@@ -353,6 +353,16 @@ namespace DCFApixels.WhimShader
                 text += (entry.source?.Length ?? 0) * 2L;
             }
             foreach (var pair in spareTargets) owned += Size(pair.raw) + Size(pair.display);
+            long cachedBytes = 0;
+            foreach (var item in programs)
+            {
+                if (item.shader == null || !resources.Add(item.shader))
+                    throw new InvalidOperationException("Invalid ownership of cached preview program.");
+                text += item.source.Length * 2L;
+                cachedBytes += item.bytes;
+            }
+            if (programs.Count > ProgramLimit || cachedBytes > ProgramByteLimit || cachedBytes != programBytes)
+                throw new InvalidOperationException("Preview program cache exceeded its budget.");
             if (resident > visible + 2 * RecentLimit || spareTargets.Count > SpareLimit)
                 throw new InvalidOperationException("Offscreen cache exceeded its budget.");
             var manager = editor.previewManager;
@@ -367,6 +377,7 @@ namespace DCFApixels.WhimShader
             tracked.RemoveWhere(o => o == null);
             tracked.UnionWith(resources);
             return new { visible, resident, spare = spareTargets.Count, reused = ReusedPairs, nativeCount, native, owned, text,
+                cachedPrograms = programs.Count, cachedBytes, hits = ProgramHits,
                 resources = resources.Sum(o => Profiler.GetRuntimeMemorySizeLong(o)),
                 unityAllocated = Profiler.GetTotalAllocatedMemoryLong(), managedUsed = Profiler.GetMonoUsedSizeLong() };
         }

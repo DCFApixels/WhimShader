@@ -124,6 +124,7 @@ namespace DCFApixels.WhimShader
             presentation.PreviewRemoved += RemoveNode;
             SynchronizePresentations();
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
+            WhimShaderFunctionImports.SourceChanged += QueueSourceChange;
             EditorApplication.quitting += Dispose;
             SynchronizeNodes(true);
             RefreshSettings();
@@ -438,6 +439,8 @@ namespace DCFApixels.WhimShader
         void ReleaseEntry(Entry entry)
         {
             dirtyDependencies.Remove(entry);
+            if (!ReferenceEquals(graph.GetNodeFromId(entry.node.objectId), entry.node))
+                RetireProgram(entry);
             entry.Dispose();
         }
 
@@ -490,6 +493,7 @@ namespace DCFApixels.WhimShader
             updating = true;
             try
             {
+                CheckProgramSources();
                 bool structure = graph.addedNodes.Any() || graph.removedNodes.Any();
                 if (reconcile)
                 {
@@ -726,8 +730,9 @@ namespace DCFApixels.WhimShader
                     if (buildBudget == 0) { entry.Pending(); NextDelay = 0; return; }
                     entry.codeDirty = false;
                     entry.error = null;
-                    buildBudget--;
+                    int submitted = ShaderBuildCount;
                     BuildShader(entry);
+                    if (ShaderBuildCount != submitted) buildBudget--;
                 }
                 if (validationGuard?.Stopped == true || !string.IsNullOrEmpty(entry.error)) return;
                 Material material = entry.material;
@@ -834,7 +839,14 @@ namespace DCFApixels.WhimShader
             try
             {
                 ShaderUtil.allowAsyncCompilation = true;
-                if (entry.shader == null)
+                var cached = TakeProgram(source, entry.isFinal);
+                RetireProgram(entry);
+                if (cached != null)
+                {
+                    entry.ReleaseShader();
+                    entry.shader = cached;
+                }
+                else if (entry.shader == null)
                 {
                     entry.shader = ShaderUtil.CreateShaderAsset(source, false);
                     entry.shader.hideFlags = HideFlags.HideAndDontSave;
@@ -865,6 +877,13 @@ namespace DCFApixels.WhimShader
                     }
                 }
                 if (validationGuard?.Stopped == true) return;
+                if (cached != null && ShaderUtil.IsPassCompiled(entry.material, entry.compilePass))
+                {
+                    entry.buildingRevision = entry.codeRevision;
+                    entry.source = source;
+                    ProgramHits++;
+                    return;
+                }
                 ShaderUtil.CompilePass(entry.material, entry.compilePass);
                 // A URP renderer may request depth on its first draw. Queue these
                 // variants behind forward rather than compiling inside Camera.Render.
@@ -883,7 +902,9 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             disposed = true;
+            ClearPrograms();
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
+            WhimShaderFunctionImports.SourceChanged -= QueueSourceChange;
             EditorApplication.quitting -= Dispose;
             foreach (var node in watched) node.UnregisterCallback(OnModified);
             watched.Clear();

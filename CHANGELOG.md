@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Undo and Redo now restore ungrouped node positions and built-in numeric parameter defaults in place. Changes to groups, contexts and connections keep Unity's full graph history. Restoring a graph can reuse parameter controls from native categories and defer updates to hidden panels.
+- Undo and Redo now update changed connections and restore supported ungrouped calculation nodes without replacing unrelated views. Complex selections still use native graph history.
+- Each preview window can reuse up to six completed shaders after a rewire, deletion or history change. The cache checks the generated source and pass and retains no extra render textures.
+- Importing an HLSL file now invalidates only the previews and cached shaders that depend on it. The check follows nested includes and handles moves and deletions.
+- Light now compares four alternating wire edits, tracks cached shader memory and checks that restored ports and their neighbors survive repeated Undo. It also checks direct and nested HLSL changes, unrelated imports and reconnecting a branch after its include changed.
+
+- Undo and Redo now restore ungrouped node positions and built-in numeric parameter defaults in place. Changes to groups and contexts keep Unity's full graph history. Restoring a graph can reuse parameter controls from native categories and defer updates to hidden panels.
 - Added [tagged HLSL functions](README.md#hlsl-function-catalog) to **Nodes**, **Create Node**, wire searches, **Replace Node** and the authoring API. Use `// @whimshader-node Category/Name` above a function. The catalog reindexes changed libraries and each node retains its own file binding and ports.
 - Extended the [guarded Light benchmark](Documentation~/Performance.md#light-measurements-for-local-undo-and-the-function-catalog) to check GraphView moves, unnecessary view rebuilds, mixed Undo groups and creating, undoing and redoing a node from an HLSL file.
 

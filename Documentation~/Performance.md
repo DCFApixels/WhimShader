@@ -28,11 +28,58 @@ For a lightweight check, `-Check Graph` validates the graph model and generates 
 
 For the move, Undo and Redo, the same static previews stay visible. The check sends the move through GraphView's normal change callback and compares model and view positions. It requires zero new shader generations, shader builds, raw renders, display renders, parameter panel rebuilds, binding refreshes and dependency rebuilds across each of those steps.
 
-After the original 13 samples, Light imports an isolated HLSL library in the fixture directory. It checks marked functions, hidden helpers, duplicate menu paths, inferred ports, warm search and creation from a wire. The new output drives a visible branch outside the final output. Undo must restore the original pixels and Redo must reproduce the changed branch. Discovery timings and this cycle are recorded separately under `hlsl`. Comparisons against older baselines use the common 152 pixel hashes. Pairs of extended reports compare 182. A resumed run repeats the HLSL probe in the new temporary directory.
+Rewiring goes through the window's port connection handler. Light deletes the selected Sine node and connects the bypass in one Undo group. After the original 13 samples it alternates the input of `weight0.A` between `abs0` and `noise0` four times. Both visits to each configuration must reproduce the same raw and displayed pixels. The `alternating` array is measured separately and ends at the deletion checkpoint.
 
-Changing a numeric default, undoing and redoing it must keep the original Inspector field and shader bindings. The affected previews update their pixels. Finally, with rendering suspended, a single Undo group combines a value change, node move and parameter group creation. Light verifies the three changes after both Undo and Redo and records `mixedHistory`.
+Light then imports an isolated HLSL library in the fixture directory. It checks marked functions, hidden helpers, duplicate menu paths, inferred ports, warm search and creation from a wire. The new output drives a visible branch outside the final output. Undo must restore the original pixels and Redo must reproduce the changed branch. Discovery timings and this cycle are recorded separately under `hlsl`.
+
+The `imports` sequence creates an unrelated file, includes it from the library, edits the relative include and repeats the edit while the consuming branch is disconnected. Reconnecting must reproduce the updated branch. The final preview stays identical throughout. Comparisons use 152 shared hashes, 182 with the HLSL cycle, 222 with alternating wires as well and 282 with the import sequence. A resumed run repeats the probes in the new temporary directory.
+
+Changing a numeric default, undoing and redoing it must keep the original Inspector field and shader bindings. The affected previews update their pixels. Finally, with rendering suspended, a single Undo group combines a value change, node move and parameter group creation. Light verifies the three changes after both Undo and Redo, repeats a deletion and checks the identity of an unaffected neighbor before recording `mixedHistory`.
+
+#### Restoring topology and compiled previews
+
+WhimShader keeps the endpoint IDs of the graph's wires and serializes only the deleted nodes into the local Undo record. It reconciles the restored connections by node ID and slot ID. Local deletion covers ungrouped CodeFunction nodes, Multiply, Split, Swizzle, UV, Gradient Noise, Simple Noise and Voronoi. Other selections, including groups and Sub Graphs, keep the native restore path.
+
+Each preview service owns at most six idle shaders. The combined UTF-16 source size and Unity's reported native shader size at insertion are limited to 2 MiB. This estimate excludes driver allocations. The external RAM, commit and VRAM monitor remains necessary. The shader cache retains no materials or render targets. It protects the most recent final shader when evicting node variants and clears on disposal. A hit requires identical generated code and an already compiled pass on a fresh material. Source generation, parameter binding and rendering still run. Light reports cumulative `memory.hits`, the idle `cachedPrograms` and `cachedBytes`, and tracks shader destruction on close.
+
+The importer queues changed paths for each open window. Before the next preview update, the window checks the generated text of each resident and idle shader. It follows literal `#include` and `#include_with_pragmas` directives, resolving relative paths from the parent header. Shared headers are read once per batch. The traversal treats stock Unity libraries as independent of project files. Unreadable or oversized headers invalidate their consumers conservatively.
 
 Light exercises interactive correctness at a small scale. Keep the existing 100, 300 and 500 node benchmarks for scaling and the full History run for isolation between documents.
+
+#### Light measurements for HLSL imports
+
+These measurements cover the baseline only. The selective invalidation change compiled successfully, but the Unity connection check timed out before the second Light run started. The timing and build counts after the change remain unverified.
+
+The regression baseline used the six-program cache with global invalidation, Unity 6000.7.0a6, RTX 5060 and 32 nodes. One guarded run completed with no retained preview resources. The four file operations below include synchronous Unity import in the elapsed time. The connection row starts after importing the test library. The final output does not depend on this library.
+
+| Operation | All visible previews (ms) | Shader builds | Raw draws |
+| --- | ---: | ---: | ---: |
+| Connect the imported function | 752.71 | 5 | 5 |
+| Import an unrelated header | 969.72 | 5 | 5 |
+| Edit the directly referenced library | 542.49 | 5 | 5 |
+| Edit its relative include | 627.05 | 5 | 5 |
+| Edit the include while disconnected | 572.69 | 5 | 5 |
+
+The baseline spent 534.38 ms of the unrelated case inside the file edit and Unity import itself. Use the generation, build and draw counters to distinguish preview work from import time. Minimum free RAM, commit and VRAM were 6807, 10697 and 4215 MiB.
+
+#### Light measurements for topology history and shader reuse
+
+One guarded run per version on Unity 6000.7.0a6, GeForce RTX 5060, 32 nodes. The baseline used the editor from `e326c75` with the extended Light fixture. Both runs started from scratch and completed with zero tracked preview resources after closing. All 222 raw and display hashes matched. The final run also checked two successive restorations of a deleted node and the identity of a neighboring view.
+
+| Operation | Final preview (ms) | All visible previews (ms) | Shader builds |
+| --- | ---: | ---: | ---: |
+| Rewire | 239.67 → 238.11 | 475.68 → 494.30 | 3 → 3 |
+| Undo rewire | 406.82 → 176.68 | 631.51 → 333.31 | 3 → 3 |
+| Redo rewire | 392.59 → 62.27 | 617.58 → 62.29 | 3 → 0 |
+| Delete and bypass | 271.38 → 261.04 | 516.17 → 516.76 | 3 → 3 |
+| Undo deletion | 488.27 → 34.94 | 652.32 → 223.76 | 4 → 2 |
+| Redo deletion | 419.30 → 34.72 | 627.83 → 34.74 | 3 → 0 |
+| Four alternating rewires, total | 588.69 → 298.96 | 1030.33 → 770.32 | 12 → 3 |
+| First edit after HLSL library import | 77.12 → 373.13 | 336.60 → 631.86 | 1 → 5 |
+
+Rewire Undo and Redo each refreshed 3 views and 3 dependency sets, down from 39 and 31. The first alternating rewire submitted all three builds. The last three reused all nine programs and reached the final image in 15.55–16.97 ms each. The source import invalidated active shaders as well as idle cache entries, adding four builds in the HLSL probe.
+
+The largest sampled idle cache held six shaders and 1,123,220 bytes including source. Render target storage matched at every step and peaked at 1,754,184 bytes. Unity's reported preview resource peak rose from 2.29 to 3.07 MiB. Editor-wide allocated memory started at different levels (1306.6 and 1553.9 MiB) and rose by 9.1 and 16.3 MiB respectively to the sampled peaks. Minimum free RAM / commit / VRAM in MiB was 8216 / 11217 / 4041 before and 7895 / 11011 / 4412 after.
 
 #### Light measurements for local Undo and the function catalog
 
@@ -52,6 +99,8 @@ The separate library probe indexed three marked functions in 10.91 ms. Menu cons
 ### Checkpoints
 
 Light and History write a JSON report under `Temp/WhimShader/Benchmarks` after each completed phase and verified edit/Undo/Redo cycle. A report is marked complete only after cleanup. `Tests~/CompareStructure.ps1` rejects incomplete reports and comparisons between Light and other fixtures.
+
+Use `Tests~/CompareStructure.ps1 -Before $before -After $after -CheckImportWork` to check the Light import work budget on the new result. An unrelated import or a change confined to idle programs must generate, build and draw zero previews. The first HLSL connection, direct edit, nested edit, disconnect and reconnect may each update at most one preview.
 
 After an explicit decision to continue a stopped run, add `-Resume <checkpoint-id>` to the same guarded command. The 32-character ID is printed at launch and appears in the report file name. A preflight refusal creates no checkpoint. The launcher always checks memory again. The Editor requires the same profile, graph size, assembly, Unity version, graphics device and display density. It rebuilds the fixture, reapplies completed edits without drawing, and checks the last saved pixels before measuring new work. A new report preserves the previous checkpoint. Use fresh runs for timing comparisons because resumed reports combine samples from different sessions. Unity may remove Temp on restart.
 

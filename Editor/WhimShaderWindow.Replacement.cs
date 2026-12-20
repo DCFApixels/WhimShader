@@ -25,6 +25,7 @@ namespace DCFApixels.WhimShader
             var target = evt.target as VisualElement;
             if (TryInputMenu(evt, target)) return;
             if (TryNoteMenu(evt, target)) return;
+            UseLocalDelete(evt.menu);
             var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
             if (view is not IShaderNodeView shader || !CanReplace(shader.node)) return;
             var node = shader.node;

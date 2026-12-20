@@ -133,12 +133,28 @@ namespace DCFApixels.WhimShader
 
     internal sealed class WhimShaderFunctionImports : AssetPostprocessor
     {
+        internal static event Action<string> SourceChanged;
+
         static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
         {
-            WhimShaderFunctionCatalog.Invalidate(imported);
-            WhimShaderFunctionCatalog.Invalidate(deleted);
-            WhimShaderFunctionCatalog.Invalidate(moved);
-            WhimShaderFunctionCatalog.Invalidate(movedFrom);
+            Notify(imported);
+            Notify(deleted);
+            Notify(moved);
+            Notify(movedFrom);
+        }
+
+        static void Notify(string[] paths)
+        {
+            WhimShaderFunctionCatalog.Invalidate(paths);
+            if (SourceChanged == null) return;
+            foreach (string path in paths)
+                switch (Path.GetExtension(path).ToLowerInvariant())
+                {
+                    case ".hlsl": case ".cginc": case ".hlsli": case ".cg": case ".glslinc": case ".inc": case ".h":
+                    case ".shader": case ".compute": case ".shadersubgraph": case ".shadergraph":
+                        SourceChanged?.Invoke(path);
+                        break;
+                }
         }
     }
 }
