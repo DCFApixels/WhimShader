@@ -23,9 +23,12 @@ namespace DCFApixels.WhimShader
         void ReplacementMenu(ContextualMenuPopulateEvent evt)
         {
             var target = evt.target as VisualElement;
+            RerouteMenu(evt, target);
+            RenameConversionCommands(evt.menu);
             if (TryInputMenu(evt, target)) return;
             if (TryNoteMenu(evt, target)) return;
             UseLocalDelete(evt.menu);
+            SwitcherMenu(evt, target);
             var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
             if (view is not IShaderNodeView shader || !CanReplace(shader.node)) return;
             var node = shader.node;

@@ -214,9 +214,12 @@ namespace DCFApixels.WhimShader
                 {
                     var dependency = queue.Dequeue(); if (!relevant.Add(dependency.objectId)) continue;
                     foreach (var input in dependency.GetInputSlots<MaterialSlot>())
+                    {
+                        if (dependency is WhimShaderSwitcherNode sw && input.id != sw.Selected) continue;
                         foreach (var edge in graph.GetEdges(input.slotReference)) queue.Enqueue(edge.outputSlot.node);
+                    }
                 }
-                var generator = new Generator(graph, probe, GenerationMode.Preview, "Hidden/WhimShader/FunctionCheck");
+                var generator = WhimShaderSwitcherNode.Generate(graph, probe, GenerationMode.Preview, "Hidden/WhimShader/FunctionCheck");
                 if (graph.messageManager.HasSeverity(relevant.Contains, ShaderCompilerMessageSeverity.Error) || generator.allGeneratedShaders.Any(s => !string.IsNullOrEmpty(s.errorMessage)))
                     throw new FormatException("Shader Graph rejected the function or its input dependencies. Check the function signature, port names and upstream nodes.");
                 shader = ShaderUtil.CreateShaderAsset(generator.generatedShader, false);

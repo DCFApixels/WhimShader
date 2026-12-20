@@ -19,6 +19,7 @@ namespace DCFApixels.WhimShader
     internal sealed partial class WhimShaderPreviewService : IDisposable
     {
         internal ValidationMemoryGuard validationGuard;
+        readonly HashSet<WhimShaderSwitcherNode> switchers = new();
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
         readonly GraphData graph;
@@ -55,6 +56,7 @@ namespace DCFApixels.WhimShader
         internal GraphData Graph => graph;
         internal GraphEditorView Editor => editor;
         internal int BindingRefreshes => presentation.BindingRefreshes;
+        internal IReadOnlyList<WhimShaderSwitcherView> SwitcherViews => presentation.switcherViews;
         internal int DependencyBuilds { get; private set; }
         internal int Generations { get; private set; }
         internal int ShaderBuildCount { get; private set; }
@@ -228,6 +230,7 @@ namespace DCFApixels.WhimShader
             {
                 ReleasePlaceholder(manager.GetPreviewRenderData(node));
                 if (!watched.Add(node)) return;
+                if (node is WhimShaderSwitcherNode sw) switchers.Add(sw);
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
             }
@@ -235,6 +238,7 @@ namespace DCFApixels.WhimShader
             void Forget(AbstractMaterialNode node)
             {
                 if (!watched.Remove(node)) return;
+                if (node is WhimShaderSwitcherNode sw) switchers.Remove(sw);
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
                 StructureChanged(node);
@@ -350,11 +354,21 @@ namespace DCFApixels.WhimShader
             {
                 if (watched.Contains(edge.outputSlot.node)) edits.Add(edge.outputSlot.node);
                 if (!watched.Contains(edge.inputSlot.node)) return;
+                if (edge.inputSlot.node is WhimShaderSwitcherNode sw && edge.inputSlot.slotId != sw.Selected) return;
                 edits.Add(edge.inputSlot.node);
                 affected.Add(edge.inputSlot.node);
             }
             foreach (var edge in graph.removedEdges) Touch(edge);
             foreach (var edge in graph.addedEdges) Touch(edge);
+            if (switchers.Count != 0)
+            {
+                // Even for a disconnect the consumer belongs to the old active path.
+                foreach (var entry in entries.Values)
+                    if (entry.dependencies.Overlaps(affected)) Rewire(entry);
+                if (final.dependencies.Overlaps(affected)) Rewire(final);
+                if (graph.isSubGraph) settingsDirty = true;
+                return;
+            }
             PreviewManager.PropagateNodes(affected, PreviewManager.PropagationDirection.Downstream, affected);
             bool reachesOutput = false;
             foreach (var node in affected)
@@ -484,7 +498,8 @@ namespace DCFApixels.WhimShader
                 foreach (var block in graph.GetNodes<BlockNode>()) dependencies.Add(block);
             else if (entry.node != null) dependencies.Add(entry.node);
             // Use the same implicit custom-interpolator links as native compilation.
-            PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
+            using (switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers))
+                PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
             entry.timed = false;
             foreach (var node in dependencies)
                 if (node.RequiresTime()) { entry.timed = true; break; }
@@ -821,6 +836,7 @@ namespace DCFApixels.WhimShader
             string source;
             using (WhimShaderPerformance.MeasureStage(graph, Stage.Generate))
             {
+                using var activeInputs = switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers);
                 var generated = new Generator(graph, root, GenerationMode.Preview,
                     "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final"), humanReadable: adapt);
                 source = generated.generatedShader;
@@ -917,6 +933,7 @@ namespace DCFApixels.WhimShader
             EditorApplication.quitting -= Dispose;
             foreach (var node in watched) node.UnregisterCallback(OnModified);
             watched.Clear();
+            switchers.Clear();
             if (presentation != null)
             {
                 presentation.PresentPreview = null;

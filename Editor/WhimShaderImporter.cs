@@ -40,9 +40,13 @@ namespace DCFApixels.WhimShader
                 WhimLutGraphProperties.BakeForImport(graph, context);
                 var layout = WhimShaderMaterialMetadata.BakeMetadata(graph, context);
                 string name = "WhimShader/" + Path.GetFileNameWithoutExtension(context.assetPath);
-                var generator = new Generator(graph, graph.outputNode, GenerationMode.ForReals, name, assetCollection: dependencies);
+                // Additional passes are generated during enumeration.
+                GeneratedShader[] shaders;
+                using (new WhimShaderSwitcherNode.ActiveInputs(graph))
+                    shaders = new Generator(graph, graph.outputNode, GenerationMode.ForReals, name,
+                        assetCollection: dependencies).allGeneratedShaders.ToArray();
                 Shader main = null;
-                foreach (var generated in generator.allGeneratedShaders)
+                foreach (var generated in shaders)
                 {
                     string code = generated.codeString;
                     bool Used(string id) => graph.GetNodeFromId(id)?.wasUsedByGenerator ?? false;

@@ -20,35 +20,29 @@ namespace DCFApixels.WhimShader
         // thumbnails here: compact icons, category colors and node identities stay intact.
         internal static string ResolveKind(string kind) => kind switch
         {
-            // Texture resources and reads share the same reference landscape.
-            "SampleReflectedCubemap" or "SampleVirtualTexture" or "SampleElementTexture" => "SampleTexture",
-            "Texture2DAsset" or "Texture2DArrayAsset" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
-            "URPSampleBuffer" or "FilterInput" or "SceneColor" or "TerrainTexture" or
-            "Self" or "LightTexture" or "Preview" => "SampleInput",
+            // Texture nodes that share the reference landscape.
+            "SampleElementTexture" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
+            "URPSampleBuffer" or "FilterInput" or "Self" => "SampleInput",
             "FilterTexelSize" or "ElementTextureSize" or "Size" => "TextureSize",
 
-            // Value, coordinate and matrix families.
-            "Integer" or "Slider" or "Parameter" => "Value",
-            "Matrix2x2" or "Matrix3x3" or "Matrix4x4" or "TransformationMatrix" => "MatrixConstruction",
-            "Gradient" or "DefaultGradient" => "SampleGradient",
-            "Color" or "VertexColor" or "ElementTint" => "MixColor",
-            "InstanceID" or "VertexID" or "EyeIndex" or "SliceIndex/CubemapFace" => "InstanceIndex",
+            // Values and coordinates.
+            "Parameter" => "Value",
+            "DefaultGradient" => "SampleGradient",
+            "Color" or "ElementTint" => "MixColor",
+            "SliceIndex/CubemapFace" => "SliceIndexCubemapFace",
             "ElementLayoutUV" or "ElementTextureUV" or "NormalizeFilterUV" => "UV",
             "ParticleTexcoords" or "Texcoords" => "UV",
             "Transforms" => "Transform",
             "AnimFrame" or "FlipbookBlending" => "Flipbook",
 
             // Equivalent operations, or the closest visual example of their family.
-            "NormalFromHeight" or "NormalFromTexture" => "HeightToNormal",
             "ColorspaceConversion" => "ConvertColor",
-            "Flip" => "Negate",
             "ElementOpacity" => "SetAlpha",
             "Rotate" => "TransformUV",
             "TilingAndOffset" => "TileUV",
             "Spherize" => "BulgePinch",
             "SplitTextureTransform" => "Split",
-            "Dropdown" or "Keyword" or "RenderTypeBranch" => "Switch",
-            "BranchOnInputConnection" => "Select",
+            "RenderTypeBranch" => "Switch",
             "Polygon" => "Shape",
             "MainLightDirection" => "LightDirection",
 

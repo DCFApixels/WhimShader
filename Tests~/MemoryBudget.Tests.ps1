@@ -9,7 +9,7 @@ function Assert-WhimShaderRejected([scriptblock]$Read, [string]$Reason) {
     }
     throw "Expected refusal for $Reason"
 }
-foreach ($mode in 'Budget','Graph','Light','History') {
+foreach ($mode in 'Budget','Graph','Switcher','Wires','Light','History') {
     $limits = Get-WhimShaderMemoryLimits $mode
     $ram, $commit, $gpu = if ($mode -eq 'History') { 5120,6144,3072 } else { 3072,3072,1536 }
     $memory = @{ AvailableMBytes = $ram; CommittedBytes = 48GB - $commit * 1MB; CommitLimit = 48GB }
@@ -116,4 +116,4 @@ Assert-WhimShaderMonitor 'stale' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'future' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'lost' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'blocked' 'Memory telemetry missing.*Unity cleanup has not been confirmed. Do not retry.'
-'Passed 24 synthetic memory checks and 18 monitor scenarios.'
+'Passed 34 synthetic memory checks and 18 monitor scenarios.'

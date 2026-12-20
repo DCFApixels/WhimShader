@@ -1,5 +1,5 @@
 // Offline artwork for WhimShader. Run with Node and sharp installed outside Unity.
-// Keep the WhimTex atlas independent so it can be updated byte-for-byte.
+// Read SampleTexture from the bundled Catalog atlas. Only WhimShader.png/json are written.
 'use strict';
 const sharp = require('sharp');
 const fs = require('node:fs');
@@ -55,6 +55,112 @@ tile('ChannelMask',repeat(4,i=>{
         rect(23,y,7,4.2,i===1?muted:ink)+(i===1?stroke('M14 11l4 4m0-4-4 4',gold,1.65):stroke('M14 '+(y+2)+'h4',ink,2));
 }));
 
+function controls() {
+    tile('Switcher',repeat(3,i=>{
+        const y = 5.6+i*10.4, active = i===1;
+        return dot(6.5,y,4.38,active?cyan:'#93a8bd')+dot(6.5,y,2.78,bg)+
+            (active?dot(6.5,y,1.88,ice):'')+rect(14.1,y-1.45,15,2.9,active?cyan:'#7993ac',1.45);
+    }));
+    tile('Dropdown',rect(1.5,1.95,29,10.9,cyan,1.95)+rect(3.2,3.55,25.6,7.65,bg,1)+
+        rect(5.6,6.3,10.7,2.15,ice,.9)+shape('M18.4 5.1H26.8L22.6 9.8Z',cyan)+
+        rect(1.5,14.3,29,15.75,'#405469',1.75)+rect(1.5,14.3,29,7.9,'#147e99',.85)+
+        stroke('M6 18.36H19.2M6 25.88H24.35',ice,2.2));
+    tile('Keyword',stroke('M12.8 4L8.5 28M23.5 4L19.2 28M5.1 11.85H28.4M3.6 20.15H26.9',gold,3.57));
+    const plug = stroke('M-7 16H6','#95a9bc',3.3)+rect(2,13,5,6,'#8faec2',1)+
+        stroke('M11.3 12.85H17.75M11.3 19.15H17.75',gold,2.15)+
+        shape('M5 13.5Q5 10.1 8.7 10.1H12.2V21.9H8.7Q5 21.9 5 18.5Z',cyan)+rect(10.65,8.65,2.85,14.7,cyan,1.1);
+    const socket = stroke('M26 16H40','#95a9bc',3.3)+
+        shape('M21.5 9.55H24Q28.8 9.55 28.8 14V18Q28.8 22.45 24 22.45H21.5Z',ice)+rect(20.65,8.45,2.9,15.1,cyan,1.2);
+    tile('BranchOnInputConnection',group('rotate(-45 16 16) translate(-4.85 -4.85) scale(1.303)',plug+socket));
+}
+
+function identifiers() {
+    const vertex = x=>dot(x,26.8,3.65,bg)+dot(x,26.8,2.8,ice);
+    tile('VertexID',shape('M3.95 26.8L16 5.7L28.05 26.8Z','#334253','#8db4cd',2.1)+
+        vertex(3.95)+vertex(28.05)+dot(16,5.7,6.2,bg)+dot(16,5.7,4.94,gold));
+
+    function cube(x,y,scale,[top,left,right],gap=0) {
+        return group('translate('+x+' '+y+') scale('+scale+')',
+            shape('M0 -14L12.7 -7V7L0 14L-12.7 7V-7Z',bg,bg,gap)+
+            shape('M0 0L-12.7 -7 0 -14 12.7 -7Z',top)+
+            shape('M0 0L-12.7 -7V7L0 14Z',left)+shape('M0 0L12.7 -7V7L0 14Z',right));
+    }
+    const plain = ['#b5c7d8','#6584a3','#3c536e'], selected = ['#ffe38b','#ffae47','#e47029'];
+    tile('InstanceID',cube(16,8.75,.552,plain,4.5)+cube(23.8,22.4,.56,plain,4.3)+cube(8.2,22.4,.56,selected,4.3));
+    tile('EyeIndex',shape('M1.1 8.25H30.9V20.45Q30.9 23.66 27.8 23.66H20Q18.4 23.66 17.65 21L16.95 18.8'+
+        'Q16 16.3 15.05 18.8L14.35 21Q13.6 23.66 12 23.66H4.2Q1.1 23.66 1.1 20.45Z',ice)+
+        rect(3.2,10.7,10.2,10.55,'#fa4354',1.3)+rect(18.6,10.7,10.2,10.55,'#22c5ed',1.3)+
+        stroke('M4.9 14.9L7.2 12.55M20.26 14.9L22.56 12.55','#ffffff82',1.4));
+    tile('SliceIndexCubemapFace',cube(16,16,1.045,['#a5c5df','#46617e','#ffb04c'])+
+        stroke('M16 16L2.68 8.68M16 16L29.32 8.68M16 16V30.7',bg,1.38));
+}
+
+function colorInputs() {
+    const {abs,atan2,hypot,max,min,PI,sqrt} = Math;
+    raster('ColorWheel',(x,y)=>{
+        const u = (x-16)/14.7, v = (y-16)/14.7, radius = hypot(u,v);
+        if (radius>=1) return rasterBackground;
+        const hue = atan2(-v,u)*3/PI+6.3, saturation = radius**.78;
+        return [0,4,2].map(k=>{
+            const channel = min(1,max(0,abs((hue+k)%6-3)-1));
+            return (1-(1-channel)*saturation)*255;
+        });
+    });
+    const points = [[16,4.5],[3.95,27.6],[28.05,27.6]], colors = [[255,67,80],[80,247,124],[66,122,255]];
+    raster('VertexColor',(x,y)=>{
+        for (let i=0; i<points.length; i++) {
+            const r = hypot(points[i][0]-x,points[i][1]-y);
+            if (r<3.71) return r<2.58?colors[i]:[233,246,255];
+        }
+        // Interpolate the three channels from the triangle's barycentric coordinates.
+        const [a,b,c] = points;
+        const top = (b[1]-y)/(b[1]-a[1]), right = ((x-b[0])-top*(a[0]-b[0]))/(c[0]-b[0]);
+        const left = 1-right-top;
+        if (min(top,right,left)<0) return rasterBackground;
+        return [top,left,right].map(v=>8+255*sqrt(v));
+    });
+
+    const palette = ['#142964','#175cba','#31bedd','#f38152','#ffad2d','#ffed8b'];
+    const band = (y,h)=>ramp('r',palette)+rect(0,y,32,h,ref('r'));
+    const stop = (x,i)=>group('translate('+x+' 21)',shape('M-3 7.4V2.95L0 0L3 2.95V7.4Z',palette[i],ice,1.25));
+    tile('Gradient',band(5,15)+stop(4,1)+stop(15.5,2)+stop(28,4));
+    const white = '#f4faff', cursor = 'M20.75 0V32';
+    tile('SampleGradientAtT',band(0,32)+stroke(cursor,bg,3.5)+stroke(cursor,white,1.57)+
+        dot(20.75,16,7.43,bg)+dot(20.75,16,6.17,white)+dot(20.75,16,4.26,'#fa903e'));
+    const width = 32/palette.length;
+    tile('SampleGradientLUT',band(2,14)+repeat(palette.length,i=>rect(i*width+.48,18,width-.96,12,palette[i])));
+}
+
+// Outlined glyphs keep small values independent of host fonts.
+function basicAndMatrix() {
+    tile('Integer',stroke('M1.9 12.7L5.3 9.9V22.3M1.9 22.3H8.55',cyan,2.08)+
+        stroke('M11.5 12.8C11.7 8.3 18.95 8.7 18.35 13C18 15.8 12.9 18 11.65 22.25H18.75',cyan,2.08)+
+        stroke('M22.5 10.92C26.15 8.06 30.7 10.15 29.2 13.8Q28.33 15.95 25.2 15.76C32 15.3 30.55 25.04 22.35 21.42',cyan,2.08));
+    tile('Slider',rect(1.45,14.15,29.1,3.7,'#56687b',1.85)+rect(1.45,14.15,17.98,3.7,cyan,1.85)+
+        dot(18.9,16,6.7,bg)+dot(18.9,16,5.55,ice)+dot(18.9,16,2.53,cyan));
+
+    const letters = ['M0 0L8 12M8 0L0 12','M0 0L4 6.5L8 0M4 6.5V12',
+        'M0 0H8L0 12H8','M0 0L2.3 12L5.3 4L8.2 12L10.45 0'];
+    const colors = [red,green,blue,ice];
+    function glyph(i,x,y,w,h,weight) {
+        return group('translate('+(x-w/2)+' '+(y-h/2)+') scale('+(w/(i===3?10.45:8))+' '+(h/12)+')',
+            stroke(letters[i],colors[i],weight));
+    }
+    tile('Vector2',repeat(2,i=>glyph(i,9.2+i*13.6,16,9.5,13.05,2.25)));
+    tile('Vector3',repeat(3,i=>glyph(i,5.94+i*10.06,16,6.83,12.2,2.25)));
+    tile('Vector4',repeat(4,i=>glyph(i,8.75+i%2*14.5,i<2?9.05:22.95,i===3?10.4:7.5,10.1,2.49)));
+
+    for (const n of [2,3,4]) {
+        const gap = n===4 ? 1.55 : 2, side = (25.6-(n-1)*gap)/n;
+        tile('Matrix'+n+'x'+n,repeat(n,i=>repeat(n,j=>
+            rect(3.2+j*(side+gap),3.2+i*(side+gap),side,side,i===j?cyan:'#4b637d',Math.min(side*.17,1.5)))));
+    }
+    tile('TransformationMatrix',shape('M1.5 17L15.5 9L30.5 16.5L16 25Z','#32485b','#7198b0',1.2)+
+        stroke('M6.2 14.45L21 22M10.9 11.7L25.6 19.3M6.45 19.6L20.5 11.55M11.2 22.2L25.5 14','#6284a1',.99)+
+        filledArrow(16,17,30,24.5,red,2.24,5.4,3.5)+filledArrow(16,17,2.6,25.4,green,2.24,5.4,3.5)+
+        filledArrow(16,17,16,1.4,blue,2.24,5.2,3.5)+dot(16,17,2,ice));
+}
+
 // Scene inputs.
 tile('Camera',shape('M18 13L29 6V26L18 19Z','#62452d',gold,1.5)+rect(2,9,15,14,cyan,2)+
     rect(4,11,11,10,muted,1)+rect(6,6,6,2,cyan,0.7)+dot(9.5,16,3,ice));
@@ -69,15 +175,17 @@ function mountains(colors) {
 const fog=ramp('mist',['#536b85','#c4e3ee'],true)+mountains([ref('mist'),'#ffdda3','#92b0bd','#577b88','#254356']);
 tile('Fog',fog+stroke('M1 19H18M7 23h24M0 27h16',ice,1.6));
 
-// Orthographic unit cube resting on y = -0.5. All three views use the same
-// intersections and framing. Tone the floor separately to retain the silhouette.
-function depthTiles() {
+// Scene Color and the three depth views share an orthographic cube on y = -0.5.
+function sceneTiles() {
     const {sin, cos, min, max, abs, exp, hypot, PI} = Math;
     const az = 44 * PI / 180, el = 29.5 * PI / 180;
     const cx = sin(az)*cos(el), cy = sin(el), cz = cos(az)*cos(el);
     const scale = 24.5 / (sin(az) + cos(az));
     const res = 256, raw = {width:res, height:res, channels:3};
     const depth = Buffer.alloc(res*res*3), fetch = Buffer.alloc(depth.length), diff = Buffer.alloc(depth.length);
+    const color = Buffer.alloc(depth.length);
+    const cubeFaces = [[255,216,126],[255,151,66],[184,73,35]];
+    const floorFar = [29,47,83], floorNear = [87,179,199];
     const clamp = x => min(1, max(0, x));
     const mix = (a,b,t) => a + (b-a)*clamp(t);
     const outline = [23,31,42], focus = [92,220,236], pixel = [255,188,105];
@@ -89,10 +197,16 @@ function depthTiles() {
         const tx = (.5-x)/cx, ty = (.5-y)/cy, tz = (.5-z)/cz;
         const floor = (-.5-y)/cy, front = min(tx,ty,tz);
         const cube = front >= max((-.5-x)/cx, floor, (-.5-z)/cz);
-        const distance = hypot(max(0,abs(x+cx*floor)-.5), max(0,abs(z+cz*floor)-.5));
+        const wx = x+cx*floor, wz = z+cz*floor;
+        const distance = hypot(max(0,abs(wx)-.5), max(0,abs(wz)-.5));
         const contact = exp(-12*distance), plane = clamp((floor+1.55)/2.75);
         const face = front === ty ? 33 : front === tz ? -9 : 5;
         const gray = cube ? 68 + 152*clamp((front+.45)/1.32) + face : 17 + 139*plane - 22*contact;
+
+        const albedo = cubeFaces[front===ty ? 0 : front===tz ? 1 : 2];
+        const shade = .85+.18*clamp(.79+.6*front);
+        const shadow = clamp((wx+.5)*19)*clamp((wz+.5)*19)*clamp((.5-wz)*12)*clamp((1.18-wx)*9);
+        const floorLight = 1-.34*exp(-9*distance)-.54*shadow;
 
         // Fetch marks a single sample. Difference highlights the zero-gap region.
         const dx = abs(px-21), dy = abs(py-18), r = max(dx,dy), w = min(dx,dy);
@@ -102,17 +216,21 @@ function depthTiles() {
         const base = cube ? gray*.68 : 17+61*plane;
         for (let c=0; c<3; c++) {
             const index = (j*res+i)*3+c;
+            const lit = cube ? albedo[c]*shade+(front===ty ? .04*255 : 0) :
+                mix(floorFar[c],floorNear[c],plane)*floorLight;
+            color[index] = Math.round(min(255,lit));
             depth[index] = Math.round(gray);
             fetch[index] = Math.round(r<1.05 ? pixel[c] : corner ? focus[c] :
                 border ? mix(gray,outline[c],.96) : gray);
             diff[index] = Math.round(mix(mix(base,glow[c],edge*1.55),highlight[c],edge**2.2));
         }
     }
-    art.set('SceneDepth', sharp(depth,{raw}));
-    art.set('FetchSceneDepth', sharp(fetch,{raw}));
-    art.set('SceneDepthDifference', sharp(diff,{raw}));
+    return {depth:sharp(depth,{raw}), fetch:sharp(fetch,{raw}), diff:sharp(diff,{raw}), color:sharp(color,{raw})};
 }
-depthTiles();
+const scene = sceneTiles();
+art.set('SceneDepth',scene.depth);
+art.set('FetchSceneDepth',scene.fetch);
+art.set('SceneDepthDifference',scene.diff);
 
 tile('TerrainProperties',ramp('terrain',['#8cbd82','#285f63'],true)+rect(0,0,32,32,ref('terrain'))+
     repeat(7,i=>'<g transform="translate(13 14) scale('+(0.25+i*0.29)+')">'+
@@ -295,11 +413,82 @@ async function textureDetails() {
     // Embed the corresponding sample directly from this bake, even on the first run.
     for (const [asset,sample] of [['Texture3DAsset','SampleTexture3D'],['CubemapAsset','SampleCubemap']]) {
         const icon = await art.get(sample).clone().resize(size,size).removeAlpha().png().toBuffer();
-        tile(asset,shape('M3.8 1.5H20.3L28 9.2V30.5H3.8Z',bg,'#b3c8dc',1.7)+
-            '<image xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="data:image/png;base64,'+
-            icon.toString('base64')+'" x="5.1" y="7.6" width="21.6" height="21.6"/>'+
-            shape('M20.25 1.6V9.3H27.9Z','#879eb2','#b3c8dc',1.35));
+        textureFile(asset,icon);
     }
+}
+
+function textureFile(asset,icon) {
+    tile(asset,shape('M3.8 1.5H20.3L28 9.2V30.5H3.8Z',bg,'#b3c8dc',1.7)+
+        '<image xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="data:image/png;base64,'+
+        icon.toString('base64')+'" x="5.1" y="7.6" width="21.6" height="21.6"/>'+
+        shape('M20.25 1.6V9.3H27.9Z','#879eb2','#b3c8dc',1.35));
+}
+
+async function catalogSample(kind) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(folder,'Catalog.json'),'utf8'));
+    const entry = manifest.entries.find(e=>e.kind===kind);
+    if (!entry) throw Error('Missing Catalog thumbnail: '+kind);
+    const atlas = sharp(path.join(folder,'Catalog.png'));
+    const {width,height} = await atlas.metadata();
+    const {uv} = entry;
+    return atlas.extract({
+        left:Math.round(width*uv.x), top:Math.round(height*(1-uv.y-uv.height)),
+        width:Math.round(width*uv.width), height:Math.round(height*uv.height)
+    }).removeAlpha().png().toBuffer();
+}
+
+async function textureAndScene() {
+    const landscape = (x,y,w,h)=>group('translate('+x+' '+y+') scale('+(w/20)+' '+(h/18)+')',picture);
+    textureFile('Texture2DAsset',await catalogSample('SampleTexture'));
+    const middle = 'M5.65 5H18.65L26.65 13V27H5.65Z', front = 'M2 8H15L23 16V30H2Z';
+    tile('Texture2DArrayAsset',group('translate(-.15 -.68)',
+        shape('M9 2H22L30 10V24H9Z',bg,cyan,1.5)+shape(middle,bg,bg,3)+shape(middle,bg,cyan,1.5)+
+        shape(front,bg,bg,3)+shape(front,bg,ice,1.5)+landscape(3.55,15.65,17.9,13)+
+        shape('M15 8V16H23Z',line,ice,1)));
+    tile('SampleVirtualTexture',rect(0,0,32,32,'#294b66')+dot(26.68,5.2,3.5,gold)+
+        shape('M0 26L9 8L20 32H0Z','#419494')+shape('M9 32L23 15L32 24V32Z','#69d2bc')+
+        stroke('M10.65 0V32M21.35 0V32M0 10.65H32M0 21.35H32',bg,1.35));
+    tile('Preview',rect(1,3,30,26,ice,2.15)+landscape(2.78,9.3,26.45,17.85)+
+        repeat(3,i=>dot(5+3.9*i,6.1,1.27,bg)));
+
+    const hill = shape('M0 0H16Q16 3 10 4C5 5 10 8 0 10Z','#476854')+
+        shape('M0 0H11C9 5 5 1 0 7Z','#98aba0')+shape('M0 0H6L0 3Z','#e2efe2');
+    const river = 'M23 -3C23.5 7 5 7 14.8 16.3C23.6 24.6 6.9 23.6 6 35';
+    tile('TerrainTexture',ramp('ground',['#789b4a','#538d4d','#21634b'],true)+rect(0,0,32,32,ref('ground'))+
+        shape('M0 26Q2 18 6 21C10 22 17 20 18 32H0Z','#91ab57')+
+        shape('M0 12Q8 10 6 16C6 18 9 20 7 22C5 20 3 25 0 24Z','#386542')+
+        shape('M32 7C29 5 28 8 25 10Q17 11 19 19L32 24Z','#326a4c')+
+        shape('M32 26Q25 26 28 32H32Z','#729a59')+hill+group('translate(32 32) rotate(180) scale(1.05 1.22)',hill)+
+        stroke(river,'#9bb461',13.4)+stroke(river,'#ebc387',9.6)+stroke(river,'#317598',6.7)+
+        stroke(river,'#2da6c4',5.35)+stroke(river,'#6cd7db',2.75));
+
+    const {abs,atan2,cos,exp,hypot,max,min,sqrt} = Math;
+    const clamp = t=>min(1,max(0,t));
+    const mix = (a,b,t)=>a.map((v,i)=>v+(b[i]-v)*clamp(t));
+    raster('LightTexture',(u,v)=>{
+        const r = hypot((u-16)/15,(v-16)/15), light = exp(-3.1*r*r);
+        let c = mix([16,21,29],[255,144,32],light*.88);
+        c = mix(c,[255,209,95],light*1.87-.42);
+        return mix(c,[255,255,235],light*1.73-1.08+.075);
+    });
+    // Reflect the landscape about a sphere and add a bright rim at grazing angles.
+    raster('SampleReflectedCubemap',(u,v)=>{
+        const x = (u-16)/14.4, y = (16-v)/14.4, r = x*x+y*y;
+        if (r>1) return rasterBackground;
+        const z = sqrt(1-r), rx = 2*x*z, ry = 2*y*z, rz = 2*z*z-1;
+        const a = atan2(rx,rz)/1.38;
+        let c = mix([213,244,255],[50,119,174],sqrt(clamp(ry)));
+        if (rz>0 && hypot(rx-.56,ry-.61)<.24) c = [255,188,85];
+        if (ry<max(.57-1.31*abs(a+.43),.25-1.1*abs(a-.82),.18-1.44*abs(a-1.32))) c = [29,125,146];
+        if (ry<.195-.84*abs(a-.34)) c = [91,194,169];
+        const water = -.24+.035*cos(a*5.8);
+        if (ry<water) c = ry>water-.045 ? [166,244,229] : mix([25,62,94],[72,162,155],-ry-.2);
+        if (ry<-.42) c = mix(c,[17,48,75],.54*(-ry-.42));
+        if (rz<-.05) c = mix(c,[39,58,94],-.83*rz);
+        c = mix(c,[251,253,255],.84*exp(-((x+.38)**2+(y-.63)**2)*33));
+        c = mix(c,[217,242,252],(1-z)**2.15);
+        return r>.93 ? mix(c,[199,233,248],.77) : c;
+    });
 }
 
 function anglesAndViews() {
@@ -323,6 +512,56 @@ function anglesAndViews() {
         dot(0,0,5.02,cyan)+dot(0,0,2.55,bg)+dot(1.8,-2.35,1.3,ice));
     tile('ViewDirection',eye(16,8,.97)+stroke('M10 22.6L16 17L22 22.6M10 29L16 23.5L22 29',gold,2.8));
     tile('ViewVector',eye(10,7.5,.8)+filledArrow(27,27,13.3,13.3,gold,3.1,7.4,5.3)+dot(27,27,3,ice));
+}
+
+function mathAndChannels() {
+    const trace = (d,width)=>stroke(d,'#1f4220',width+1.13)+stroke(d,'#7ded61',width);
+    const levels = ['#101216','#4a4c4f','#848588','#bcbec1','#f5f6f7'];
+    // Each half-unit interval of [-2, 2] has a constant result for all four rounding modes.
+    function stairs(fn,marks='') {
+        let bands = '', path = '', previous;
+        for (let i=0; i<8; i++) {
+            const value = fn(-2+(i+.5)/2), y = 16-value*6.82;
+            bands += rect(4*i,0,4,32,levels[value+2]);
+            if (i===0) path = 'M0 '+y;
+            else if (value!==previous) path += 'H'+(4*i)+'V'+y;
+            previous = value;
+        }
+        return bands+marks+trace(path+'H32',1.87);
+    }
+    const marker = (transform,color)=>group(transform,shape('M-1.5 -5H1.5V.4H4.55L0 6L-4.55 .4H-1.5Z',color,bg,1));
+    tile('Floor',stairs(Math.floor,marker('translate(6.8 8.4)',gold)));
+    tile('Ceiling',stairs(Math.ceil,marker('translate(25.2 23.6) scale(1 -1)',cyan)));
+    tile('Round',stairs(Math.round));
+    const towardZero = 'M16 2.65V10.65M12 6.65L16 10.65L20 6.65M16 29.35V21.35M12 25.35L16 21.35L20 25.35';
+    tile('Truncate',stairs(Math.trunc,stroke('M0 16H32M16 0V32','#22364173',1.05))+
+        stroke(towardZero,bg,3.7)+stroke(towardZero,ice,2));
+
+    tile('Flip',stroke('M1.3 16H30.7',line,1.42)+[red,green,blue].map((color,i)=>{
+        const x = 6+10*i;
+        return filledArrow(x,16,x,i===1?29.9:2.1,color,3.1,5.9,4.46);
+    }).join(''));
+    tile('Negate',ramp('gr',['#f4f4f4','#111111'])+rect(0,0,32,32,ref('gr'))+trace('M0 2L32 30',1.84)+
+        stroke('M18.8 7.5H28.7','#f4faff',2.75)+stroke('M3.25 24H13.25M8.25 19V29',bg,2.45));
+
+    // Draw each ramp and its trace between the same two discontinuities.
+    function periodic(cycles,phase,height,width,axis='') {
+        const tone = t=>{
+            const gray = Math.round(12+230*t);
+            return 'rgb('+gray+','+gray+','+gray+')';
+        };
+        let bands = '', path = '', start = 0;
+        for (let i=0; i<Math.ceil(cycles+phase); i++) {
+            const end = Math.min(32,(i+1-phase)*32/cycles);
+            const a = i===0?phase:0, b = Math.min(1,phase+end/32*cycles-i);
+            bands += ramp('w'+i,[tone(a),tone(b)])+rect(start,0,end-start,32,ref('w'+i));
+            path += (i===0?'M':'L')+start+' '+height(a)+'L'+end+' '+height(b);
+            start = end;
+        }
+        return bands+axis+trace(path,width);
+    }
+    tile('Fraction',periodic(1.22,.39,t=>30-28*t,1.78));
+    tile('SawtoothWave',periodic(3,.5,t=>16-14.02*(2*t-1),1.6,stroke('M0 16H32','#1523309e',1.22)));
 }
 
 function curvesAndColor() {
@@ -362,6 +601,71 @@ function curvesAndColor() {
         const rgb = y>27 ? [u,u,u] : y>26 ? [.12,.12,.12] :
             [0,4,2].map(k=>l+c*(clamp(abs((6*u+k)%6-3)-1)-.5));
         return rgb.map(v=>255*(1-v));
+    });
+}
+
+// Artistic / Normal uses one lighting model for six different height fields.
+function normalReliefs() {
+    const {abs,hypot,max,min,sqrt} = Math;
+    const clamp = x=>min(1,max(0,x));
+    const cap = (x,y,r)=>sqrt(max(0,r*r-x*x-y*y));
+    function ramp(distance,width) {
+        const t = clamp(distance/width);
+        return t*t*(3-2*t);
+    }
+    function relief(kind,height) {
+        raster(kind,(x,y)=>{
+            // Central differences in 32 px coordinates. Image Y points down.
+            const e = 1/16;
+            const dx = (height(x-e,y)-height(x+e,y))/(2*e);
+            const dy = (height(x,y+e)-height(x,y-e))/(2*e);
+            const length = hypot(dx,dy,1);
+            const nx = dx/length, ny = dy/length, nz = 1/length;
+            const light = .77+.37*clamp(-.49*nx+.64*ny+.58*nz);
+            const shine = 32*clamp(-.33*nx+.425*ny+.842*nz)**17;
+            return [.49+1.05*.53*nx,.48+1.05*.56*ny,.52+.485*nz].map(v=>v*255*light+shine);
+        });
+    }
+
+    relief('NormalFromHeight',(x,y)=>{
+        const radius = hypot(x-16,(y-16)*1.12);
+        return 2.3*(ramp(14.7-radius,3.4)+ramp(9.1-radius,3.2))+.6*cap(x-16,(y-16)*1.08,4.1);
+    });
+    relief('NormalFromTexture',(x,y)=>{
+        const border = min(29-y,x-1.55,30.45-x);
+        const back = min(y-(6.2+1.16*abs(x-8.8)),border);
+        const front = min(y-(12+.87*abs(x-21.4)),border);
+        return 3.25*ramp(max(back,front),2.3)+2.45*ramp(min(back,front),2.3)+.67*cap(x-23,y-7,4.65);
+    });
+    const ring = (x,y)=>ramp(3.55-abs(hypot(x,y)-6.5),3.35);
+    relief('NormalBlend',(x,y)=>3.5*(ring(x-10.55,y-13.35)+ring(x-21.45,y-18.65)));
+
+    const bars = [6.9,12.1,20.9];
+    relief('NormalStrength',(x,y)=>{
+        let total = 0;
+        for (let i=0; i<bars.length; i++) {
+            const half = bars[i]*.5, radius = 1.67;
+            const dx = abs(x-6.3-9.65*i)-4.05+radius;
+            const dy = abs(y-26+half)-(half+1.8)+radius;
+            const inset = radius-hypot(max(0,dx),max(0,dy))-min(0,max(dx,dy));
+            total += 3.3*ramp(inset,2.3)*(.39+i*.44);
+        }
+        return total;
+    });
+
+    function segment(x,y,x1,y1,x2,y2) {
+        const a = x-x1, b = y-y1, dx = x2-x1, dy = y2-y1;
+        const t = clamp((a*dx+b*dy)/(dx*dx+dy*dy));
+        return hypot(a-dx*t,b-dy*t);
+    }
+    relief('NormalReconstructZ',(x,y)=>{
+        const d = min(segment(x,y,7.4,6,24.6,6),segment(x,y,24.6,6,7.4,26),segment(x,y,7.4,26,24.6,26));
+        return 3.5*ramp(4.15-d,3.9);
+    });
+    relief('NormalUnpack',(x,y)=>{
+        const dx = abs(x-16);
+        const layers = min(7.6-.548*dx-min(abs(y-15.8),abs(y-22.8)),14.5-dx);
+        return 3*ramp(layers,3.3)+.94*cap(x-16,y-9,7.9);
     });
 }
 
@@ -538,6 +842,14 @@ async function bake() {
     anglesAndViews();
     curvesAndColor();
     await textureDetails();
+    normalReliefs();
+    basicAndMatrix();
+    art.set('SceneColor',scene.color);
+    await textureAndScene();
+    controls();
+    identifiers();
+    colorInputs();
+    mathAndChannels();
     const width=columns*cell, height=Math.ceil(art.size/columns)*cell;
     const entries=[], layers=[];
     for(const [kind,image] of art) {

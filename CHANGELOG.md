@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+- Added **Value** at the top of compatible input searches, **Create Parameter** on unconnected inputs and **Use in Graph** in Parameters. Value and parameter creation copy the current input value. Conversion commands now read **Convert to Parameter** and **Convert to Value**.
+- Adapted WhimTex's wire bends for short connections. Double-click a wire or choose **Add Reroute** to insert and select a Reroute at the pointer. Deleting it reconnects downstream inputs.
+- Added **Utility → Switcher** for comparing connected branches in a compact Reroute layout. Drag a compatible wire to reveal a temporary **+** input. Drop between rows to insert, or on a connected socket to replace its source. A click selects a branch on release. Dragging the dot moves the node and keeps the selection. Selection and connections survive saving and Undo/Redo.
+- Use **Insert Switcher** on a numeric wire or **Convert to Switcher** on a numeric Reroute. Only the selected input contributes to the Switcher output in previews and generated shaders. Converting back to Reroute keeps the selected input and all outgoing connections.
+- **Reroute** and **Switcher** now share WhimTex’s rounded 48 px body and inset ports. Switcher draws the full selector circles above both halves of the body.
 - **Generated HLSL** now has a resizable, read-only viewer with syntax highlighting, line numbers and Ctrl+F or Cmd+F search. It opens on demand, batches source updates and restores the selection and scroll position when reopened.
 - Added a collapsible **Diagnostics** list for graph validation, Custom Function, preview and shader import messages. It groups messages by shader pass when available, links to nodes or generated lines and clears obsolete results independently for each source.
 
+- Added eight dedicated thumbnails in **Nodes** and **Create Node** for **Floor**, **Ceiling**, **Round**, **Truncate**, **Flip**, **Negate**, **Fraction** and **Sawtooth Wave**.
+- Added 13 distinct thumbnails in **Nodes** and **Create Node** for controls, identifiers, colors and gradients, including separate artwork for **Switcher**, **Dropdown** and **Keyword**.
+- Added 17 distinct thumbnails in **Nodes** and **Create Node** for numeric inputs, vectors, matrices, textures, **Scene Color** and **Preview**.
+- All six **Artistic / Normal** nodes now have distinct relief thumbnails in **Nodes** and **Create Node**. **Normal From Height** shows concentric ridges and **Normal From Texture** shows a mountain landscape.
 - Added 16 dedicated thumbnails to **Nodes** and **Create Node** for parallax, angle conversion, rotation, math curves, **Invert Colors**, view vectors, texture sampling and texture assets. **Parallax Mapping** shows a blue iris and **Parallax Occlusion Mapping** shows raised paving stones. **View Direction** and **View Vector** now have distinct icons.
 - **Sample Texture 3D** now shows an isometric RGB cube.
 - Added 13 dedicated thumbnails to the atlas shared by **Nodes** and **Create Node**. The new artwork distinguishes lighting nodes, texture array, 3D and cubemap samples, and the three surface directions. **Position** shows a UV gradient on a sphere and **Screen Position** shows it on a monitor. Unity still hides the legacy **Reflection Probe** node from search.

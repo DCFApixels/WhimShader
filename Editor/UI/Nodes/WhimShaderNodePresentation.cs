@@ -42,6 +42,7 @@ namespace DCFApixels.WhimShader
         readonly HashSet<Node> current = new();
         readonly List<Node> stale = new();
         readonly Dictionary<AbstractMaterialNode, Binding> byModel = new();
+        internal readonly List<WhimShaderSwitcherView> switcherViews = new();
         HashSet<AbstractMaterialNode> pending = new(), processing = new();
         readonly bool addedGraphClass;
         bool disposed, refreshing, retryPorts;
@@ -290,6 +291,7 @@ namespace DCFApixels.WhimShader
             WhimShaderNodePreview previewView;
             WhimShaderNodeMessageBadge messageBadge;
             WhimShaderFunctionEditor functionEditor;
+            WhimShaderSwitcherView switcher;
             PreviewRenderData renderData;
             internal AbstractMaterialNode Model { get; }
             internal WhimShaderNodePreviewContext Preview { get; private set; }
@@ -301,29 +303,37 @@ namespace DCFApixels.WhimShader
                 metadata = Model is WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata;
                 block = Model is BlockNode; redirect = view is RedirectNodeView;
                 if (metadata) { changes.Class(view, "whimshader-presentation-hidden"); return; }
-                if (!block) changes.Class(view, "whimshader-shader-graph-node");
-                if (redirect) changes.Class(view, "whimshader-shader-graph-reroute");
+                bool compact = redirect || Model is WhimShaderSwitcherNode;
+                if (compact)
+                {
+                    // WhimTex RerouteView starts with a plain GraphView Node. The general node
+                    // class moves ports onto the border and lets its children paint outside.
+                    changes.Class(view, "whimshader-shader-graph-reroute");
+                    if (redirect) RemoveSkin("Styles/RedirectNode");
+                }
+                else if (!block) changes.Class(view, "whimshader-shader-graph-node");
                 if (view is PropertyNodeView)
                 {
                     changes.Class(view, "whimshader-shader-graph-parameter-node");
                     changes.Class(view.Q("icon"), "whimshader-presentation-hidden");
                 }
-                var overflow = view.mainContainer.style.overflow;
-                view.mainContainer.style.overflow = StyleKeyword.Null;
-                changes.Record(() => view.mainContainer.style.overflow = overflow);
-                var border = view.Q("selection-border");
-                if (border != null)
+                if (!compact)
                 {
-                    var parent = border.parent; int index = parent.IndexOf(border);
-                    border.SendToBack(); changes.Record(() => parent.Insert(Math.Min(index, parent.childCount), border));
+                    var overflow = view.mainContainer.style.overflow;
+                    view.mainContainer.style.overflow = StyleKeyword.Null;
+                    changes.Record(() => view.mainContainer.style.overflow = overflow);
+                    var border = view.Q("selection-border");
+                    if (border != null)
+                    {
+                        var parent = border.parent; int index = parent.IndexOf(border);
+                        border.SendToBack(); changes.Record(() => parent.Insert(Math.Min(index, parent.childCount), border));
+                    }
                 }
                 if (material != null && !block)
                 {
                     // Inherit the same GraphView Node styling used by WhimTex; discard only the native
                     // MaterialNodeView skin (200px floating preview, thick title strip, zero-size extension).
-                    var skin = Resources.Load<StyleSheet>("Styles/MaterialNodeView");
-                    if (skin != null && view.styleSheets.Contains(skin))
-                    { view.styleSheets.Remove(skin); changes.Record(() => view.styleSheets.Add(skin)); }
+                    RemoveSkin("Styles/MaterialNodeView");
                     foreach (string name in new[] { "controls", "dropdowns" })
                     {
                         var container = view.Q(name);
@@ -343,7 +353,20 @@ namespace DCFApixels.WhimShader
                     view.extensionContainer.Add(functionEditor);
                     view.RefreshExpandedState();
                 }
+                if (Model is WhimShaderSwitcherNode selector && material != null)
+                {
+                    switcher = new WhimShaderSwitcherView(material, selector);
+                    owner.switcherViews.Add(switcher);
+                }
                 Model.RegisterCallback(OnModified);
+            }
+
+            void RemoveSkin(string path)
+            {
+                var skin = Resources.Load<StyleSheet>(path);
+                if (skin == null || !view.styleSheets.Contains(skin)) return;
+                view.styleSheets.Remove(skin);
+                changes.Record(() => view.styleSheets.Add(skin));
             }
 
             void OnModified(AbstractMaterialNode node, ModificationScope scope)
@@ -363,13 +386,16 @@ namespace DCFApixels.WhimShader
                     previous.Dispose(); ports.Remove(old);
                 });
                 var current = view.Query<ShaderPort>().ToList();
+                if (switcher?.AddPort != null) current.Remove(switcher.AddPort);
                 foreach (var port in ports.Keys.Where(port => !current.Contains(port)).ToList())
                 { ports[port].Dispose(); ports.Remove(port); }
                 foreach (var port in current)
                 {
-                    if (!ports.TryGetValue(port, out var binding)) ports.Add(port, binding = new PortBinding(owner.branches, port, redirect));
+                    if (!owner.retryPorts) WhimShaderEdge.Bind(owner.graphView, port);
+                    if (!ports.TryGetValue(port, out var binding)) ports.Add(port, binding = new PortBinding(owner.branches, port, redirect || switcher != null));
                     binding.Refresh();
                 }
+                switcher?.Refresh();
                 // Native PreviewManager remains the texture source. Its container may be absent on
                 // initial collapse; the copied WhimTex UI must not depend on that hierarchy existing.
                 var currentSurface = view.Q("previewContainer");
@@ -448,6 +474,11 @@ namespace DCFApixels.WhimShader
                 if (Preview != null) owner.OnPreviewRemoved(Preview);
                 previewView?.Dispose(); messageBadge?.RemoveFromHierarchy();
                 functionEditor?.Dispose();
+                if (switcher != null)
+                {
+                    owner.switcherViews.Remove(switcher);
+                    switcher.Dispose();
+                }
                 if (Preview != null) { Preview.View = null; Preview.Message = null; }
                 view.RemoveFromClassList("whimshader-shader-graph-node--error");
                 foreach (var port in ports.Values) port.Dispose(); ports.Clear();

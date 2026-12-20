@@ -160,6 +160,7 @@ namespace DCFApixels.WhimShader
             menu.AppendSeparator();
             if (item.kind == WhimShaderParameterItemKind.Parameter)
             {
+                UseInGraphMenu(menu, item.propertyId);
                 menu.AppendAction("Duplicate", _ => DuplicateParameter(item.propertyId),
                     _ => CanEdit ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 menu.AppendAction("Delete Parameter", _ => DeleteProperty(item.propertyId));

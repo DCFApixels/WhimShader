@@ -102,6 +102,7 @@ namespace DCFApixels.WhimShader
             var settings = NativeSettings(input); foldout.Add(settings);
             header.AddManipulator(new ContextualMenuManipulator(evt =>
             {
+                UseInGraphMenu(evt.menu, input.objectId);
                 evt.menu.AppendAction("Delete " + (input is ShaderKeyword ? "Keyword" : "Dropdown"), _ => DeleteNativeInput(input.objectId),
                     _ => CanEdit ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 evt.StopPropagation();

@@ -3,6 +3,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
+using UnityEditor.ShaderGraph.Internal;
 using UnityEditor.ShaderGraph.Serialization;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -88,9 +89,28 @@ namespace DCFApixels.WhimShader
             var property = GraphInput(drag.propertyId);
             if (!CanDragInput(property)) return;
             var position = graphView.ChangeCoordinatesTo(graphView.contentViewContainer, evt.localMousePosition);
+            PlaceInput(property, position);
+            DragAndDrop.AcceptDrag(); DragAndDrop.SetGenericData(DragKey, null);
+        }
+
+        void PlaceInput(ShaderInput property, Vector2 position)
+        {
             graph.owner.graphDataStore.Dispatch(new DragGraphInputAction { graphInputBeingDraggedIn = property, nodePosition = position });
             graph.ValidateGraph();
-            DragAndDrop.AcceptDrag(); DragAndDrop.SetGenericData(DragKey, null); changed();
+            changed();
+        }
+
+        void UseInGraphMenu(DropdownMenu menu, string id)
+        {
+            menu.AppendAction("Use in Graph", _ => UseInGraph(id),
+                _ => CanDragInput(GraphInput(id)) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+        }
+
+        void UseInGraph(string id)
+        {
+            var property = GraphInput(id);
+            if (!CanDragInput(property)) return;
+            PlaceInput(property, graphView.contentViewContainer.WorldToLocal(graphView.worldBound.center));
         }
 
         sealed class ItemDrag : PointerManipulator

@@ -18,8 +18,13 @@ WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons 
 
 Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file imports as a usable Shader asset. Open it, edit the graph, save, and create a material with **Create Material**. **Export ShaderLab** writes a readable `.shader` and its parameter resources; exported shaders still reference the installed URP, Shader Graph and WhimShader HLSL includes.
 
+- Drag from a free input and release over empty space. **Value** at the top of **Create Node** creates a compatible Unity node with the input's current value. Right-click the input or its field and choose **Create Parameter** to expose the same value and connect it. Inputs with implicit geometry bindings such as mesh UVs keep their regular search.
+- Right-click a parameter and choose **Use in Graph** to place another reference in the center of the view. Use **Convert to Parameter** on a supported constant or **Convert to Value** on a compatible parameter node to change how its value is stored.
+- Double-click a wire or right-click it and choose **Add Reroute**. The new Reroute is selected. Deleting it reconnects the source to each destination.
 - **Parameters** defines graph inputs and Group, Foldout, Tabs and Tab organization.
 - **Inspector** edits parameter defaults and selected-node settings.
+- **Utility → Switcher** compares numeric or color branches while editing. Connect the first source, then drag another compatible output. A temporary **+** appears below the inputs. Drop on **+** to append, between rows to insert, or directly on an occupied connector to replace its source. Release a click on a dot to select the branch that determines the output type and generated shader. Dragging a dot moves the node and preserves the selection. Other wires stay connected and dimmed. Removing the selected wire activates the nearest remaining input. A single socket remains when empty.
+- Right-click a numeric wire for **Insert Switcher**, or a Reroute for **Convert to Switcher**. Converting back to a Reroute keeps only the selected input and all outgoing wires. Use **Undo** to recover the alternatives.
 - Open **Generated HLSL** at the bottom of the graph or drag its grip upward. The read-only viewer uses the same syntax highlighting, line numbers and **Ctrl+F** (**Cmd+F** on macOS) search as Custom Function. **Enter** and **Shift+Enter** move between matches. Collapse and reopen the panel to return to your selection and scroll position. Edits are batched while the panel is open.
 - Expand **Diagnostics** to inspect graph validation, shader import, Custom Function and preview messages. Click a linked row to frame its node or select a generated line. The viewer uses the importer's line numbering for local compiler messages. Include files and preview programs have their own line numbers. Pass names appear when Unity supplies them or the source identifies the pass.
 - **Nodes** and **Create Node** share category colors, compact icons and 32×32 thumbnails. The bundled WhimTex atlas and the additional [WhimShader artwork](Tools~/BakeThumbnails.cjs) are baked offline. Browsing the catalog does not render shaders.
@@ -93,6 +98,10 @@ WhimShader does not patch Unity package files or use reflection to access their 
 The serialized graph uses Unity's native MultiJson format and node versions. WhimShader-only presentation and parameter-layout nodes carry no shader code. WhimShader-authored `.shadersubgraph` files remain native Sub Graph assets and reopen in WhimShader.
 
 ## Validation
+
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Wires` on Windows with NVIDIA counters to exercise input values, parameter references, wire insertion, deletion and graph history on a temporary in-memory graph. This check disables preview rendering and leaves the global Undo cursor alone.
+
+On Windows with NVIDIA counters, run `./Tests~/Invoke-GuardedCheck.ps1 -Check Switcher` for an isolated GraphView check with preview rendering disabled. It exercises the temporary port, insertion between wires and radio selection. Use `-Check Graph` for the underlying graph, history and ShaderLab checks.
 
 See [Editor reliability and preview measurements](Documentation~/Performance.md) for the scoped regression suite, deterministic graph, timing definitions and Pipeline commands.
 

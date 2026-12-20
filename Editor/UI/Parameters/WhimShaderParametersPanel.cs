@@ -36,6 +36,8 @@ namespace DCFApixels.WhimShader
         readonly List<ShaderInput> renderedInputs = new();
         // Extensions opt in only after their ToConcreteNode implementation preserves their authored default.
         internal static Func<AbstractShaderProperty, bool> CanConvertExtensionToConcrete { get; set; }
+        internal static bool CanConvertToValue(AbstractShaderProperty property) =>
+            property != null && (property is not IShaderPropertyDrawer || CanConvertExtensionToConcrete?.Invoke(property) == true);
         WhimShaderParameterLayout layout;
         string signature, selectedId, layoutSignature;
         bool disposed, queued, rebuilding, rebuildFields;
@@ -391,7 +393,10 @@ namespace DCFApixels.WhimShader
             return layout != null && layout.CanParent(kind, parent) ? parent : string.Empty;
         }
 
-        void AddProperty(AddShaderInputAction action)
+        internal bool CanCreateParameter(AbstractShaderProperty property) =>
+            CanEdit && property != null && graph.IsInputAllowedInGraph(property);
+
+        internal void AddProperty(AddShaderInputAction action, Action<AbstractShaderProperty> connect = null)
         {
             if (!CanEdit) return;
             string parent = InsertionParent(WhimShaderParameterItemKind.Parameter);
@@ -406,6 +411,7 @@ namespace DCFApixels.WhimShader
                 var item = model.items.First(x => x.propertyId == property.objectId);
                 if (model.CanParent(item.kind, parent)) model.Move(item.id, parent);
                 selectedId = item.id; definitionExpanded[item.id] = true;
+                connect?.Invoke(property);
                 NotifyProperty(property, ModificationScope.Graph);
             }
             else if (action.shaderInputReference is ShaderInput input)
@@ -498,7 +504,7 @@ namespace DCFApixels.WhimShader
         {
             var property = Property(id); if (!CanEdit || property == null) return;
             var usages = graph.GetNodes<PropertyNode>().Where(n => n.property == property).ToList();
-            if (usages.Count > 0 && property is IShaderPropertyDrawer && CanConvertExtensionToConcrete?.Invoke(property) != true)
+            if (usages.Count > 0 && !CanConvertToValue(property))
             {
                 EditorUtility.DisplayDialog("Cannot Delete Parameter", "This custom parameter has not registered a lossless concrete-node conversion. Disconnect or replace its usages before deleting it.", "OK");
                 return;

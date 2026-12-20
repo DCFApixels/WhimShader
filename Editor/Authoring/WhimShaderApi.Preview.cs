@@ -52,7 +52,7 @@ namespace DCFApixels.WhimShader
             try
             {
                 var root = graph.GetNodeFromId(original.objectId);
-                var generated = new Generator(graph, root, GenerationMode.Preview, "Hidden/WhimShader/AgentPreview/" + root.objectId, humanReadable: true);
+                var generated = WhimShaderSwitcherNode.Generate(graph, root, GenerationMode.Preview, "Hidden/WhimShader/AgentPreview/" + root.objectId, humanReadable: true);
                 string source = WhimShaderPreviewSource.SelectOutput(generated.generatedShader, root, slot.id);
                 ShaderUtil.allowAsyncCompilation = false;
                 shader = ShaderUtil.CreateShaderAsset(source, false); shader.hideFlags = HideFlags.HideAndDontSave;

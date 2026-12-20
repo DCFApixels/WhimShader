@@ -32,6 +32,38 @@
 .whimshader-diagnostics .whimshader-diagnostic-link { cursor: link; }
 .whimshader-diagnostics .whimshader-diagnostic-link:hover { background-color: rgba(80,150,220,0.2); }
 .whimshader-diagnostics .whimshader-pass { -unity-font-style: bold; }
+
+/* WhimTex removes these from RerouteView. Keep the native containers for rebinding. */
+.whimshader-shader-graph-reroute #title,
+.whimshader-shader-graph-reroute #titleContainer,
+.whimshader-shader-graph-reroute #divider,
+.whimshader-shader-graph-reroute #extension,
+.whimshader-switcher PortInputView { display: none; }
+
+/* Switcher shares the Reroute body, growing vertically by one port row per input. */
+.node.whimshader-shader-graph-reroute.whimshader-switcher { height: auto; }
+.whimshader-switcher #node-border #contents #top { height: auto; flex-direction: row-reverse; align-items: stretch; }
+.whimshader-switcher #node-border #contents #top #input { overflow: visible; }
+.whimshader-switcher #node-border #contents #top #output { align-items: flex-end; }
+.whimshader-switcher .whimshader-switcher-row { width: 32px; height: 24px; flex-direction: row; flex-shrink: 0; }
+.whimshader-switcher #node-border .port {
+    width: 16px; height: 24px; padding: 0; margin: 0; align-items: center; flex-grow: 0; flex-shrink: 0;
+}
+.whimshader-switcher #switcher-choice { height: 24px; width: 16px; justify-content: center; align-items: center; }
+.whimshader-switcher #switcher-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
+.whimshader-switcher #switcher-choice:hover #switcher-dot,
+.whimshader-switcher #switcher-choice.whimshader-selected #switcher-dot { border-color: rgb(235,235,235); }
+.whimshader-switcher #switcher-gap {
+    height: 24px; width: 32px; margin: 0; padding: 0 0 0 16px; -unity-text-align: middle-center;
+    flex-shrink: 0; font-size: 15px; color: rgb(153,213,255); background-color: rgba(65,164,237,0.2); border-radius: 6px;
+}
+.whimshader-switcher #node-border #contents #top #switcher-add-port {
+    position: absolute; left: 0; width: 16px; height: 24px; padding: 0;
+}
+.whimshader-switcher #switcher-add-port #type { display: none; }
+.whimshader-native .whimshader-switcher-inactive { opacity: 0.3; }
+.whimshader-native .whimshader-switcher-inactive:hover,
+.whimshader-native .whimshader-switcher-inactive.selected { opacity: 0.85; }
 .whimshader-catalog { background-color: rgba(0,0,0,0.09); padding-left: 3px; }
 .whimshader-catalog-row { flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; background-color: rgb(56,56,56); padding-right: 3px; }
 .whimshader-catalog-row:hover { background-color: rgb(48,48,48); }

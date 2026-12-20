@@ -143,7 +143,7 @@ namespace DCFApixels.WhimShader
                 if (token.input is ShaderPort input) ports.Add(input);
                 if (token.output is ShaderPort output) ports.Add(output);
             }
-            return ports.Distinct();
+            return ports.Where(p => p.userData is not WhimShaderSwitcherView).Distinct();
         }
 
         // Read-only host test: run after replacements and again after native Undo/topology changes.

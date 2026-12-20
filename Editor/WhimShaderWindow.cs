@@ -153,6 +153,8 @@ namespace DCFApixels.WhimShader
 
         void DisposeView()
         {
+            pendingReroute = null;
+            EndSwitcherDrag();
             localEdit = forceGraphRefresh = false;
             noteBindings.Clear();
             DisposePreviews();
@@ -162,6 +164,7 @@ namespace DCFApixels.WhimShader
             if (portSnapper != null)
             {
                 editor.graphView.RemoveManipulator(portSnapper); portSnapper = null;
+                editor.graphView.UnregisterCallback<MouseDownEvent>(OnWireMouseDown, TrickleDown.TrickleDown);
                 editor.graphView.UnregisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
             }
             catalogProvider?.Dispose(); catalogProvider = null; nodePalette = null;
@@ -551,6 +554,8 @@ namespace DCFApixels.WhimShader
                 if (!undo) foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
                 bool changedMessages = messages.nodeMessagesChanged;
                 editor.HandleGraphChanges(undo);
+                if (pendingReroute != null) SelectNewReroute();
+                if (Graph.removedEdges.Any() || Graph.addedNodes.Any()) CompactSwitchers();
                 if (changedMessages || nodes || undo) graphDiagnosticsDirty = true;
                 if (undo && moveHistory != null)
                 {
@@ -673,7 +678,7 @@ namespace DCFApixels.WhimShader
         internal void ExportShaderTo(string path)
         {
             Graph.ValidateGraph();
-            var generator = new Generator(Graph, Graph.outputNode, GenerationMode.ForReals,
+            var generator = WhimShaderSwitcherNode.Generate(Graph, Graph.outputNode, GenerationMode.ForReals,
                 "WhimShader/" + Path.GetFileNameWithoutExtension(path), humanReadable: true);
             WriteAtomic(path, generator.generatedShader); AssetDatabase.ImportAsset(path);
             var shaderImporter = AssetImporter.GetAtPath(path) as ShaderImporter;
