@@ -148,7 +148,11 @@ namespace DCFApixels.WhimShader
         {
             if (entry is SearchTreeGroupEntry) return ShaderGraphCatalogIcon.ForCategory(path);
             var choice = entry.userData as CatalogChoice;
-            string name = choice?.entry.title.LastOrDefault() ?? entry.content.text;
+            var title = choice?.entry.title;
+            string name = title?.LastOrDefault() ?? entry.content.text;
+            // Shader Graph appends a version leaf when deprecated versions are enabled.
+            if (title is { Length: > 1 } && name.Length > 1 && name[0] == 'v' && int.TryParse(name.Substring(1), out _))
+                name = title[^2];
             string kind = name.Replace(" ", "");
             kind = kind switch { "Float" or "Vector2" or "Vector3" or "Vector4" => "Value",
                 "DDXY" => "FWidth", "Logarithm" => "Log", "SimpleNoise" => "ValueNoise", "GradientNoise" => "PerlinNoise",
@@ -161,13 +165,27 @@ namespace DCFApixels.WhimShader
                 WhimCurveShaderProperty => "SampleCurve",
                 { propertyType: PropertyType.Float or PropertyType.Vector2 or PropertyType.Vector3 or PropertyType.Vector4 } => "Value",
                 { propertyType: PropertyType.Color } => "Color",
+                { propertyType: PropertyType.Boolean } => "Boolean",
+                { propertyType: PropertyType.SamplerState } => "SamplerState",
                 { propertyType: PropertyType.Matrix2 or PropertyType.Matrix3 or PropertyType.Matrix4 } => "MatrixConstruction",
                 { propertyType: PropertyType.Texture2D or PropertyType.Texture2DArray or PropertyType.Texture3D or
                     PropertyType.Cubemap or PropertyType.VirtualTexture } => "SampleTexture",
                 { propertyType: PropertyType.Gradient } => "SampleGradient",
                 _ => "Parameter"
             };
-            if (choice?.entry.node is SubGraphNode) kind = "SubGraph";
+            // Asset, parameter and function names are user-defined and may also
+            // match a built-in node title. Choose artwork from the entry type.
+            kind = choice?.entry.node switch
+            {
+                SubGraphNode => "SubGraph",
+                CustomFunctionNode => "CustomFunction",
+                CustomInterpolatorNode => "CustomInterpolator",
+                DropdownNode => "Dropdown",
+                KeywordNode => "Keyword",
+                BlockNode block when block.isCustomBlock => "CustomInterpolator",
+                BlockNode block => block.descriptor.name == "Tangent" ? "TangentVector" : block.descriptor.name,
+                _ => kind
+            };
             return ShaderGraphCatalogIcon.ForNode(path, kind);
         }
 

@@ -20,7 +20,7 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 
 - **Parameters** defines graph inputs and Group, Foldout, Tabs and Tab organization.
 - **Inspector** edits parameter defaults and selected-node settings.
-- **Nodes** and **Create Node** use the WhimTex catalog, category colors, icons, compact mode and shared thumbnail atlas.
+- **Nodes** and **Create Node** share category colors, compact icons and 32×32 thumbnails. The bundled WhimTex atlas and the additional [WhimShader artwork](Tools~/BakeThumbnails.cjs) are baked offline. Browsing the catalog does not render shaders.
 - Drag from **Nodes** to position a translucent node by its title. Release over the canvas to create it or press Esc to cancel. The drag preview does not compile a shader.
 - Right-click a node and choose **Replace Node**. The catalog opens at the current entry. The replacement keeps its position, group, preview settings and matching connections and inline values. Ports must have a unique matching name, direction and resolved type and pass stage checks. Unmatched wires disconnect. Undo restores the original node and its wires in one step.
 - Right-click an unconnected input and choose **Reset** to restore just that input's initial value. Drag a color label horizontally to shift hue in **Parameters**, **Inspector** or a node input. Press Esc to restore the starting color.

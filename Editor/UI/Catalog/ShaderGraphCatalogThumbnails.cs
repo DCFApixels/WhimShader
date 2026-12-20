@@ -14,8 +14,7 @@ namespace DCFApixels.WhimShader
         internal const int DisplaySize = 32, RowHeight = 35;
         [Serializable] internal sealed class Manifest { public Entry[] entries; }
         [Serializable] internal sealed class Entry { public string kind; public Rect uv; }
-        static Texture2D atlas;
-        static Dictionary<string, Rect> regions;
+        static Dictionary<string, (Texture2D atlas, Rect uv)> regions;
 
         // Reuse the WhimTex atlas for related native Shader Graph nodes. Resolve only
         // thumbnails here: compact icons, category colors and node identities stay intact.
@@ -26,13 +25,13 @@ namespace DCFApixels.WhimShader
             "SampleCubemap" or "SampleReflectedCubemap" or "SampleVirtualTexture" or
             "GatherTexture2D" or "SampleElementTexture" => "SampleTexture",
             "Texture2DAsset" or "Texture2DArrayAsset" or "Texture3DAsset" or
-            "CubemapAsset" or "ProceduralVirtualTexture" => "SampleTexture",
+            "CubemapAsset" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
             "URPSampleBuffer" or "FilterInput" or "SceneColor" or "TerrainTexture" or
             "Self" or "LightTexture" or "Preview" => "SampleInput",
             "FilterTexelSize" or "ElementTextureSize" or "Size" => "TextureSize",
 
             // Value, coordinate and matrix families.
-            "Integer" or "Slider" => "Value",
+            "Integer" or "Slider" or "Parameter" => "Value",
             "Matrix2x2" or "Matrix3x3" or "Matrix4x4" or "TransformationMatrix" => "MatrixConstruction",
             "Gradient" or "DefaultGradient" => "SampleGradient",
             "Color" or "VertexColor" or "ElementTint" => "MixColor",
@@ -41,9 +40,9 @@ namespace DCFApixels.WhimShader
             "NormalVector" or "TangentVector" or "BitangentVector" or
             "ViewDirection" or "ViewVector" => "Normalize",
             "ElementLayoutUV" or "ElementTextureUV" or "NormalizeFilterUV" => "UV",
-            "ParticleTexcoords" => "UV",
+            "ParticleTexcoords" or "Texcoords" => "UV",
             "Transforms" => "Transform",
-            "AnimFrame" => "Flipbook",
+            "AnimFrame" or "FlipbookBlending" => "Flipbook",
 
             // Equivalent operations, or the closest visual example of their family.
             "DegreesToRadians" or "RadiansToDegrees" => "ConvertAngle",
@@ -56,13 +55,40 @@ namespace DCFApixels.WhimShader
             "TilingAndOffset" => "TileUV",
             "Spherize" => "BulgePinch",
             "SplitTextureTransform" => "Split",
-            "Dropdown" or "Keyword" => "Switch",
+            "Dropdown" or "Keyword" or "RenderTypeBranch" => "Switch",
             "BranchOnInputConnection" => "Select",
-            "Polygon" or "RoundedPolygon" => "Shape",
+            "Polygon" => "Shape",
             "MainLightDirection" => "LightDirection",
             "Ambient" or "BakedGI" or "ReflectionProbe" => "NormalLighting",
+
+            // Master Stack entries use descriptor keys, independent of the display label.
+            "WhimColor" or "WhimBakedAlbedo" or "BaseColor" or "SpriteColor" or "FullscreenColor" => "MixColor",
+            "FullscreenEyeDepth" or "FullscreenLinear01Depth" or "FullscreenRawDepth" => "SceneDepth",
+            "WhimBakedEmission" or "Emission" => "LightColor",
+            "Normal" or "NormalTS" or "NormalOS" or "NormalWS" => "NormalEncode",
+            "Metallic" => "MetalReflectance",
+            "Specular" => "DielectricSpecular",
+            "CoatSmoothness" => "Smoothness",
+            "Occlusion" => "HeightToAO",
+            "Alpha" or "NormalAlpha" or "MAOSAlpha" => "SetAlpha",
+            "AlphaClipThreshold" => "Step",
+            "SpriteMask" or "CoatMask" => "ChannelMask",
+            "MotionVector" => "VectorDisplacement",
+            "RightTopBack" or "LeftBottomFront" => "Triplanar",
+            "AbsorptionStrength" => "LightAttenuation",
             _ => kind
         };
+
+        static void LoadAtlas(string name)
+        {
+            var atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(Folder + name + ".png");
+            var json = AssetDatabase.LoadAssetAtPath<TextAsset>(Folder + name + ".json");
+            if (atlas == null || json == null) return;
+            var manifest = JsonUtility.FromJson<Manifest>(json.text);
+            if (manifest?.entries == null) return;
+            foreach (var entry in manifest.entries)
+                regions[entry.kind] = (atlas, entry.uv);
+        }
 
         internal static bool TryGet(string kind, out Texture2D texture, out Rect uv)
         {
@@ -71,23 +97,18 @@ namespace DCFApixels.WhimShader
             if (regions == null)
             {
                 regions = new();
-                atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(Folder + "Catalog.png");
-                var json = AssetDatabase.LoadAssetAtPath<TextAsset>(Folder + "Catalog.json");
-                if (atlas != null && json != null)
-                {
-                    var manifest = JsonUtility.FromJson<Manifest>(json.text);
-                    if (manifest?.entries != null) foreach (var entry in manifest.entries)
-                        regions[entry.kind] = entry.uv;
-                }
+                LoadAtlas("Catalog");
+                LoadAtlas("WhimShader");
             }
-            if (atlas == null || !regions.TryGetValue(ResolveKind(kind), out uv)) return false;
-            texture = atlas; return true;
+            if (!regions.TryGetValue(ResolveKind(kind), out var region) || region.atlas == null) return false;
+            texture = region.atlas; uv = region.uv;
+            return true;
         }
 
         internal static float Height(string kind, float compactHeight) =>
             WhimShaderUserSettings.GraphCatalogThumbnails && TryGet(kind, out _, out _) ? RowHeight : compactHeight;
 
-        internal static void Reset() { atlas = null; regions = null; }
+        internal static void Reset() => regions = null;
         internal static ToolbarMenu CreateSelector(Action changed)
         {
             var menu = new ToolbarMenu { name = "catalog-display" };

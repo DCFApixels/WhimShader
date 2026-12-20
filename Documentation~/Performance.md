@@ -48,19 +48,46 @@ Light exercises interactive correctness at a small scale. Keep the existing 100,
 
 #### Light measurements for HLSL imports
 
-These measurements cover the baseline only. The selective invalidation change compiled successfully, but the Unity connection check timed out before the second Light run started. The timing and build counts after the change remain unverified.
+The baseline used the six-program cache with global invalidation. The second run used selective invalidation in `9ca16f9`. Both ran on Unity 6000.7.0a6, RTX 5060, 32 nodes and one pixel per UI point with the memory guard active. All 282 raw and display hashes matched, including the reconnected branch. Both runs passed the mixed Undo checks and released all tracked preview resources. The second run also passed `CompareStructure.ps1 -CheckImportWork`.
 
-The regression baseline used the six-program cache with global invalidation, Unity 6000.7.0a6, RTX 5060 and 32 nodes. One guarded run completed with no retained preview resources. The four file operations below include synchronous Unity import in the elapsed time. The connection row starts after importing the test library. The final output does not depend on this library.
+Times are before → after, one completed run per version. The first connection starts after importing the test library. The four file operations include synchronous Unity import. Only one visible node uses the library and the final output is independent of it.
 
 | Operation | All visible previews (ms) | Shader builds | Raw draws |
 | --- | ---: | ---: | ---: |
-| Connect the imported function | 752.71 | 5 | 5 |
-| Import an unrelated header | 969.72 | 5 | 5 |
-| Edit the directly referenced library | 542.49 | 5 | 5 |
-| Edit its relative include | 627.05 | 5 | 5 |
-| Edit the include while disconnected | 572.69 | 5 | 5 |
+| Connect the imported function | 752.71 → 394.80 | 5 → 1 | 5 → 1 |
+| Undo connection | 574.38 → 323.50 | 1 → 1 | 5 → 5 |
+| Redo connection | 469.63 → 490.66 | 0 → 0 | 5 → 5 |
+| Import an unrelated header | 969.72 → 451.88 | 5 → 0 | 5 → 0 |
+| Edit the directly referenced library | 542.49 → 377.83 | 5 → 1 | 5 → 1 |
+| Edit its relative include | 627.05 → 350.13 | 5 → 1 | 5 → 1 |
+| Disconnect the library | 99.93 → 185.67 | 1 → 1 | 1 → 1 |
+| Edit the include while disconnected | 572.69 → 109.09 | 5 → 0 | 5 → 0 |
+| Reconnect the library | 58.37 → 277.82 | 1 → 1 | 1 → 1 |
 
-The baseline spent 534.38 ms of the unrelated case inside the file edit and Unity import itself. Use the generation, build and draw counters to distinguish preview work from import time. Minimum free RAM, commit and VRAM were 6807, 10697 and 4215 MiB.
+Across the four imports, builds and raw draws each fell from 20 to 2. Elapsed time fell from 2711.94 to 1288.93 ms. The unrelated file took 419.19 ms to write and import in the second run, followed by 32.69 ms to settle with zero preview generations or draws. Editing the disconnected include evicted one of six idle programs. Disconnect and reconnect were slower despite identical build and draw counts. One pair of runs is insufficient to establish whether that timing difference repeats. Across all nine rows elapsed time fell from 4666.96 to 2961.38 ms.
+
+The peak tracked preview size was 3,223,848 bytes in both runs. The idle cache peaked at six shaders and 1,123,220 bytes. Minimum free RAM / commit / VRAM in MiB was 6807 / 10697 / 4215 before and 7793 / 11591 / 4464 after.
+
+#### Where the reconnect time went
+
+The earlier 58.37 → 277.82 ms comparison timed the first successful poll. The test immediately reconnected the branch after importing an include while the branch was disconnected. Global invalidation had already waited for five preview rebuilds. Selective invalidation evicted one idle shader and returned before the next Editor update. The two measurements therefore started at different points in the Editor's processing of the import.
+
+Use `./Tests~/Invoke-GuardedCheck.ps1 -Check Light -CompareReconnect -Verbose` for this diagnostic. The regular Light run keeps its original workload. The optional probe uses the same window, memory guard and single outstanding preview build. It emulates global invalidation only in the test window. It alternates the included constant between 0.25 and 0.375 and uses global, selective, selective and global invalidation in that order. Each policy sees both changes. A final control reconnects without editing the file.
+
+Light records `renderedMs` at the end of the window update that last drew a preview. This Editor CPU timestamp excludes GPU completion and screen presentation. `readyMs` retains the historical polling definition. `CompareStructure.ps1` reports the difference as `pollLagMs` when a draw occurred. The timing after a change includes asynchronous work and Editor scheduling. The probes cannot determine exactly when the compiler finished between checks.
+
+Two guarded runs used Unity 6000.7.0a6 and an RTX 5060. The first reconnected immediately. The second kept the immediate `imports.restore` case and allowed two Editor updates before each paired reconnect, logging the interval as `handoffMs`. The table shows the two observations per policy in milliseconds. The final column sums the idle import measurement, handoff and reconnect to the last draw. Pixel verification and test bookkeeping are outside the measured steps.
+
+| Input timing | Policy | Idle import | Handoff | Reconnect to draw | Delay to next poll | Sum to draw |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate | Global | 434 / 536 | 0 / 0 | 41 / 34 | 17 / 16 | 474 / 570 |
+| Immediate | Selective | 70 / 66 | 0 / 0 | 157 / 181 | 119 / 119 | 227 / 246 |
+| After two updates | Global | 533 / 522 | 102 / 100 | 54 / 36 | 118 / 18 | 688 / 658 |
+| After two updates | Selective | 70 / 66 | 215 / 229 | 40 / 55 | 16 / 119 | 325 / 350 |
+
+Immediate reconnect alone took longer with selective invalidation. The extra time included gaps of 100–127 ms between Editor callbacks and about 119 ms after drawing. With separate Editor turns the draw times overlapped. Import plus reconnect needed one shader build with selective invalidation and six with global invalidation. Both unchanged-header controls reused the shader with zero builds and drew in 9–11 ms. There is no added wait in the editor or the ordinary Light test.
+
+All 422 shared raw and display hashes matched. The mixed Undo checks passed and neither run retained preview resources. Tracked preview storage peaked at 3,223,848 bytes in each run. The minimum free RAM / commit / VRAM readings in MiB were 7293 / 10991 / 4248 and 6873 / 10298 / 4086 respectively.
 
 #### Light measurements for topology history and shader reuse
 

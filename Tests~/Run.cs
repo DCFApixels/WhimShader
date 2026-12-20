@@ -11,11 +11,11 @@ public static class WhimShaderChecks
     public static Task<object> CreateMenu() => WhimShaderPerformance.CheckCreateMenu();
     public static Task<object> Structure(int nodes, int repeats) => WhimShaderPerformance.RunStructure(nodes, repeats);
     // Both preview fixtures require the monitor to stay alive for the entire run.
-    public static Task<object> Light(string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "")
+    public static Task<object> Light(string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "", bool compareReconnect = false)
     {
         if (ramMiB < 3072 || commitMiB < 3072 || gpuMiB < 1536)
             throw new System.InvalidOperationException("Light cancelled. Low memory sample.");
-        return WhimShaderPerformance.RunLight(monitor, resume);
+        return WhimShaderPerformance.RunLight(monitor, resume, compareReconnect);
     }
     public static Task<object> History(int nodes, string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "")
     {

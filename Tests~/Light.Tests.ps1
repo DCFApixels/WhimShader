@@ -98,7 +98,31 @@ try {
     Assert-InvalidLightReport { param($r) $r.imports[0].builds = 1 } 'Unexpected preview work' -CheckImportWork
     Assert-InvalidLightReport { param($r) $r.imports[1].raw = 5 } 'Unexpected preview work' -CheckImportWork
     Assert-InvalidLightReport { param($r) $r.imports[4].generations = 1 } 'Unexpected preview work' -CheckImportWork
-    'Passed 27 offline Light report checks.'
+    $fixture.reconnect = @(foreach ($pair in '0.global','1.selective','2.selective','3.global','warm') {
+        foreach ($step in 'detach','idle','restore') {
+            if ($pair -eq 'warm' -and $step -eq 'idle') { continue }
+            $index = if ($step -ne 'restore') { 3 } elseif ($pair -match '^[02]') { 2 } else { 1 }
+            $sample = $fixture.imports[$index].Clone()
+            $sample.scenario = "reconnect.$pair.$step"
+            $sample.renderedMs = 3
+            $sample.stages = @{ handoffMs = 2 }
+            if ($step -eq 'idle') { $sample.builds = if ($pair -like '*.global') { 5 } else { 0 } }
+            if ($pair -eq 'warm') { $sample.builds = 0 }
+            $sample
+        }
+    })
+    [IO.File]::WriteAllText($target, ($fixture | ConvertTo-Json -Depth 8 -Compress))
+    if (@(& $compare -Before $source -After $target).Count -ne 31) { throw 'Earlier import report rejected.' }
+    [IO.File]::Copy($target, $source, $true)
+    $rows = @(& $compare -Before $source -After $target -CheckImportWork)
+    if ($rows.Count -ne 45 -or $rows[-1].renderedMsAfter -ne 3 -or $rows[-1].pollLagMsAfter -ne 1 -or
+        $rows[-1].handoffMsAfter -ne 2) { throw 'Invalid reconnect result.' }
+    Assert-InvalidLightReport { param($r) $r.reconnect = $r.reconnect[0..12] } 'Invalid reconnect sequence'
+    Assert-InvalidLightReport { param($r) $r.reconnect[5].pixels[1] = 'b' * 64 } 'Incorrect reconnect pixels'
+    Assert-InvalidLightReport { param($r) $r.reconnect[4].builds = 1 } 'Unexpected reconnect builds' -CheckImportWork
+    Assert-InvalidLightReport { param($r) $r.reconnect[-1].builds = 1 } 'Unexpected reconnect builds' -CheckImportWork
+    Assert-InvalidLightReport { param($r) $r.reconnect[2].renderedMs = 6 } 'Invalid reconnect timing'
+    'Passed 34 offline Light report checks.'
 } finally {
     [IO.File]::Delete($source)
     [IO.File]::Delete($target)

@@ -85,7 +85,7 @@ float2 WhimLightPair(float2 xy) { return xy.yx; }
         }
 
         internal async Task CheckLightImports(string folder, AbstractMaterialNode target, AbstractMaterialNode alternate,
-            string original, Func<string, Action, Task<string>> step)
+            string original, Func<string, Action, Task<string>> step, bool compareReconnect)
         {
             var library = folder + "/WhimLightCatalog.hlsl";
             var child = folder + "/WhimLightBias.hlsl";
@@ -121,9 +121,43 @@ float2 WhimLightPair(float2 xy) { return xy.yx; }
             var restored = await step("imports.restore", () => Connect(Graph.GetNodes<WhimShaderCustomFunctionNode>().Single()));
             if (detached == changed || idle != detached || restored != changed || !HasHlslProbe(target))
                 throw new InvalidOperationException("A retired program reused stale include data.");
-            Undo.FlushUndoRecordObjects();
-            Undo.ClearUndo(Graph.owner);
-            ClearLocalUndo();
+            EndCycle();
+            if (!compareReconnect) return;
+
+            // ABBA, so that each policy sees both directions of the same file edit.
+            // Only the disposable Light window participates. No Unity cache purge.
+            for (int i = 0; i < 4; ++i)
+            {
+                bool global = i == 0 || i == 3;
+                bool low = i % 2 == 0;
+                string name = $"reconnect.{i}." + (global ? "global." : "selective.");
+                Undo.IncrementCurrentGroup();
+                var off = await step(name + "detach", () => Connect(alternate));
+                var idlePixels = await step(name + "idle", () =>
+                {
+                    Import(child, low ? bias.Replace("0.375", "0.25") : bias);
+                    if (global) previewService.LightResetPrograms();
+                });
+                var on = await step(name + "restore", () => Connect(Graph.GetNodes<WhimShaderCustomFunctionNode>().Single()));
+                if (off != detached || idlePixels != detached || on != (low ? original : changed) || !HasHlslProbe(target))
+                    throw new InvalidOperationException("Wrong pixels or wire in " + name);
+                EndCycle();
+            }
+
+            // Control for the cost of reconnecting without changing the header.
+            Undo.IncrementCurrentGroup();
+            if (await step("reconnect.warm.detach", () => Connect(alternate)) != detached ||
+                await step("reconnect.warm.restore", () => Connect(Graph.GetNodes<WhimShaderCustomFunctionNode>().Single())) != changed)
+                throw new InvalidOperationException("Reusing the unchanged library returned stale pixels.");
+            EndCycle();
+
+            void EndCycle()
+            {
+                validationGuard.Check();
+                Undo.FlushUndoRecordObjects();
+                Undo.ClearUndo(Graph.owner);
+                ClearLocalUndo();
+            }
         }
 
         internal bool HasHlslProbe(AbstractMaterialNode target)

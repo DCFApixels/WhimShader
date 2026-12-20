@@ -4,7 +4,8 @@
 param(
     [ValidateSet('Budget', 'Graph', 'Light', 'History')][string]$Check = 'Budget',
     [ValidateSet(100, 300, 500)][int]$Nodes,
-    [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume
+    [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume,
+    [switch]$CompareReconnect
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ if (($Check -eq 'History') -ne $PSBoundParameters.ContainsKey('Nodes')) {
     throw 'Only an explicit History check takes a graph size. Both -Check History and -Nodes are required.'
 }
 if ($Resume -and $Check -notin 'Light','History') { throw 'Only Light and History support checkpoints.' }
+if ($CompareReconnect -and $Check -ne 'Light') { throw 'Reconnect comparison requires Light.' }
 $limits = Get-WhimShaderMemoryLimits $Check
 $initial = Get-WhimShaderMemoryBudget -Limits $limits
 if ($Check -eq 'Budget') {
@@ -63,7 +65,8 @@ try {
             $entry = 'WhimShaderChecks.Light'
             $seconds = 90
         }
-        if ($Resume) { $values += $Resume }
+        if ($Resume -or $CompareReconnect) { $values += [string]$Resume }
+        if ($CompareReconnect) { $values += $true }
         Write-Information "Checkpoint ID $id (available after the first completed stage)." -InformationAction Continue
     } else {
         $entry = 'WhimShaderChecks.CheckedGraph'

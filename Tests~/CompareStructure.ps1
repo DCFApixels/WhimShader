@@ -13,6 +13,10 @@ if (($a.profile -eq 'Light') -ne ($b.profile -eq 'Light')) { throw 'Light requir
 if ($a.profile -eq 'Light') {
     $ui = 'panZoom','hover','tabDrag','switch','search'
     $imports = 'imports.unrelated','imports.direct','imports.nested','imports.detach','imports.idle','imports.restore'
+    $probes = @(foreach ($pair in '0.global','1.selective','2.selective','3.global') {
+        foreach ($step in 'detach','idle','restore') { "reconnect.$pair.$step" }
+    })
+    $probes += 'reconnect.warm.detach','reconnect.warm.restore'
     foreach ($record in $a,$b) {
         if ($record.complete -ne $true -or $record.nodes -ne 32 -or $record.repeats -ne 1 -or
             $record.ui.Count -ne $ui.Count -or $record.samples[1].scenario -cne 'value.edit') { throw 'Invalid Light report.' }
@@ -77,6 +81,26 @@ if ($a.profile -eq 'Light') {
                 throw 'Incorrect pixels after include change or cache restore.'
             }
         }
+        if ($null -ne $record.reconnect) {
+            if ($null -eq $record.imports -or ($record.reconnect.scenario -join ',') -cne ($probes -join ',')) {
+                throw 'Invalid reconnect sequence.'
+            }
+            foreach ($sample in $record.reconnect) {
+                $expected = if ($sample.scenario -notlike '*.restore') { $steps[3] }
+                    elseif ($sample.scenario -match '^reconnect\.(0|2)\.') { $steps[2] } else { $steps[1] }
+                if ($sample.memory.visible -ne 4 -or $sample.pixels.Count -ne 5 -or
+                    ($sample.pixels -join '') -cne ($expected.pixels -join '')) {
+                    throw "Incorrect reconnect pixels in $($sample.scenario)."
+                }
+                if ($sample.scenario -like '*.restore') {
+                    $draw = $sample.renderedMs ?? $sample.stages.renderedMs
+                    if ($null -eq $draw -or $draw -le 0 -or $draw -gt $sample.readyMs -or
+                        ($sample.stages.handoffMs ?? 0) -lt 0) {
+                        throw "Invalid reconnect timing in $($sample.scenario)."
+                    }
+                }
+            }
+        }
     }
 }
 # Historical baselines rebuilt everything. Only enforce the work budget on
@@ -89,6 +113,17 @@ if ($CheckImportWork) {
             if ($null -eq $sample.$counter -or $sample.$counter -lt 0 -or $sample.$counter -gt $limit) {
                 throw "Unexpected preview work in $($sample.scenario). $counter must be within 0..$limit."
             }
+        }
+    }
+    foreach ($sample in $b.reconnect) {
+        $expectedBuilds = switch -Wildcard ($sample.scenario) {
+            '*.global.idle' { 5 }
+            '*.selective.idle' { 0 }
+            '*.warm.restore' { 0; break }
+            '*.restore' { 1 }
+        }
+        if ($null -ne $expectedBuilds -and $sample.builds -ne $expectedBuilds) {
+            throw "Unexpected reconnect builds in $($sample.scenario)."
         }
     }
 }
@@ -124,6 +159,11 @@ if ($a.profile -eq 'Light' -and $null -ne $a.hlsl -and $null -ne $b.hlsl) {
         $scenarios += $imports
         $a.samples += $a.imports
         $b.samples += $b.imports
+        if ($null -ne $a.reconnect -and $null -ne $b.reconnect) {
+            $scenarios += $probes
+            $a.samples += $a.reconnect
+            $b.samples += $b.reconnect
+        }
     }
 }
 $hashes = 0
@@ -168,6 +208,19 @@ foreach ($scenario in $scenarios) {
     foreach ($key in $metrics) {
         $row[$key + 'Before'] = Get-StructureMedian $old.$key
         $row[$key + 'After'] = Get-StructureMedian $new.$key
+    }
+    if ($a.profile -eq 'Light') {
+        foreach ($side in 'Before','After') {
+            $sample = if ($side -eq 'Before') { $old[0] } else { $new[0] }
+            $draw = $sample.renderedMs ?? $sample.stages.renderedMs
+            if ($null -ne $draw) {
+                $row['renderedMs' + $side] = [math]::Round($draw, 2)
+                $row['pollLagMs' + $side] = [math]::Round($sample.readyMs - $draw, 2)
+            }
+            if ($null -ne $sample.stages.handoffMs) {
+                $row['handoffMs' + $side] = [math]::Round($sample.stages.handoffMs, 2)
+            }
+        }
     }
     [pscustomobject]$row
 }

@@ -82,6 +82,31 @@ namespace DCFApixels.WhimShader
             async Task<string> Step(string scenario, Action action)
             {
                 window.validationGuard?.Check();
+                bool reconnect = scenario.StartsWith("reconnect.", StringComparison.Ordinal);
+                bool imports = scenario.StartsWith("imports.", StringComparison.Ordinal);
+                bool trace = progress?.Reconnect != null && (reconnect || imports);
+                // Keep imports.restore as the original same-turn stress case.
+                // For the paired probes let the Editor deliver project events
+                // before the next input, and account for that time separately.
+                double handoffMs = 0;
+                if (reconnect && scenario.EndsWith(".restore", StringComparison.Ordinal) &&
+                    scenario != "reconnect.warm.restore")
+                {
+                    var handoff = Stopwatch.StartNew();
+                    int turns = 0;
+                    void CountTurn() => turns++;
+                    EditorApplication.update += CountTurn;
+                    try
+                    {
+                        while (turns < 2)
+                        {
+                            window.validationGuard.Check();
+                            await Task.Yield();
+                        }
+                    }
+                    finally { EditorApplication.update -= CountTurn; }
+                    handoffMs = handoff.Elapsed.TotalMilliseconds;
+                }
                 int bindings = service.BindingRefreshes, dependencies = service.DependencyBuilds;
                 int builds = service.ShaderBuildCount, raw = service.RawRenderCount, displayed = service.DisplayRenderCount;
                 int generations = service.Generations;
@@ -89,8 +114,42 @@ namespace DCFApixels.WhimShader
                 int rebuilds = panel.Rebuilds;
                 var timing = window.historyTiming = new HistoryTiming();
                 long updateTicks = 0;
-                window.measureUpdate = ticks => updateTicks += ticks;
-                var watch = Stopwatch.StartNew();
+                var watch = new Stopwatch();
+                double? renderedMs = null, firstTickMs = null, passObservedMs = null, projectChangedMs = null;
+                int draws = displayed;
+                void ProjectChanged() => projectChangedMs ??= watch.Elapsed.TotalMilliseconds;
+                int ticks = 0, pendingChecks = 0;
+                double lastTick = 0, maxGapMs = 0;
+                void Tick()
+                {
+                    double now = watch.Elapsed.TotalMilliseconds;
+                    firstTickMs ??= now;
+                    ticks++;
+                    maxGapMs = Math.Max(maxGapMs, now - lastTick);
+                    lastTick = now;
+                    if (renderedMs == null && passObservedMs == null && service.LightPassReady() is bool ready)
+                    {
+                        if (ready) passObservedMs = now;
+                        else pendingChecks++;
+                    }
+                }
+                window.measureUpdate = elapsed =>
+                {
+                    updateTicks += elapsed;
+                    if (service.DisplayRenderCount != draws)
+                    {
+                        renderedMs = watch.Elapsed.TotalMilliseconds;
+                        draws = service.DisplayRenderCount;
+                    }
+                };
+                if (trace)
+                {
+                    activeGraph = graph;
+                    activeView = view;
+                    measuring = new Measurement();
+                    EditorApplication.projectChanged += ProjectChanged;
+                }
+                watch.Start();
                 try
                 {
                     action();
@@ -99,6 +158,11 @@ namespace DCFApixels.WhimShader
                     window.SyncEdit();
                     window.validationGuard?.Check();
                     double syncMs = watch.Elapsed.TotalMilliseconds;
+                    if (trace)
+                    {
+                        lastTick = syncMs;
+                        EditorApplication.update += Tick;
+                    }
                     var expected = visible.Select(id => graph.GetNodeFromId(id) ?? throw new InvalidOperationException("Lost " + id))
                         .Where(n => n.previewExpanded && WhimShaderNodePresentation.SupportsPreview(n)).ToArray();
                     double? finalMs = null;
@@ -114,6 +178,13 @@ namespace DCFApixels.WhimShader
                         await Task.Delay(10);
                     }
                     double readyMs = watch.Elapsed.TotalMilliseconds;
+                    object stages = null;
+                    if (trace)
+                    {
+                        stages = new { handoffMs, measuring.generateMs, measuring.submitMs, measuring.rawMs, measuring.displayMs,
+                            ticks, firstTickMs, projectChangedMs, pendingChecks, passObservedMs,
+                            maxGapMs = Math.Max(maxGapMs, readyMs - lastTick) };
+                    }
                     // Readback, graph verification and file IO are outside the timed region.
                     if (scenario is "value.edit" or "value.undo" or "value.redo")
                     {
@@ -148,16 +219,27 @@ namespace DCFApixels.WhimShader
                     if (scenario == "resume") return string.Concat(pixels);
                     var edges = graph.edges.Count();
                     var destination = scenario.StartsWith("hlsl.", StringComparison.Ordinal) ? progress.Catalog :
-                        scenario.StartsWith("imports.", StringComparison.Ordinal) ? progress.Imports :
+                        imports ? progress.Imports : reconnect ? progress.Reconnect :
                         scenario.StartsWith("alternate.", StringComparison.Ordinal) ? progress.Alternating : samples;
                     destination.Add(new { run, scenario, editMs, syncMs, updateMs = 1000d * updateTicks / Stopwatch.Frequency,
-                        finalMs, readyMs, timing.modelMs, timing.graphViewMs, timing.panelsMs, timing.previewsMs,
+                        finalMs, readyMs, renderedMs, timing.modelMs, timing.graphViewMs, timing.panelsMs, timing.previewsMs,
                         generations = service.Generations - generations, rebuilds = panel.Rebuilds - rebuilds, views = service.BindingRefreshes - bindings, dependencies = service.DependencyBuilds - dependencies,
                         builds = service.ShaderBuildCount - builds, raw = service.RawRenderCount - raw,
-                        display = service.DisplayRenderCount - displayed, edges, properties = graph.properties.Count(), pixels, memory });
+                        display = service.DisplayRenderCount - displayed, edges, properties = graph.properties.Count(), pixels, memory, stages });
                     return string.Concat(pixels);
                 }
-                finally { window.measureUpdate = null; window.historyTiming = null; }
+                finally
+                {
+                    if (trace)
+                    {
+                        EditorApplication.update -= Tick;
+                        EditorApplication.projectChanged -= ProjectChanged;
+                        activeGraph = activeView = null;
+                        measuring = null;
+                    }
+                    window.measureUpdate = null;
+                    window.historyTiming = null;
+                }
             }
 
             void Start(string label)
@@ -262,6 +344,29 @@ namespace DCFApixels.WhimShader
 
     internal sealed partial class WhimShaderPreviewService
     {
+        // Reproduce the pre-selective import policy in the Light window only.
+        internal void LightResetPrograms()
+        {
+            if (validationGuard?.Light != true) throw new InvalidOperationException("Light fixture required.");
+            validationGuard.Check();
+            pendingSources = null;
+            ClearPrograms();
+            final.ReleaseShader();
+            foreach (var entry in entries.Values) entry.ReleaseShader();
+            InvalidateAll(true);
+        }
+
+        // Observe native completion independently of the preview window's
+        // scheduled draws. No extra compilation, forced update or GPU readback.
+        internal bool? LightPassReady()
+        {
+            if (validationGuard?.Stopped != false) return null;
+            foreach (var entry in entries.Values)
+                if (entry.compiling && entry.material != null && !entry.codeDirty)
+                    return ShaderUtil.IsPassCompiled(entry.material, entry.compilePass);
+            return null;
+        }
+
         // Independent oracle for this fixture (ordinary wires, no custom interpolators).
         // Check offscreen entries too, without warming them or replacing the cached sets.
         internal void ValidateStructure(string scenario, int bindingsBefore, int dependenciesBefore, bool history)

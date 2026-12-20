@@ -67,6 +67,7 @@ namespace DCFApixels.WhimShader
             internal readonly List<object> Samples = new(), Ui = new();
             internal readonly List<object> Catalog = new();
             internal readonly List<object> Imports = new();
+            internal List<object> Reconnect;
             internal readonly List<object> Alternating = new();
             internal object Discovery;
             internal bool MixedHistory;
@@ -115,6 +116,7 @@ namespace DCFApixels.WhimShader
                 {
                     report["hlsl"] = JObject.FromObject(new { discovery = Discovery, samples = Catalog });
                     if (Imports.Count > 0) report["imports"] = JArray.FromObject(Imports);
+                    if (Reconnect?.Count > 0) report["reconnect"] = JArray.FromObject(Reconnect);
                     report["mixedHistory"] = MixedHistory;
                 }
                 WhimShaderWindow.WriteAtomic(PathName, report.ToString(Formatting.Indented));
@@ -127,14 +129,15 @@ namespace DCFApixels.WhimShader
             return RunHistoryFixture(nodes, monitor, false, resume);
         }
 
-        public static Task<object> RunLight(string monitor, string resume = "") =>
-            RunHistoryFixture(32, monitor, true, resume);
+        public static Task<object> RunLight(string monitor, string resume = "", bool compareReconnect = false) =>
+            RunHistoryFixture(32, monitor, true, resume, compareReconnect);
 
-        static async Task<object> RunHistoryFixture(int nodes, string monitor, bool light, string resume)
+        static async Task<object> RunHistoryFixture(int nodes, string monitor, bool light, string resume, bool compareReconnect = false)
         {
             using var guard = new ValidationMemoryGuard(monitor, light ? 90 : 180)
                 { Light = light, SuspendDraws = light || !string.IsNullOrEmpty(resume) };
             var progress = new HistoryReport(nodes, monitor, light, resume);
+            if (light && compareReconnect) progress.Reconnect = new List<object>();
             using (var fixture = new WhimShaderValidationFixture(guard))
             {
                 var request = WorkspaceRequest(nodes, out var aliases);
@@ -308,7 +311,8 @@ namespace DCFApixels.WhimShader
                 // After the rewire freq0 is visible but no longer feeds the final.
                 var probe = window.PrepareHlslCheck(progress.Folder, Node("freq0"), out progress.Discovery);
                 await Cycle("hlsl", probe, () => window.HasHlslProbe(Node("freq0")), false);
-                await window.CheckLightImports(progress.Folder, Node("freq0"), Node("noise0"), initial, step);
+                await window.CheckLightImports(progress.Folder, Node("freq0"), Node("noise0"), initial, step,
+                    progress.Reconnect != null);
                 progress.Save();
 
                 // Exercise local and native records within a single Unity Undo
