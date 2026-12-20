@@ -91,6 +91,7 @@ namespace DCFApixels.WhimShader
             void Refresh(Entry entry)
             {
                 if (!changes.Affects(entry.source) && !changes.AffectsBindings(entry.dependencies)) return;
+                if (entry.isFinal) SourceInvalidated?.Invoke();
                 entry.ReleaseShader();
                 entry.Invalidate(true);
             }

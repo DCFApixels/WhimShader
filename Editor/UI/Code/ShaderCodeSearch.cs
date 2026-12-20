@@ -79,7 +79,7 @@ namespace DCFApixels.WhimShader
             AttachHighlight();
         }
 
-        void Open()
+        internal void Open()
         {
             endEdit();
             if (bar == null) CreateBar();
@@ -102,7 +102,7 @@ namespace DCFApixels.WhimShader
             SelectCurrent();
         }
 
-        void Close()
+        internal void Close()
         {
             open = false;
             reveal?.Pause();

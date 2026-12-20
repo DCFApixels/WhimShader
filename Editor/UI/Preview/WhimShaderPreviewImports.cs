@@ -34,18 +34,17 @@ namespace DCFApixels.WhimShader
         static bool Framework(string path) =>
             path.StartsWith("Packages/com.unity.", StringComparison.OrdinalIgnoreCase);
 
+        internal static string IncludeGuid(CustomFunctionNode function) =>
+            function is WhimShaderCustomFunctionNode custom && !string.IsNullOrEmpty(custom.appliedInclude)
+                ? custom.appliedInclude : function.sourceType == HlslSourceType.File ? function.functionSource : null;
+
         // A missing file can prevent source generation altogether. Keep the GUID
         // binding so reimporting that file can recover the failed preview.
         internal bool AffectsBindings(HashSet<AbstractMaterialNode> nodes)
         {
             foreach (var node in nodes)
             {
-                if (node is CustomFunctionNode function)
-                {
-                    string id = function is WhimShaderCustomFunctionNode custom && !string.IsNullOrEmpty(custom.appliedInclude)
-                        ? custom.appliedInclude : function.sourceType == HlslSourceType.File ? function.functionSource : null;
-                    if (Changed(id)) return true;
-                }
+                if (node is CustomFunctionNode function && Changed(IncludeGuid(function))) return true;
                 if (subGraphChanged && node is SubGraphNode sub &&
                     (Changed(sub.subGraphGuid) || sub.asset != null && sub.asset.descendents.Exists(Changed))) return true;
             }

@@ -19,6 +19,8 @@ namespace DCFApixels.WhimShader
     internal sealed partial class WhimShaderPreviewService : IDisposable
     {
         internal ValidationMemoryGuard validationGuard;
+        readonly WhimShaderDiagnostics diagnostics;
+        internal Action SourceInvalidated;
         readonly GraphData graph;
         readonly GraphEditorView editor;
         readonly WhimShaderNodePresentation presentation;
@@ -105,9 +107,10 @@ namespace DCFApixels.WhimShader
         }
 
         internal WhimShaderPreviewService(GraphData graph, GraphEditorView editor, VisualElement viewport,
-            ShaderGraphPanelPlacement placement, Action savePlacement, Action changed)
+            ShaderGraphPanelPlacement placement, Action savePlacement, Action changed, WhimShaderDiagnostics diagnostics = null)
         {
             this.graph = graph; this.editor = editor; this.viewport = viewport; this.changed = changed;
+            this.diagnostics = diagnostics;
             try
             {
             sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(WhimShaderWindow.PackagePath + "/Editor/UI/Preview/WhimShaderPreview.uss");
@@ -118,7 +121,7 @@ namespace DCFApixels.WhimShader
             nativeMaster = editor.Q<MasterPreviewView>("masterPreview");
             if (nativeMaster != null) { nativeDisplay = nativeMaster.style.display; nativeMaster.style.display = DisplayStyle.None; }
             viewport.Add(finalPanel);
-            presentation = WhimShaderNodePresentation.Attach(editor, PresentationChanged);
+            presentation = WhimShaderNodePresentation.Attach(editor, PresentationChanged, diagnostics);
             presentation.PresentPreview = RequestNode;
             presentation.PreviewCreated += AddNode;
             presentation.PreviewRemoved += RemoveNode;
@@ -312,6 +315,7 @@ namespace DCFApixels.WhimShader
                         !restoredState.Match(history, fresh.dependencies, cached.ids, out bool values)) return;
                     fresh.codeDirty = false;
                     fresh.buildingRevision = fresh.codeRevision;
+                    if (old.reported) fresh.ReadWarnings();
                     if (!values) return;
                     if (!ReferenceEquals(old, fresh))
                     {
@@ -782,12 +786,15 @@ namespace DCFApixels.WhimShader
             if (ShaderUtil.ShaderHasError(entry.shader))
             {
                 entry.compiling = false;
-                throw new InvalidOperationException(string.Join("\n", ShaderUtil.GetShaderMessages(entry.shader).Select(m => m.message)));
+                var errors = ShaderUtil.GetShaderMessages(entry.shader);
+                entry.Fail(string.Join("\n", errors.Select(m => m.message)), errors);
+                return false;
             }
             if (!ShaderUtil.IsPassCompiled(entry.material, entry.compilePass))
             { entry.Pending(); return false; }
             entry.compiling = false;
             entry.material.shader = entry.shader;
+            entry.ReadWarnings();
             return true;
         }
 
@@ -831,6 +838,7 @@ namespace DCFApixels.WhimShader
             if (entry.source == source && entry.shader != null && entry.material != null && !ShaderUtil.ShaderHasError(entry.shader))
             {
                 entry.buildingRevision = entry.codeRevision;
+                if (!entry.compiling) entry.ReadWarnings();
                 return;
             }
             if (entry.compiling) entry.ReleaseShader();
@@ -882,6 +890,7 @@ namespace DCFApixels.WhimShader
                     entry.buildingRevision = entry.codeRevision;
                     entry.source = source;
                     ProgramHits++;
+                    entry.ReadWarnings();
                     return;
                 }
                 ShaderUtil.CompilePass(entry.material, entry.compilePass);
@@ -1012,7 +1021,7 @@ namespace DCFApixels.WhimShader
             internal void Invalidate(bool code)
             {
                 if (error != null) { error = null; code = true; Message(null); }
-                if (code) { codeDirty = true; codeRevision++; }
+                if (code) { codeDirty = true; codeRevision++; ClearDiagnostics(); }
                 rawDirty = displayDirty = true;
             }
 
@@ -1064,10 +1073,46 @@ namespace DCFApixels.WhimShader
                 if (isFinal) { owner.finalPanel.SetUpdating(pending); owner.finalPanel.SetMessage(text, detail); }
                 else { context?.SetUpdating(pending); context?.SetMessage(text, detail); }
             }
-            internal void Fail(string detail)
+            internal bool reported;
+            void ClearDiagnostics()
+            {
+                if (!reported) return;
+                owner.diagnostics?.SetMessages(this, null);
+                reported = false;
+            }
+
+            internal void ReadWarnings()
+            {
+                if (owner.diagnostics != null && ShaderUtil.GetShaderMessageCount(shader) > 0)
+                    Report(ShaderUtil.GetShaderMessages(shader));
+            }
+
+            void Report(ShaderMessage[] messages)
+            {
+                if (owner.diagnostics == null) return;
+                string id = isFinal ? null : node.objectId;
+                string group = isFinal ? "Final preview" : "Node preview";
+                if (messages == null || messages.Length == 0) owner.diagnostics.SetError(this, error, group, id);
+                else
+                {
+                    var list = new List<WhimShaderDiagnostics.Issue>(messages.Length);
+                    foreach (var item in messages)
+                    {
+                        string pass = null;
+                        if (string.IsNullOrEmpty(item.file))
+                            WhimShaderDiagnostics.TryLine(source, item.line, out _, out _, out pass);
+                        list.Add(WhimShaderDiagnostics.Compiler(item, group, id, fallbackPass: pass));
+                    }
+                    owner.diagnostics.SetMessages(this, list);
+                }
+                reported = true;
+            }
+
+            internal void Fail(string detail, ShaderMessage[] messages = null)
             {
                 owner.validationGuard?.ReportError(detail);
                 error = detail; image.image = null; image.MarkDirtyRepaint();
+                Report(messages);
                 Message("Preview unavailable", detail);
             }
 
@@ -1108,6 +1153,7 @@ namespace DCFApixels.WhimShader
             }
             public void Dispose()
             {
+                ClearDiagnostics();
                 ReleaseTextures(); ReleaseShader(); Message(null);
                 dependencies.Clear();
             }

@@ -36,6 +36,12 @@ The `imports` sequence creates an unrelated file, includes it from the library, 
 
 Changing a numeric default, undoing and redoing it must keep the original Inspector field and shader bindings. The affected previews update their pixels. Finally, with rendering suspended, a single Undo group combines a value change, node move and parameter group creation. Light verifies the three changes after both Undo and Redo, repeats a deletion and checks the identity of an unaffected neighbor before recording `mixedHistory`.
 
+#### Generated HLSL and diagnostics
+
+After `mixedHistory`, Light keeps preview draws suspended and opens **Generated HLSL** on the same graph. It searches the real shader text, collapses and reopens the panel, and checks the selection and viewport. It injects duplicate errors through Shader Graph's message manager and a separate warning through the diagnostics list. Removing the errors must preserve the warning. The final probe navigates to a node and to a line of the generated shader in importer format. These probes use controlled messages so they do not require importing a broken shader.
+
+The `generatedCode` section records the selected pass, line, saved scroll position and preview build count. On Unity 6000.7.0a6 the first successful run restored a 64-point scroll offset and selected line 413 in Whim Forward with zero additional preview builds. All 282 shared image hashes matched the previous Light report. The pass and line can vary with the graph and Unity version.
+
 #### Restoring topology and compiled previews
 
 WhimShader keeps the endpoint IDs of the graph's wires and serializes only the deleted nodes into the local Undo record. It reconciles the restored connections by node ID and slot ID. Local deletion covers ungrouped CodeFunction nodes, Multiply, Split, Swizzle, UV, Gradient Noise, Simple Noise and Voronoi. Other selections, including groups and Sub Graphs, keep the native restore path.

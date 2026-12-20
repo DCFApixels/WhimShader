@@ -68,11 +68,14 @@ namespace DCFApixels.WhimShader
         internal event Action<WhimShaderNodePreviewContext> PreviewCreated;
         internal event Action<WhimShaderNodePreviewContext> PreviewRemoved;
 
-        internal static WhimShaderNodePresentation Attach(GraphEditorView editor, Action changed = null) => new(editor, changed);
+        readonly WhimShaderDiagnostics diagnostics;
+        internal static WhimShaderNodePresentation Attach(GraphEditorView editor, Action changed = null,
+            WhimShaderDiagnostics diagnostics = null) => new(editor, changed, diagnostics);
         internal static WhimShaderNodePresentation Apply(GraphEditorView editor, Action changed = null) => Attach(editor, changed);
 
-        WhimShaderNodePresentation(GraphEditorView editor, Action changed)
+        WhimShaderNodePresentation(GraphEditorView editor, Action changed, WhimShaderDiagnostics diagnostics = null)
         {
+            this.diagnostics = diagnostics;
             this.editor = editor ?? throw new ArgumentNullException(nameof(editor));
             graphView = editor.graphView ?? throw new ArgumentException("Initialize GraphEditorView before attaching presentation.", nameof(editor));
             branches = new WhimShaderNodeBranches(graphView);
@@ -336,7 +339,7 @@ namespace DCFApixels.WhimShader
                 }
                 if (Model is WhimShaderCustomFunctionNode function)
                 {
-                    functionEditor = new WhimShaderFunctionEditor(function, view, owner.changed);
+                    functionEditor = new WhimShaderFunctionEditor(function, view, owner.changed, owner.diagnostics);
                     view.extensionContainer.Add(functionEditor);
                     view.RefreshExpandedState();
                 }

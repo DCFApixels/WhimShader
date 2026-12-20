@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Generated HLSL** now has a resizable, read-only viewer with syntax highlighting, line numbers and Ctrl+F or Cmd+F search. It opens on demand, batches source updates and restores the selection and scroll position when reopened.
+- Added a collapsible **Diagnostics** list for graph validation, Custom Function, preview and shader import messages. It groups messages by shader pass when available, links to nodes or generated lines and clears obsolete results independently for each source.
+
+- Added 16 dedicated thumbnails to **Nodes** and **Create Node** for parallax, angle conversion, rotation, math curves, **Invert Colors**, view vectors, texture sampling and texture assets. **Parallax Mapping** shows a blue iris and **Parallax Occlusion Mapping** shows raised paving stones. **View Direction** and **View Vector** now have distinct icons.
+- **Sample Texture 3D** now shows an isometric RGB cube.
 - Added 13 dedicated thumbnails to the atlas shared by **Nodes** and **Create Node**. The new artwork distinguishes lighting nodes, texture array, 3D and cubemap samples, and the three surface directions. **Position** shows a UV gradient on a sphere and **Screen Position** shows it on a monitor. Unity still hides the legacy **Reflection Probe** node from search.
 
 - Added 32 thumbnail designs for **Nodes** and **Create Node**, including scene depth, material response, mesh deformation, shape masks, Sub Graphs and custom interpolators. Default Texture, Render Type Branch, Texcoords and Flipbook Blending now reuse WhimTex artwork. Named HLSL functions, keywords and dropdowns use their node type to select a thumbnail.

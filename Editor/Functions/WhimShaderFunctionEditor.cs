@@ -17,6 +17,7 @@ namespace DCFApixels.WhimShader
         readonly WhimShaderCustomFunctionNode node;
         readonly Node view;
         readonly Action changed;
+        readonly WhimShaderDiagnostics diagnostics;
         readonly DropdownField source;
         readonly TextField title;
         readonly ObjectField file;
@@ -32,8 +33,9 @@ namespace DCFApixels.WhimShader
         WhimFunctionDraft shownDraft;
         bool syncing;
 
-        internal WhimShaderFunctionEditor(WhimShaderCustomFunctionNode node, Node view, Action changed)
+        internal WhimShaderFunctionEditor(WhimShaderCustomFunctionNode node, Node view, Action changed, WhimShaderDiagnostics diagnostics = null)
         {
+            this.diagnostics = diagnostics;
             this.node = node; this.view = view; this.changed = changed;
             name = "custom-function-editor";
             view.AddToClassList("whimshader-shader-graph-function");
@@ -96,7 +98,12 @@ namespace DCFApixels.WhimShader
             }
             catch (Exception e) { ShowError(e.Message); }
         }
-        void ShowError(string message) { error.text = message ?? ""; error.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex; }
+        void ShowError(string message)
+        {
+            error.text = message ?? "";
+            error.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
+            diagnostics?.SetError(this, message, "Custom Function", node.objectId);
+        }
         internal void Compile()
         {
             try { WhimShaderFunctions.CompileAndApply(node); changed?.Invoke(); ShowError(null); RefreshSource(); }
@@ -121,6 +128,7 @@ namespace DCFApixels.WhimShader
 
         void RefreshSource()
         {
+            ShowError(null);
             try
             {
                 if (node.draft.mode != WhimFunctionSource.Body)
@@ -145,6 +153,7 @@ namespace DCFApixels.WhimShader
             try
             {
                 var d = node.draft;
+                if (shownDraft != null && !ReferenceEquals(shownDraft, d)) ShowError(null);
                 source.SetValueWithoutNotify(d.mode.ToString()); title.SetValueWithoutNotify(d.title);
                 file.style.display = pragmas.style.display = convert.style.display = d.mode == WhimFunctionSource.File ? DisplayStyle.Flex : DisplayStyle.None;
                 entry.style.display = d.mode == WhimFunctionSource.Body ? DisplayStyle.None : DisplayStyle.Flex;
@@ -187,7 +196,7 @@ namespace DCFApixels.WhimShader
             view.style.width = node.codeExpanded && node.codeSize.x > 0 ? new StyleLength(node.codeSize.x) : StyleKeyword.Null;
             code.style.height = node.codeExpanded && node.codeSize.y > 0 ? new StyleLength(node.codeSize.y) : StyleKeyword.Null;
         }
-        public void Dispose() { RemoveFromHierarchy(); view.RemoveFromClassList("whimshader-shader-graph-function"); view.style.width = StyleKeyword.Null; }
+        public void Dispose() { diagnostics?.SetMessages(this, null); RemoveFromHierarchy(); view.RemoveFromClassList("whimshader-shader-graph-function"); view.style.width = StyleKeyword.Null; }
 
         sealed class Resizer : PointerManipulator
         {

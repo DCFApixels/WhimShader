@@ -1,9 +1,37 @@
 .whimshader-docked-native { border-width: 0; border-radius: 0; }
 .whimshader-hidden { display: none; }
 .whimshader-docked-native > #header { display: none; }
-.whimshader-generated-source { flex-shrink: 0; margin: 0; }
-.whimshader-generated-source > Toggle { flex-direction: row; }
-.whimshader-compile-status { flex-grow: 1; -unity-text-align: middle-right; color: rgba(200,200,200,0.7); padding-right: 6px; }
+/* Footer and grip from WhimTexSplitView.uss. Keep the native Foldout toggle. */
+.whimshader-generated-source { flex-shrink: 0; margin: 0; overflow: hidden; }
+.whimshader-generated-source > Toggle {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    margin: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+    border-top-width: 1px;
+    border-top-color: rgba(0,0,0,0.45);
+}
+.whimshader-generated-source > Toggle > .unity-toggle__input { flex-grow: 0; }
+.whimshader-code-grip {
+    flex-grow: 1;
+    height: 5px;
+    min-width: 24px;
+    margin-left: 4px;
+    margin-right: 4px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-color: rgb(128,128,128);
+    cursor: resize-vertical;
+}
+.whimshader-code-grip:hover { border-color: rgb(100,175,235); }
+.whimshader-compile-status { flex-shrink: 1; -unity-text-align: middle-right; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whimshader-diagnostics { flex-shrink: 0; margin: 0; }
+.whimshader-diagnostics .unity-help-box { flex-shrink: 0; }
+.whimshader-diagnostics .whimshader-diagnostic-link { cursor: link; }
+.whimshader-diagnostics .whimshader-diagnostic-link:hover { background-color: rgba(80,150,220,0.2); }
+.whimshader-diagnostics .whimshader-pass { -unity-font-style: bold; }
 .whimshader-catalog { background-color: rgba(0,0,0,0.09); padding-left: 3px; }
 .whimshader-catalog-row { flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; background-color: rgb(56,56,56); padding-right: 3px; }
 .whimshader-catalog-row:hover { background-color: rgb(48,48,48); }

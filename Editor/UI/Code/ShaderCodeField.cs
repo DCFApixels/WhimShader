@@ -57,6 +57,7 @@ namespace DCFApixels.WhimShader
         private readonly CaretHistory history;
         private readonly ShaderCodeSyntax syntax;
         private readonly ShaderCodeSearch search;
+        internal ShaderCodeSearch Search => search;
         internal bool SearchHasFocus => search?.ContainsTarget(this) == true;
 #if UNITY_6000_7_OR_NEWER
         private readonly ShaderCodeLineNumbers lineNumbers;

@@ -25,7 +25,8 @@ namespace DCFApixels.WhimShader
             layout.Validate();
             previewService = new WhimShaderPreviewService(Graph, editor, viewport, layout.preview,
                 SaveWorkspace,
-                () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); });
+                () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); }, diagnostics);
+            previewService.SourceInvalidated = () => InvalidateSource();
             previewService.validationGuard = validationGuard;
             previewService.SetEdgeConnectorListener(new CatalogEdgeListener(this));
         }

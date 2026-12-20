@@ -21,10 +21,8 @@ namespace DCFApixels.WhimShader
         internal static string ResolveKind(string kind) => kind switch
         {
             // Texture resources and reads share the same reference landscape.
-            "SampleTexture2DLOD" or "SampleReflectedCubemap" or "SampleVirtualTexture" or
-            "GatherTexture2D" or "SampleElementTexture" => "SampleTexture",
-            "Texture2DAsset" or "Texture2DArrayAsset" or "Texture3DAsset" or
-            "CubemapAsset" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
+            "SampleReflectedCubemap" or "SampleVirtualTexture" or "SampleElementTexture" => "SampleTexture",
+            "Texture2DAsset" or "Texture2DArrayAsset" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
             "URPSampleBuffer" or "FilterInput" or "SceneColor" or "TerrainTexture" or
             "Self" or "LightTexture" or "Preview" => "SampleInput",
             "FilterTexelSize" or "ElementTextureSize" or "Size" => "TextureSize",
@@ -35,17 +33,14 @@ namespace DCFApixels.WhimShader
             "Gradient" or "DefaultGradient" => "SampleGradient",
             "Color" or "VertexColor" or "ElementTint" => "MixColor",
             "InstanceID" or "VertexID" or "EyeIndex" or "SliceIndex/CubemapFace" => "InstanceIndex",
-            "ViewDirection" or "ViewVector" => "Normalize",
             "ElementLayoutUV" or "ElementTextureUV" or "NormalizeFilterUV" => "UV",
             "ParticleTexcoords" or "Texcoords" => "UV",
             "Transforms" => "Transform",
             "AnimFrame" or "FlipbookBlending" => "Flipbook",
 
             // Equivalent operations, or the closest visual example of their family.
-            "DegreesToRadians" or "RadiansToDegrees" => "ConvertAngle",
             "NormalFromHeight" or "NormalFromTexture" => "HeightToNormal",
             "ColorspaceConversion" => "ConvertColor",
-            "InvertColors" => "OneMinus",
             "Flip" => "Negate",
             "ElementOpacity" => "SetAlpha",
             "Rotate" => "TransformUV",

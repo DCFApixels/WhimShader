@@ -70,6 +70,7 @@ namespace DCFApixels.WhimShader
             internal List<object> Reconnect;
             internal readonly List<object> Alternating = new();
             internal object Discovery;
+            internal object GeneratedCode;
             internal bool MixedHistory;
             internal string Folder;
             internal readonly HashSet<UnityEngine.Object> Tracked = new();
@@ -118,6 +119,7 @@ namespace DCFApixels.WhimShader
                     if (Imports.Count > 0) report["imports"] = JArray.FromObject(Imports);
                     if (Reconnect?.Count > 0) report["reconnect"] = JArray.FromObject(Reconnect);
                     report["mixedHistory"] = MixedHistory;
+                    if (GeneratedCode != null) report["generatedCode"] = JObject.FromObject(GeneratedCode);
                 }
                 WhimShaderWindow.WriteAtomic(PathName, report.ToString(Formatting.Indented));
             }
@@ -367,6 +369,7 @@ namespace DCFApixels.WhimShader
                     if (i == 0) { Undo.PerformRedo(); window.SyncEdit(); }
                 }
                 progress.MixedHistory = true;
+                progress.GeneratedCode = await window.CheckLightSource(Node("freq1"));
                 return;
             }
             // Only the cross-document isolation case needs two windows at once.
