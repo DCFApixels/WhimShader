@@ -198,6 +198,149 @@ function ui() {
         [[3,27,red],[16,4,blue],[29,27,green]].map(([x,y,c])=>dot(x,y,3,bg)+dot(x,y,2.2,c)).join(''));
 }
 
+// Geometry inputs share a local tangent frame. The selected basis vector
+// stays bright and extends beyond the patch, even in the 32 px catalog.
+function geometryInputs() {
+    const axes = [[12,7,red],[-12,7,green],[0,-15,blue]];
+    const surface = shape('M1 18L16 10L31 18L16 26Z','#334658',line,1.2) +
+        stroke('M6 15.33L21 23.33M11 12.67L26 20.67M6 20.67L21 12.67M11 23.33L26 15.33','#536a80',.8);
+    ['TangentVector','BitangentVector','NormalVector'].forEach((kind,active) => {
+        const [x,y,ink] = axes[active];
+        const guides = axes.map(([dx,dy],i) => i===active ? '' :
+            stroke('M16 18l'+dx*.72+' '+dy*.72,'#8392a2',1.2)).join('');
+        const vector = '<g transform="translate(16 18) rotate('+Math.atan2(y,x)*180/Math.PI+')">'+
+            shape('M0 -1.85H9V-5.4L17 0L9 5.4V1.85H0Z',ink,bg,.95)+'</g>';
+        tile(kind,surface+guides+vector+dot(16,18,2.6,bg)+dot(16,18,1.5,ice));
+    });
+}
+
+// The same RG coordinate ramp wraps around a sphere or fills a flat display.
+function positionInputs() {
+    const {abs,asin,atan2,exp,hypot,max,min,PI,sin,sqrt} = Math;
+    const clamp = t => min(1,max(0,t));
+    const background = [33,37,43], frame = [215,229,244], stand = [168,190,212];
+    function raster(kind, sample) {
+        const res = 256, pixels = Buffer.alloc(res*res*3);
+        for (let j=0; j<res; j++) for (let i=0; i<res; i++) {
+            const rgb = sample((i+.5)/8, (j+.5)/8);
+            pixels.set(rgb.map(v=>Math.round(255*clamp(v/255))),3*(j*res+i));
+        }
+        art.set(kind,sharp(pixels,{raw:{width:res,height:res,channels:3}}));
+    }
+    raster('Position',(u,v)=>{
+        const x = (u-16)/14.25, y = (16-v)/14.25, r = x*x+y*y;
+        if (r>1) return background;
+        const z = sqrt(1-r), light = 1-.44*(1-clamp(.85*z+.21*y-.14*x));
+        const glint = 15*exp(-16*((x+.35)**2+(y-.54)**2)) + (1-z)**3*44;
+        const uv = [.5+atan2(x,z)/PI*1.17, .5+asin(y)/PI*1.17, 0];
+        return uv.map(t=>255*1.15*light*(.5+.5*sin((clamp(t)-.5)*PI))**.9+glint);
+    });
+    raster('ScreenPosition',(x,y)=>{
+        const dx = abs(x-16), dy = abs(y-13.5);
+        if (hypot(max(0,dx-13),max(0,dy-8.5))>2) {
+            if ((dx<2 && y>=24 && y<28.5) || (dx<7 && y>=28 && y<30)) return stand;
+            return background;
+        }
+        const u = .5+(x-16)/26.2, v = .5-(y-13.5)/17.2;
+        return u<0 || u>1 || v<0 || v>1 ? frame : [255*u,255*v,0];
+    });
+}
+
+// Texture samples retain the small mountain and sun motif from WhimTex.
+function textureInputs() {
+    const picture = rect(0,0,20,18,'#294b66')+dot(14.8,4.7,2.4,gold)+
+        shape('M0 15L6 6L13 15V18H0Z','#419494')+
+        shape('M6 18L14 9L20 16V18Z','#69d2bc');
+    tile('SampleTexture2DArray',rect(9,2,21.5,19.5,cyan,1.5)+rect(10.5,3.5,18.5,16.5,muted)+
+        rect(4,4.5,24,22,bg,1)+rect(5,5.5,21.5,19.5,'#69c5d0',1.5)+rect(6.5,7,18.5,16.5,muted)+
+        rect(0,8,24,22,bg,1)+rect(1,9,22,20,ice,1)+'<g transform="translate(2 10)">'+picture+'</g>');
+    // A translucent slice through a volume contrasts with a cubemap's outer shell.
+    const glass = ramp('volume',['#5864c1','#39bccb','#99ead1'],true);
+    const slice = ramp('slice',['#ffe594','#ff8862','#c654a6']);
+    tile('SampleTexture3D',glass+slice+shape('M3 9L16 2L29 9V23L16 30L3 23Z',ref('volume'))+
+        shape(faces[0],'#87b7ff')+shape(faces[2],'#3674ad')+
+        shape('M3 19L16 26L29 19V23L16 30L3 23Z','#324da2')+
+        shape('M.7 15L16 6.8L31.3 15L16 23.2Z',ref('slice'),'#ffddb3',1.1)+
+        stroke('M3 10V22M29 10V22M16 16V29M3 9L16 16L29 9','#c6eeff',1));
+    tile('SampleCubemap',shape(faces[0],'#86d7f5')+shape(faces[1],'#386d88')+shape(faces[2],'#274760')+
+        dot(23.8,16.2,2.2,gold)+shape('M3 19L8 15L16 25V30L3 23Z','#60c7b6')+
+        shape('M16 25L19 20L23 23L29 17V23L16 30Z','#3d9290')+
+        stroke('M3 9L16 16L29 9M16 16V30',bg,1.25));
+}
+
+// A glossy material, diffuse sky/ground and an environment reflection use
+// the same sphere projection so their different light responses are visible.
+function lightSphere(kind, radius) {
+    const res = 192, pixels = Buffer.alloc(res*res*3);
+    const {sqrt,abs,pow,max,min,exp,hypot,sin,atan2} = Math;
+    const clamp = n => min(1,max(0,n));
+    const mix = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*clamp(t));
+    for (let j=0; j<res; j++) for (let i=0; i<res; i++) {
+        const x = ((i+.5)/6-16)/radius, y = (16-(j+.5)/6)/radius;
+        const r = x*x+y*y;
+        let color = [33,37,43];
+        if (r <= 1) {
+            const z = sqrt(1-r), rim = pow(1-z,2);
+            const rx = 2*x*z, ry = 2*y*z, rz = 2*z*z-1;
+            if (kind==='UnityPBR') {
+                const light = clamp(.47*z+.74*y-.52*x);
+                color = mix([58,20,24],[255,145,47],pow(light,.85));
+                color = mix(color,[255,142,48],clamp(-y-.32)*.9);
+                const key = max(abs(rx+.6)/.43,abs(ry-.56)/.21);
+                color = mix(color,[255,251,215],clamp(1.6-key)*clamp(2.8*rz));
+                color = mix(color,[92,222,250],pow(clamp(.83*rx+.48*ry-.3*rz),8));
+                color = mix(color,[255,231,178],rim);
+            } else if (kind==='Ambient') {
+                color = y>0 ? mix([222,233,236],[80,163,245],y) :
+                    mix([222,233,236],[255,157,92],-y);
+                color = mix(color,[78,87,107],(1-z)*.5);
+            } else {
+                const a = atan2(rx,rz);
+                const horizon = -.10+.16*sin(4*a)+.12*sin(9*a+.3);
+                color = mix([210,238,248],[46,99,164],ry);
+                if (ry<horizon) color = mix([23,65,85],[66,180,174],clamp(1+ry)*.7);
+                if (ry<-.25+.12*sin(5*a-1)) color = mix([13,31,52],[67,136,154],-ry);
+                const sun = hypot(rx-.54,ry-.42);
+                if (rz>0) color = mix(color,[255,210,119],exp(-sun*sun*15)+clamp(3-sun*14));
+                color = mix(color,[188,232,252],rim);
+            }
+        }
+        pixels.set(color.map(Math.round),3*(j*res+i));
+    }
+    return sharp(pixels,{raw:{width:res,height:res,channels:3}}).png().toBuffer();
+}
+
+async function lightingInputs() {
+    async function ball(kind, radius, detail='') {
+        const png = await lightSphere(kind,radius);
+        tile(kind,'<image xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="data:image/png;base64,'+
+            png.toString('base64')+'" width="32" height="32"/>'+detail);
+    }
+    await ball('UnityPBR',14.1);
+    const bulbs = dot(6,5,3.2,gold)+dot(6,5,1.4,'#fff2c4')+
+        dot(26,5,3.2,cyan)+dot(26,5,1.4,'#dfffff');
+    const beams = ramp('warm',['#ffbf79','#583c2a'],true)+ramp('cool',['#66dcea','#214552'],true)+
+        shape('M6 5L2 26H24Z',ref('warm'))+
+        '<g opacity=".74">'+shape('M26 5L8 26H30Z',ref('cool'))+'</g>';
+    tile('SceneLighting',beams+bulbs+
+        '<ellipse cx="16" cy="26" rx="14" ry="2.5" fill="#5b7382"/>'+
+        '<ellipse cx="16" cy="26" rx="8" ry="1.6" fill="#132432"/>'+
+        ramp('lit',['#ffe19a','#bf8153','#394055','#3486a0','#a4fbff'])+
+        '<radialGradient id="shade" cx=".48" cy=".14" r=".88">'+
+        '<stop stop-opacity="0"/><stop offset=".52" stop-opacity=".07"/><stop offset="1" stop-color="#080819" stop-opacity=".8"/></radialGradient>'+
+        dot(16,19,7.5,ref('lit'))+dot(16,19,7.5,ref('shade')));
+    await ball('Ambient',10.3,
+        stroke('M4 10Q16 -5 28 10','#81c3ff',1.9)+stroke('M4 22Q16 37 28 22',gold,1.9));
+    // A lightmapped corner and colored bounce around a small white block.
+    tile('BakedGI',ramp('wall',['#a54a2b','#ffbb70'])+
+        ramp('back',['#65d9da','#186c7b'])+ramp('floor',['#f39565','#ffecc8','#6ccfd9'])+
+        shape('M2 8L16 1V17L2 24Z',ref('wall'))+shape('M16 1L30 8V24L16 17Z',ref('back'))+
+        shape('M2 24L16 17L30 24L16 31Z',ref('floor'))+
+        shape('M5 23L14 18L24 22L14 27Z','#926550')+
+        '<g transform="translate(8 10) scale(.53)">'+faces.map((d,i)=>shape(d,['#fffde5','#ffca96','#539697'][i])).join('')+'</g>');
+    await ball('ReflectionProbe',12.5,stroke('M3 9V3H9M23 3H29V9M29 23V29H23M9 29H3V23',cyan,1.7));
+}
+
 async function bake() {
     await material('DielectricSpecular',false,false);
     await material('MetalReflectance',true,false);
@@ -205,6 +348,10 @@ async function bake() {
     sampling();
     mesh();
     ui();
+    geometryInputs();
+    positionInputs();
+    textureInputs();
+    await lightingInputs();
     const width=columns*cell, height=Math.ceil(art.size/columns)*cell;
     const entries=[], layers=[];
     for(const [kind,image] of art) {

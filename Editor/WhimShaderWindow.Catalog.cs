@@ -156,7 +156,7 @@ namespace DCFApixels.WhimShader
             string kind = name.Replace(" ", "");
             kind = kind switch { "Float" or "Vector2" or "Vector3" or "Vector4" => "Value",
                 "DDXY" => "FWidth", "Logarithm" => "Log", "SimpleNoise" => "ValueNoise", "GradientNoise" => "PerlinNoise",
-                "Voronoi" => "CellularNoise", "UnityPBR" or "SceneLighting" => "NormalLighting",
+                "Voronoi" => "CellularNoise",
                 "SampleTexture2D" => "SampleTexture", "SampleGradientLUT" => "SampleGradient", "SampleCurveLUT" => "SampleCurve",
                 "Branch" => "Select", "Comparison" => "Compare", "Modulo" => "Modulo", _ => kind };
             if (choice?.entry.node is PropertyNode property) kind = property.property switch

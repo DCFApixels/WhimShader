@@ -21,8 +21,7 @@ namespace DCFApixels.WhimShader
         internal static string ResolveKind(string kind) => kind switch
         {
             // Texture resources and reads share the same reference landscape.
-            "SampleTexture2DLOD" or "SampleTexture2DArray" or "SampleTexture3D" or
-            "SampleCubemap" or "SampleReflectedCubemap" or "SampleVirtualTexture" or
+            "SampleTexture2DLOD" or "SampleReflectedCubemap" or "SampleVirtualTexture" or
             "GatherTexture2D" or "SampleElementTexture" => "SampleTexture",
             "Texture2DAsset" or "Texture2DArrayAsset" or "Texture3DAsset" or
             "CubemapAsset" or "ProceduralVirtualTexture" or "DefaultTexture" => "SampleTexture",
@@ -36,8 +35,6 @@ namespace DCFApixels.WhimShader
             "Gradient" or "DefaultGradient" => "SampleGradient",
             "Color" or "VertexColor" or "ElementTint" => "MixColor",
             "InstanceID" or "VertexID" or "EyeIndex" or "SliceIndex/CubemapFace" => "InstanceIndex",
-            "Position" or "ScreenPosition" => "CanvasPosition",
-            "NormalVector" or "TangentVector" or "BitangentVector" or
             "ViewDirection" or "ViewVector" => "Normalize",
             "ElementLayoutUV" or "ElementTextureUV" or "NormalizeFilterUV" => "UV",
             "ParticleTexcoords" or "Texcoords" => "UV",
@@ -59,7 +56,6 @@ namespace DCFApixels.WhimShader
             "BranchOnInputConnection" => "Select",
             "Polygon" => "Shape",
             "MainLightDirection" => "LightDirection",
-            "Ambient" or "BakedGI" or "ReflectionProbe" => "NormalLighting",
 
             // Master Stack entries use descriptor keys, independent of the display label.
             "WhimColor" or "WhimBakedAlbedo" or "BaseColor" or "SpriteColor" or "FullscreenColor" => "MixColor",

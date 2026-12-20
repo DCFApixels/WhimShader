@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added 13 dedicated thumbnails to the atlas shared by **Nodes** and **Create Node**. The new artwork distinguishes lighting nodes, texture array, 3D and cubemap samples, and the three surface directions. **Position** shows a UV gradient on a sphere and **Screen Position** shows it on a monitor. Unity still hides the legacy **Reflection Probe** node from search.
+
 - Added 32 thumbnail designs for **Nodes** and **Create Node**, including scene depth, material response, mesh deformation, shape masks, Sub Graphs and custom interpolators. Default Texture, Render Type Branch, Texcoords and Flipbook Blending now reuse WhimTex artwork. Named HLSL functions, keywords and dropdowns use their node type to select a thumbnail.
 - Light now reports when the preview window finishes drawing and the delay until the next readiness poll. The optional [`-CompareReconnect` check](Documentation~/Performance.md#where-the-reconnect-time-went) compares global and selective cache invalidation after an HLSL edit and verifies that reconnecting an unchanged branch reuses its shader.
 
