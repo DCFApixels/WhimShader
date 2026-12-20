@@ -169,7 +169,9 @@ namespace DCFApixels.WhimShader
                 }
             }
             changedProperties.Clear();
-            edits.Clear(); hasEditPosition = false;
+            edits.Clear(); directNodes.Clear(); hasEditPosition = false;
+            viewportDirty = orderDirty = true;
+            nextAnimation = 0;
             reconcile = true;
             propertiesDirty = topologyDirty = settingsDirty = true;
             InvalidateAll(true);
@@ -238,6 +240,7 @@ namespace DCFApixels.WhimShader
             void Forget(AbstractMaterialNode node)
             {
                 if (!watched.Remove(node)) return;
+                directNodes.Remove(node);
                 if (node is WhimShaderSwitcherNode sw) switchers.Remove(sw);
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
@@ -390,6 +393,11 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             if (node is WhimShaderNodePresentationMetadata) { HasPresentationChanges = settingsDirty = true; return; }
+            if (entries.TryGetValue(node, out var local) && (scope == ModificationScope.Layout || local.expanded != node.previewExpanded))
+            {
+                geometryChanges.Add(local);
+                if (active.Contains(local)) orderDirty = true;
+            }
             if (scope == ModificationScope.Layout)
             {
                 // Moving a node dirties GraphObject for save/Undo. Account for that
@@ -450,6 +458,7 @@ namespace DCFApixels.WhimShader
             }
             var entry = new Entry(this, context.Node, false, context.Surface, context.DisplayImage, context);
             entries[context.Node] = entry;
+            entry.WatchGeometry();
             entry.SetSettings(WhimShaderNodePresentationMetadata.Read(context.Node));
             dirtyDependencies.Add(entry);
         }
@@ -503,6 +512,7 @@ namespace DCFApixels.WhimShader
             entry.timed = false;
             foreach (var node in dependencies)
                 if (node.RequiresTime()) { entry.timed = true; break; }
+            UpdateAnimation(entry);
         }
 
         /// <summary>Call after native HandleGraphChanges, before Graph.ClearChanges. Does not drive native rendering.</summary>
@@ -534,9 +544,6 @@ namespace DCFApixels.WhimShader
             finally { edits.Clear(); HasNodeChanges = HasPresentationChanges = false; updating = false; }
         }
 
-        // One slot per preview. Further edits overwrite its dirty flags while it waits.
-        // Never capture a material or a render texture in a queued job.
-        readonly List<Entry> work = new();
         readonly HashSet<AbstractMaterialNode> edits = new();
         Vector2 editPosition;
         bool hasEditPosition;
@@ -549,25 +556,6 @@ namespace DCFApixels.WhimShader
         // a quiet tick. A single Generator call often costs more than 4 ms.
         const double PairSeconds = .012;
 
-        void RememberLocation()
-        {
-            if (edits.Count == 0) return;
-            Vector2 sum = default;
-            int count = 0;
-            foreach (var node in edits)
-            {
-                if (!watched.Contains(node)) continue;
-                sum += node.drawState.position.center;
-                count++;
-            }
-            if (count == 0) return;
-            editPosition = sum / count;
-            recentEditUntil = now + .3;
-            hasEditPosition = true;
-            foreach (var entry in entries.Values)
-                entry.direct = edits.Contains(entry.node);
-        }
-
         // Panning across the graph should not flush a viewport the user was
         // working in. Keep separate bounded queues for transit and longer visits.
         // The final result and all currently visible roots are outside both limits.
@@ -576,16 +564,6 @@ namespace DCFApixels.WhimShader
         readonly List<Entry> transit = new(), working = new();
         readonly Stack<(RenderTexture raw, RenderTexture display)> spareTargets = new();
         internal int ReusedPairs { get; private set; }
-
-        static void TrimHidden(List<Entry> hidden)
-        {
-            if (hidden.Count > RecentLimit)
-            {
-                hidden.Sort((a, b) => a.lastVisible.CompareTo(b.lastVisible));
-                for (int i = 0; i < hidden.Count - RecentLimit; i++) hidden[i].Evict();
-            }
-            hidden.Clear();
-        }
 
         bool TakeTargets(int width, int height, out RenderTexture raw, out RenderTexture display)
         {
@@ -610,23 +588,24 @@ namespace DCFApixels.WhimShader
             if (validationGuard?.Stopped == true) return;
             now = EditorApplication.timeSinceStartup;
             NextDelay = .05;
-            RememberLocation();
-            animationDelay = EditorWindow.focusedWindow?.rootVisualElement?.Contains(viewport) == true
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            double interval = EditorWindow.focusedWindow?.rootVisualElement?.Contains(viewport) == true
                 ? AnimationInterval : 2 * AnimationInterval;
+            bool finalVisible = final.Visible;
+            PrepareQueue(Mathf.Max(1, EditorGUIUtility.pixelsPerPoint), interval);
             int builds = 2;
             if (validationGuard?.Light == true)
             {
                 // Poll existing submissions before starting the next visible shader.
-                bool pending = final.compiling && !final.codeDirty && final.Visible ||
-                    entries.Values.Any(e => e.compiling && !e.codeDirty && e.Visible);
+                bool pending = final.compiling && !final.codeDirty && finalVisible ||
+                    work.Exists(e => e.compiling && !e.codeDirty);
                 builds = pending ? 0 : 1;
             }
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             int initial = DisplayRenderCount;
             // Limit the number of intermediate frames during a gesture. Once input
             // stops, use the remaining time budget to finish the whole visible set.
             int limit = HasNodeChanges ? MaxDraws : int.MaxValue;
-            if (final.Visible)
+            if (finalVisible)
             {
                 bool building = final.codeDirty || final.compiling;
                 UpdateEntry(final, ref builds);
@@ -642,39 +621,11 @@ namespace DCFApixels.WhimShader
             }
             else final.Message(null);
 
-            work.Clear();
-            float density = Mathf.Max(1, EditorGUIUtility.pixelsPerPoint);
-            Entry primary = null;
-            foreach (var entry in entries.Values)
-            {
-                if (!entry.Visible)
-                {
-                    if (entry.waitSince != 0) { entry.waitSince = 0; entry.Message(null); }
-                    entry.visibleSince = 0;
-                    if (entry.shader != null || entry.raw != null || entry.display != null)
-                        (entry.longVisit ? working : transit).Add(entry);
-                    continue;
-                }
-                if (entry.visibleSince == 0) entry.visibleSince = now;
-                else if (now - entry.visibleSince >= WorkingSeconds) entry.longVisit = true;
-                entry.lastVisible = now;
-                if (!entry.NeedsUpdate(density)) continue;
-                if (entry.waitSince == 0) entry.waitSince = now;
-                entry.rank = now - entry.waitSince >= MaxWait ? 0 : entry.direct ? 1 : 2;
-                entry.distance = hasEditPosition ? (entry.node.drawState.position.center - editPosition).sqrMagnitude : 0;
-                if (entry.direct && (primary == null || entry.distance < primary.distance)) primary = entry;
-                work.Add(entry);
-            }
-            TrimHidden(transit);
-            TrimHidden(working);
-            // One reserved position for the latest edit. Older requests may then
-            // overtake nearby previews, even under a continuous stream of edits.
-            if (primary != null && now < recentEditUntil) primary.rank = -1;
-            work.Sort(CompareWork);
             int attempted = 0;
             foreach (var entry in work)
             {
                 if (validationGuard?.Stopped == true) return;
+                if (!active.Contains(entry)) continue;
                 // Always give the closest edit a turn, even after a costly final pass.
                 // Animated frames alone must never starve waiting static previews.
                 bool pair = !HasNodeChanges && !final.compiling && !final.codeDirty &&
@@ -692,7 +643,6 @@ namespace DCFApixels.WhimShader
                 if (before != DisplayRenderCount || builds != oldBuilds) attempted++;
                 Observe(entry);
             }
-            work.Clear();
         }
 
         static int CompareWork(Entry a, Entry b)
@@ -708,7 +658,11 @@ namespace DCFApixels.WhimShader
         {
             if (entry.error == null && (entry.compiling || entry.codeDirty || entry.rawDirty || entry.displayDirty))
                 NextDelay = Math.Min(NextDelay, entry.isFinal || now < recentEditUntil ? .006 : .025);
-            else entry.waitSince = 0;
+            else if (!entry.isFinal)
+            {
+                Dequeue(entry);
+                if (entry.error == null && entry.timed) nextAnimation = Math.Min(nextAnimation, entry.NextFrame);
+            }
         }
 
         bool RefreshProperties()
@@ -941,6 +895,7 @@ namespace DCFApixels.WhimShader
                 presentation.PreviewRemoved -= RemoveNode;
             }
             foreach (var entry in entries.Values) entry.Dispose();
+            ClearQueue();
             entries.Clear(); final?.Dispose();
             while (spareTargets.Count != 0)
             {
@@ -954,7 +909,7 @@ namespace DCFApixels.WhimShader
             temporaryBlocks = null;
         }
 
-        sealed class Entry : IDisposable
+        sealed partial class Entry : IDisposable
         {
             readonly WhimShaderPreviewService owner;
             internal AbstractMaterialNode node;
@@ -1012,26 +967,27 @@ namespace DCFApixels.WhimShader
                     value.highlightOutOfRange != settings.highlightOutOfRange)
                 { displayDirty = true; if (error != null) Invalidate(true); }
                 settings = value; hasSettings = true;
+                if (rawDirty || displayDirty) owner.Enqueue(this);
             }
 
-            internal bool direct;
+            internal bool direct => owner.directNodes.Contains(node);
             internal int rank;
             internal float distance;
             internal bool longVisit;
-            internal double waitSince, lastVisible, visibleSince;
+            internal double waitSince, visibleSince;
             internal int codeRevision, buildingRevision;
             double lastDraw;
 
-            internal bool TimeDue => timed && owner.now - lastDraw >=
+            internal double NextFrame => lastDraw +
                 (isFinal || direct && owner.now < owner.recentEditUntil ? .05 : owner.animationDelay);
+            internal bool TimeDue => timed && owner.now >= NextFrame;
 
-            internal bool NeedsUpdate(float density)
-            {
-                if (codeDirty || compiling || rawDirty || displayDirty || TimeDue) return true;
-                if (error != null) return false;
-                return raw == null || !raw.IsCreated() || display == null || !display.IsCreated() ||
-                    raw.width != Mathf.Clamp(Mathf.CeilToInt(128 * density), 32, 1024);
-            }
+            internal bool NeedsUpdate(float density) => error == null &&
+                (codeDirty || compiling || rawDirty || displayDirty || TimeDue || MissingTargets(density));
+
+            internal bool MissingTargets(float density) =>
+                raw == null || !raw.IsCreated() || display == null || !display.IsCreated() ||
+                raw.width != Mathf.Clamp(Mathf.CeilToInt(128 * density), 32, 1024);
 
             internal void DrewFrame() => lastDraw = owner.now;
 
@@ -1040,6 +996,7 @@ namespace DCFApixels.WhimShader
                 if (error != null) { error = null; code = true; Message(null); }
                 if (code) { codeDirty = true; codeRevision++; ClearDiagnostics(); }
                 rawDirty = displayDirty = true;
+                owner.Enqueue(this);
             }
 
             internal bool EnsureTextures()
@@ -1128,6 +1085,7 @@ namespace DCFApixels.WhimShader
             internal void Fail(string detail, ShaderMessage[] messages = null)
             {
                 owner.validationGuard?.ReportError(detail);
+                owner.Dequeue(this);
                 error = detail; image.image = null; image.MarkDirtyRepaint();
                 Report(messages);
                 Message("Preview unavailable", detail);
@@ -1170,6 +1128,7 @@ namespace DCFApixels.WhimShader
             }
             public void Dispose()
             {
+                StopWatching();
                 ClearDiagnostics();
                 ReleaseTextures(); ReleaseShader(); Message(null);
                 dependencies.Clear();

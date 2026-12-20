@@ -4,7 +4,7 @@
 
 On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments checks headroom against the Graph limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
 
-| Minimum free | Graph and Light | History |
+| Minimum free | Graph, Wires, Switcher, Scheduler and Light | History |
 | --- | ---: | ---: |
 | Available system RAM | 3 GiB | 5 GiB |
 | Windows commit headroom | 3 GiB | 6 GiB |
@@ -17,6 +17,16 @@ Only a successful sample renews the run's unique signal under `Temp/WhimShader`.
 Cancellation is cooperative. The test stops at a checkpoint, abandons new preview work and releases its temporary windows and assets. A native operation or shader submission already in progress can finish. The guard cannot enforce a hard memory cap or prevent spikes between samples. After a refusal the launcher waits up to 15 seconds for the command to exit. If cleanup is unconfirmed, inspect the Editor before any further work. There is no automatic retry or forced Editor shutdown.
 
 For a lightweight check, `-Check Graph` validates the graph model and generates ShaderLab source without opening GraphView or rendering previews. Use `Tests~/MemoryBudget.Tests.ps1` for synthetic counter tests without Unity or driver queries.
+
+### Preview scheduler
+
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Scheduler -Verbose` for an isolated, memory-monitored GraphView check. It uses real UI Toolkit layout and graph dependencies with a controlled clock. It signals completed draws in memory so it can check scheduling without compiling preview shaders or allocating preview targets. Its counters describe queue operations. Use a separately authorized Light run for GPU timings or pixel comparisons.
+
+Each visible node can have one pending request. A change in priority, a new request, the end of the recent-edit reservation or an aging deadline can change the order. Finishing a request normally just removes it. The final preview retains its separate first turn. Only visible nodes with a time dependency join the animation queue, which sleeps until the next frame is due.
+
+Pan, zoom, viewport bounds, pixel density and history restoration invalidate the visibility cache. Individual layout and expansion changes affect their own entries. Hidden entries retain the previous two bounded caches for brief and longer visits. The scheduler also checks one visible texture pair per tick for lost GPU targets, which have no layout event.
+
+On Unity 6000.7.0a6, all 21 checks passed. Across 40 ticks with unchanged pending requests and 40 idle ticks, the scheduler performed zero additional node visibility checks, priority passes or animation scans. A burst of 30 edits to one node produced one pending request for that node. The run also covered local movement, collapse and expansion, panning, zoom, focus changes, reconnecting Time and deleting a queued node.
 
 ### Light
 

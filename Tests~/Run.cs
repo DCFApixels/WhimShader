@@ -8,6 +8,7 @@ public static class WhimShaderChecks
     public static object CheckedGraph(string monitor) => WhimShaderValidation.RunChecked(monitor);
     public static Task<object> Switcher(string monitor) => WhimShaderWindow.CheckSwitcher(monitor);
     public static Task<object> Wires(string monitor) => WhimShaderWindow.CheckWires(monitor);
+    public static Task<object> Scheduler(string monitor) => WhimShaderWindow.CheckScheduler(monitor);
     public static object URP() => WhimShaderURPValidation.Run();
     public static Task<object> Reliability() => WhimShaderReliabilityValidation.Run();
     public static Task<object> CreateMenu() => WhimShaderPerformance.CheckCreateMenu();

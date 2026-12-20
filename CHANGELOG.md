@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The editor reuses the pending preview queue and only sorts it when the order changes. Moving or collapsing a node updates its visibility locally. Panning, zooming and resizing refresh the viewport. Animated previews wake on their own deadlines. The final preview and recent edits retain priority, and older requests still get a turn.
+- Added a memory-monitored **Scheduler** check for preview priorities, visibility and animation timing without GPU preview renders.
+
 - Added **Value** at the top of compatible input searches, **Create Parameter** on unconnected inputs and **Use in Graph** in Parameters. Value and parameter creation copy the current input value. Conversion commands now read **Convert to Parameter** and **Convert to Value**.
 - Adapted WhimTex's wire bends for short connections. Double-click a wire or choose **Add Reroute** to insert and select a Reroute at the pointer. Deleting it reconnects downstream inputs.
 - Added **Utility → Switcher** for comparing connected branches in a compact Reroute layout. Drag a compatible wire to reveal a temporary **+** input. Drop between rows to insert, or on a connected socket to replace its source. A click selects a branch on release. Dragging the dot moves the node and keeps the selection. Selection and connections survive saving and Undo/Redo.
