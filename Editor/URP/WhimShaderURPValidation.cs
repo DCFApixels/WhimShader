@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Rendering.Universal.ShaderGraph;
+using UnityEditor.SceneManagement;
 using UnityEditor.ShaderGraph;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace DCFApixels.WhimShader
@@ -100,10 +103,7 @@ namespace DCFApixels.WhimShader
                     fixtures.Add(fixture);
                     for (int pass = 0; pass < fixture.material.passCount; pass++)
                     {
-                        ShaderUtil.CompilePass(fixture.material, pass, true);
-                        AssertShader(fixture.shader, name + " / " + fixture.material.GetPassName(pass));
-                        if (!ShaderUtil.IsPassCompiled(fixture.material, pass))
-                            throw new InvalidOperationException(name + " pass remained uncompiled: " + fixture.material.GetPassName(pass));
+                        CompilePass(fixture.material, pass, name + " / " + fixture.material.GetPassName(pass));
                         compiledPasses.Add(name + ": " + fixture.material.GetPassName(pass));
                     }
                     return fixture;
@@ -121,17 +121,12 @@ namespace DCFApixels.WhimShader
 
         static void ConfigureClip(GraphData graph, RenderFace face)
         {
-            var target = graph.activeTargets.OfType<UniversalTarget>().Single();
-            target.alphaClip = true;
-            target.renderFace = face;
+            graph.activeTargets.OfType<UniversalTarget>().Single().renderFace = face;
             var white = new Vector1Node();
             white.FindInputSlot<Vector1MaterialSlot>(Vector1Node.InputSlotXId).value = 1;
-            var uv = new UVNode();
-            graph.AddNode(white); graph.AddNode(uv);
+            graph.AddNode(white);
             graph.Connect(white.GetSlotReference(Vector1Node.OutputSlotId), Block(graph, WhimSurfaceBlocks.Color).GetSlotReference(0));
-            // Native vector-to-scalar conversion takes UV.x.
-            graph.Connect(uv.GetSlotReference(UVNode.OutputSlotId), Block(graph, BlockFields.SurfaceDescription.Alpha).GetSlotReference(0));
-            Block(graph, BlockFields.SurfaceDescription.AlphaClipThreshold).FindInputSlot<Vector1MaterialSlot>(0).value = .5f;
+            WhimShaderValidation.ConfigurePassAlpha(graph, false);
         }
 
         static void RespondsToLight(Pixels dark, Pixels lit, string label)
@@ -145,6 +140,14 @@ namespace DCFApixels.WhimShader
             float dark = Mathf.Min(pixels.left, pixels.right), bright = Mathf.Max(pixels.left, pixels.right);
             if (dark > .02f || bright < .1f)
                 throw new InvalidOperationException(label + " did not show one clipped and one visible half: " + pixels);
+        }
+
+        internal static void CompilePass(Material material, int pass, string label)
+        {
+            ShaderUtil.CompilePass(material, pass, true);
+            AssertShader(material.shader, label);
+            if (!ShaderUtil.IsPassCompiled(material, pass))
+                throw new InvalidOperationException(label + " remained uncompiled.");
         }
 
         static void AssertShader(Shader shader, string label)
@@ -175,7 +178,7 @@ namespace DCFApixels.WhimShader
                     configure(graph);
                     graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
                     graph.ValidateGraph();
-                    var generator = new Generator(graph, graph.outputNode, GenerationMode.ForReals,
+                    var generator = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                         "Hidden/WhimShader/GpuSmoke/" + name);
                     string source = generator.generatedShader;
                     if (string.IsNullOrEmpty(source) || graph.messageManager.HasSeverity(_ => true,
@@ -202,6 +205,182 @@ namespace DCFApixels.WhimShader
                 if (shader != null) Object.DestroyImmediate(shader);
                 if (graph?.owner != null) Object.DestroyImmediate(graph.owner);
             }
+        }
+
+        // One real URP camera render. Two identical discs, with only the right
+        // graph overriding ShadowCaster. Both shadows fall onto ordinary URP/Lit.
+        public static object PassSwitchScene(string monitor)
+        {
+            using var guard = new ValidationMemoryGuard(monitor, 30);
+            if (running || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset pipeline ||
+                !pipeline.supportsMainLightShadows || pipeline.mainLightRenderingMode != LightRenderingMode.PerPixel)
+                throw new InvalidOperationException("An idle URP renderer with main light shadows is required.");
+            const int width = 720, height = 480;
+            const float offset = .9f;
+            var previous = RenderTexture.active;
+            bool async = ShaderUtil.allowAsyncCompilation, srgb = GL.sRGBWrite;
+            var previousStack = VolumeManager.instance.stack;
+            var scene = EditorSceneManager.NewPreviewScene();
+            var resources = new List<Object>();
+            RenderTexture frame = null;
+            running = true;
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                using var control = DiscShader(false);
+                guard.Check();
+                using var switched = DiscShader(true);
+                guard.Check();
+                var camera = Place("Pass Switch Camera", new Vector3(0, 0, -5)).AddComponent<Camera>();
+                camera.enabled = false;
+                camera.scene = scene;
+                camera.overrideSceneCullingMask = EditorSceneManager.GetSceneCullingMask(scene);
+                camera.cameraType = CameraType.Game;
+                camera.orthographic = true;
+                camera.orthographicSize = 2;
+                camera.aspect = (float)width / height;
+                camera.nearClipPlane = .1f;
+                camera.farClipPlane = 12;
+                camera.allowMSAA = camera.allowHDR = camera.useOcclusionCulling = false;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(.018f, .024f, .04f);
+                var data = camera.GetUniversalAdditionalCameraData();
+                data.renderShadows = true;
+                data.renderPostProcessing = data.allowXRRendering = false;
+                data.volumeLayerMask = 0;
+                var sun = Place("Key", new Vector3(0, 4, -4)).AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.transform.rotation = Quaternion.LookRotation(new Vector3(0, -2 * offset, 1));
+                sun.intensity = 1.8f;
+                sun.shadows = LightShadows.Soft;
+                sun.shadowStrength = .86f;
+
+                var receiver = Own(new Material(Shader.Find("Universal Render Pipeline/Lit")));
+                receiver.SetColor("_BaseColor", new Color(.55f, .65f, .8f));
+                receiver.SetFloat("_Smoothness", 0);
+                var grid = Own(new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point });
+                var gray = new Color(.85f, .85f, .85f);
+                grid.SetPixels(new[] { gray, Color.white, Color.white, gray });
+                grid.Apply();
+                receiver.SetTexture("_BaseMap", grid);
+                receiver.SetTextureScale("_BaseMap", new Vector2(4, 5));
+                var wall = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+                var disc = Own(new Mesh { name = "Pass Switch Disc" });
+                BuildDisc(disc);
+                Panel(-1.5f, control.material);
+                Panel(1.5f, switched.material);
+
+                frame = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                var request = new UniversalRenderPipeline.SingleCameraRequest { destination = frame };
+                if (!RenderPipeline.SupportsRenderRequest(camera, request))
+                    throw new InvalidOperationException("The active renderer cannot render an isolated camera.");
+                guard.Check();
+                RenderPipeline.SubmitRenderRequest(camera, request);
+                guard.Check();
+                RenderTexture.active = frame;
+                var pixels = Own(new Texture2D(width, height, TextureFormat.RGB24, false));
+                pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                pixels.Apply(false, false);
+                var directory = Directory.CreateDirectory(Path.GetFullPath("Temp/WhimShader/Previews"));
+                string imagePath = Path.Combine(directory.FullName, $"pass-switch-{monitor}.png");
+                File.WriteAllBytes(imagePath, pixels.EncodeToPNG());
+                AssertShader(control.shader, "Default");
+                AssertShader(switched.shader, "Shadow override");
+                guard.Check();
+
+                // Probe the same four positions per panel, well away from silhouettes.
+                var baseline = MeasurePanel(-1.5f);
+                var inverted = MeasurePanel(1.5f);
+                if (baseline.right >= baseline.left - .1f || inverted.left >= inverted.right - .1f)
+                    throw new InvalidOperationException($"Expected opposite shadows, got {baseline} and {inverted}. {imagePath}");
+                return new { passed = true, imagePath, pipeline = pipeline.name, baseline, inverted };
+
+                (float left, float right) MeasurePanel(float x)
+                {
+                    Color Sample(float dx, float y) => pixels.GetPixelBilinear(.5f + (x + dx) / 6, .5f + y / 4);
+                    bool Orange(Color c) => c.r > c.b + .35f && c.r > c.g + .15f;
+                    if (Orange(Sample(-.38f, offset)) || !Orange(Sample(.38f, offset)))
+                        throw new InvalidOperationException($"Incorrect forward silhouette at x={x}. {imagePath}");
+                    return (Sample(-.38f, -offset).grayscale, Sample(.38f, -offset).grayscale);
+                }
+
+                void Panel(float x, Material material)
+                {
+                    var back = Place("Receiver", new Vector3(x, 0, 0));
+                    back.transform.localScale = new Vector3(2.97f, 4, 1);
+                    back.AddComponent<MeshFilter>().sharedMesh = wall;
+                    var surface = back.AddComponent<MeshRenderer>();
+                    surface.sharedMaterial = receiver;
+                    surface.shadowCastingMode = ShadowCastingMode.Off;
+                    surface.receiveShadows = true;
+                    var shape = Place("Caster", new Vector3(x, offset, -1));
+                    shape.AddComponent<MeshFilter>().sharedMesh = disc;
+                    var caster = shape.AddComponent<MeshRenderer>();
+                    caster.sharedMaterial = material;
+                    caster.shadowCastingMode = ShadowCastingMode.TwoSided;
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                GL.sRGBWrite = srgb;
+                VolumeManager.instance.stack = previousStack;
+                ShaderUtil.allowAsyncCompilation = async;
+                running = false;
+                if (scene.IsValid()) EditorSceneManager.ClosePreviewScene(scene);
+                if (frame != null) RenderTexture.ReleaseTemporary(frame);
+                foreach (var resource in resources) Object.DestroyImmediate(resource);
+            }
+
+            GameObject Place(string name, Vector3 position)
+            {
+                var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
+                SceneManager.MoveGameObjectToScene(go, scene);
+                go.transform.position = position;
+                return go;
+            }
+
+            T Own<T>(T item) where T : Object
+            {
+                item.hideFlags = HideFlags.HideAndDontSave;
+                resources.Add(item);
+                return item;
+            }
+        }
+
+        static Fixture DiscShader(bool invertShadow) => new Fixture(invertShadow ? "ShadowOverride" : "ShadowControl", graph =>
+        {
+            graph.activeTargets.OfType<UniversalTarget>().Single().renderFace = RenderFace.Both;
+            var orange = new Vector3Node();
+            orange.FindInputSlot<Vector1MaterialSlot>(Vector3Node.InputSlotXId).value = 1;
+            orange.FindInputSlot<Vector1MaterialSlot>(Vector3Node.InputSlotYId).value = .16f;
+            orange.FindInputSlot<Vector1MaterialSlot>(Vector3Node.InputSlotZId).value = .015f;
+            graph.AddNode(orange);
+            graph.Connect(orange.GetSlotReference(Vector3Node.OutputSlotId), Block(graph, WhimSurfaceBlocks.Color).GetSlotReference(0));
+            WhimShaderValidation.ConfigurePassAlpha(graph, invertShadow);
+        });
+
+        static void BuildDisc(Mesh mesh)
+        {
+            const int sides = 96;
+            var positions = new Vector3[sides + 1];
+            var uv = new Vector2[sides + 1];
+            var indices = new int[sides * 3];
+            uv[0] = Vector2.one * .5f;
+            for (int i = 0; i < sides; i++)
+            {
+                float angle = i * (2 * Mathf.PI / sides);
+                var point = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                positions[i + 1] = point * .78f;
+                uv[i + 1] = (point + Vector2.one) * .5f;
+                indices[3 * i + 1] = (i + 1) % sides + 1;
+                indices[3 * i + 2] = i + 1;
+            }
+            mesh.vertices = positions;
+            mesh.uv = uv;
+            mesh.triangles = indices;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
         }
 
         [Serializable]

@@ -182,6 +182,10 @@ The serialized graph uses Unity's native MultiJson format and node versions. Whi
 
 ## Validation
 
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check PassSwitch` to check vertex overrides, a separate shadow alpha mask, and graph history. It compiles all eight standard URP passes of one in-memory shader for the current graphics API and material keywords. It does not save assets or render a scene.
+
+Use `-Check PassSwitchScene` for the visual check. A temporary URP scene renders two clipped discs with the same visible half. Only the right disc inverts Alpha in Shadow Caster. The check compares the visible halves and the two cast shadows, then leaves the PNG in `Temp/WhimShader/Previews`. This requires main light shadows on the current URP asset.
+
 The guarded `-Check Colors` scenario opens a temporary graph with preview draws disabled. It checks right alignment, category and precision colors, newly created nodes, custom color and reset.
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Lighting` for a guarded 96×96 sphere check. It compares the two main-light directions, checks diffuse light and isolates the specular highlight on white metal. The two images are saved under `Temp/WhimShader/Previews`. The model-only `Graph` check also verifies lighting in node, explicit-output and final preview sources.

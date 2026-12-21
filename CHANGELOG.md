@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added **PassSwitch** to compile all eight standard URP passes and verify that vertex and alpha overrides stay independent through Undo and Redo. The **Graph** check covers the same branch selection without compiling a shader.
+- Added **PassSwitchScene** to compare two clipped discs in a temporary URP scene. It checks that only the cast shadow changes when **Shadow Caster** inverts Alpha and saves a comparison image under `Temp/WhimShader/Previews`.
+
 - **History** now measures the editor's delete and reconnect commands and tracks preview resources across both documents. **History** and **Light** verify that neighboring nodes keep their views through Undo and Redo, and report how many preview resources were tracked and how many remain after cleanup.
 - The **Switcher** check now verifies hit detection on both sides of each selector. It saves images of Reroute and all three tested Switcher layouts for visual inspection.
 

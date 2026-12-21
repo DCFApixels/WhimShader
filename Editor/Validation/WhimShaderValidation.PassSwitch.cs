@@ -2,19 +2,31 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using UnityEditor;
 using UnityEditor.Graphing;
 using UnityEditor.Graphing.Util;
+using UnityEditor.Rendering.Universal.ShaderGraph;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEditor.ShaderGraph.Serialization;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
 namespace DCFApixels.WhimShader
 {
     public static partial class WhimShaderValidation
     {
-        static void ValidatePassSwitch(List<string> checks, ValidationMemoryGuard guard)
+        public static object CheckPassSwitch(string monitor)
+        {
+            using var guard = new ValidationMemoryGuard(monitor, 30);
+            var checks = new List<string>();
+            var compiled = new List<string>();
+            ValidatePassSwitch(checks, guard, compiled);
+            return new { passed = true, checks, compiled, graphicsAPI = SystemInfo.graphicsDeviceType.ToString() };
+        }
+
+        static void ValidatePassSwitch(List<string> checks, ValidationMemoryGuard guard, List<string> compiled = null)
         {
             var graph = WhimShaderURP.CreateGraph(false);
             var owner = graph.owner;
@@ -58,6 +70,10 @@ namespace DCFApixels.WhimShader
                 Bind(64, new FractionNode());
                 Bind(128, new NegateNode());
                 node.AddPass(1); // Empty explicit Forward still uses Default.
+
+                // A second switch on Alpha must affect only the shadow silhouette,
+                // even though ShadowCaster and DepthOnly share their vertex input.
+                var mask = ConfigurePassAlpha(graph, true);
                 graph.ValidateGraph();
                 AssertNoGraphErrors(graph, "Pass Switch");
                 var after = MultiJson.Serialize(graph);
@@ -71,23 +87,28 @@ namespace DCFApixels.WhimShader
                     ["DepthNormalsOnly"] = "Absolute", ["MotionVectors"] = "Floor", ["Meta"] = "Ceiling",
                     ["SceneSelectionPass"] = "Fraction", ["Picking"] = "Negate"
                 };
-                var modes = Regex.Matches(source, "\"LightMode\"\\s*=\\s*\"([^\"]+)\"");
-                var found = new HashSet<string>();
+                var modes = Regex.Matches(source,
+                    @"\bName\s+""([^""]+)""\s+Tags\s*\{\s*""LightMode""\s*=\s*""([^""]+)""");
+                var found = new Dictionary<string, string>();
                 for (int i = 0; i < modes.Count; i++)
                 {
-                    var mode = modes[i].Groups[1].Value;
+                    var mode = modes[i].Groups[2].Value;
                     if (!expected.TryGetValue(mode, out var only)) continue;
                     int end = i + 1 < modes.Count ? modes[i + 1].Index : source.Length;
                     var pass = source.Substring(modes[i].Index, end - modes[i].Index);
                     foreach (var marker in expected.Values.Distinct())
                         if (pass.Contains("Unity_" + marker + "_") != (marker == only))
                             throw new Exception($"Pass Switch {mode} expected only {only}, mismatch for {marker}.");
-                    found.Add(mode);
+                    if (pass.Contains("Unity_OneMinus_") != (mode == "ShadowCaster"))
+                        throw new Exception($"Pass Switch {mode} selected the wrong alpha mask.");
+                    found.Add(mode, modes[i].Groups[1].Value);
                 }
                 if (found.Count != expected.Count)
-                    throw new Exception("Missing pass: " + string.Join(", ", expected.Keys.Except(found)));
+                    throw new Exception("Missing pass: " + string.Join(", ", expected.Keys.Except(found.Keys)));
                 AssertNoGraphErrors(graph, "Per-pass source generation");
                 checks.Add("Pass Switch isolates all eight standard URP passes in generated ShaderLab");
+                checks.Add("Shadow Caster alone inverts Alpha, independently of the shared vertex override");
+                if (compiled != null) CompilePassSwitch(source, found, compiled, guard);
 
                 Bind(1, new UVNode());
                 if (node.FindOutputSlot<MaterialSlot>(0).concreteValueType != ConcreteSlotValueType.Vector1)
@@ -116,7 +137,12 @@ namespace DCFApixels.WhimShader
                 if (graph.GetNodes<WhimShaderPassSwitchNode>().Any() || position.GetInputNodeFromSlot(0) is not SineNode)
                     throw new Exception("Pass Switch undo did not restore the original connection.");
                 Restore(after);
-                var copy = graph.GetNodes<WhimShaderPassSwitchNode>().Single();
+                var copy = graph.GetNodes<WhimShaderPassSwitchNode>().Single(n => n.objectId == node.objectId);
+                var maskCopy = graph.GetNodes<WhimShaderPassSwitchNode>().Single(n => n.objectId == mask.objectId);
+                if (maskCopy.GetInputNodeFromSlot(maskCopy.Selected(2)) is not OneMinusNode ||
+                    maskCopy.GetInputNodeFromSlot(maskCopy.Selected(4)) is not UVNode ||
+                    graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.Alpha).GetInputNodeFromSlot(0) != maskCopy)
+                    throw new Exception("Pass Switch redo lost the shadow alpha override.");
                 if (copy.Rows.Count != 7 || copy.For(4)?.id != shadow.id || copy.For(2) != copy.For(4) ||
                     copy.GetInputNodeFromSlot(shadow.id) is not CosineNode || copy.GetInputNodeFromSlot(copy.Selected(1)) is not SineNode ||
                     graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.VertexDescription.Position).GetInputNodeFromSlot(0) != copy)
@@ -124,6 +150,63 @@ namespace DCFApixels.WhimShader
                 checks.Add("Pass Switch serialized rows and connections restored via Shader Graph Undo/Redo");
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        internal static WhimShaderPassSwitchNode ConfigurePassAlpha(GraphData graph, bool invertShadow)
+        {
+            graph.activeTargets.OfType<UniversalTarget>().Single().alphaClip = true;
+            var alpha = graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.Alpha);
+            graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.AlphaClipThreshold)
+                .FindInputSlot<Vector1MaterialSlot>(0).value = .5f;
+            var uv = new UVNode();
+            graph.AddNode(uv);
+            var uvOut = uv.GetSlotReference(UVNode.OutputSlotId);
+            if (graph.Connect(uvOut, alpha.GetSlotReference(0)) == null)
+                throw new Exception("Could not connect the default alpha mask.");
+            if (!invertShadow) return null;
+            var invert = new OneMinusNode();
+            graph.AddNode(invert);
+            graph.Connect(uvOut, invert.GetSlotReference(0));
+            var mask = WhimShaderWindow.InsertPassSwitch(graph, alpha.FindInputSlot<MaterialSlot>(0), 2, Vector2.zero);
+            if (mask == null || graph.Connect(invert.GetSlotReference(1), mask.GetSlotReference(mask.For(2).id)) == null)
+                throw new Exception("Could not override shadow alpha.");
+            return mask;
+        }
+
+        // Keep Graph source-only. Compile one in-memory shader only on explicit request.
+        static void CompilePassSwitch(string source, Dictionary<string, string> passNames, List<string> compiled, ValidationMemoryGuard guard)
+        {
+            guard.Check();
+            var shader = ShaderUtil.CreateShaderAsset(source, false);
+            if (shader == null) throw new Exception("Could not create the Pass Switch shader.");
+            Material material = null;
+            try
+            {
+                shader.hideFlags = HideFlags.HideAndDontSave;
+                material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                // FindPassTagValue uppercases built-in tags such as ShadowCaster on DX12.
+                var indices = new HashSet<int>();
+                var tag = new ShaderTagId("LightMode");
+                foreach (var (mode, name) in passNames)
+                {
+                    guard.Check();
+                    int i = material.FindPass(name);
+                    if (i < 0 || !indices.Add(i))
+                        throw new Exception($"Missing or duplicate pass {name} ({mode}). Material passes: " +
+                            string.Join(", ", Enumerable.Range(0, material.passCount).Select(material.GetPassName)));
+                    WhimShaderURPValidation.CompilePass(material, i, mode);
+                    var reported = shader.FindPassTagValue(i, tag).name;
+                    if (!string.Equals(mode, reported, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception($"Expected {mode} on {name}, got '{reported}'.");
+                    compiled.Add($"{mode} [{i}: {material.GetPassName(i)}]");
+                }
+                guard.Check();
+            }
+            finally
+            {
+                if (material != null) UnityEngine.Object.DestroyImmediate(material);
+                UnityEngine.Object.DestroyImmediate(shader);
+            }
         }
     }
 }
