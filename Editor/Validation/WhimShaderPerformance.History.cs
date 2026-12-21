@@ -109,6 +109,11 @@ namespace DCFApixels.WhimShader
             {
                 var report = (JObject)header.DeepClone();
                 report["complete"] = complete;
+                if (complete)
+                {
+                    report["tracked"] = Tracked.Count;
+                    report["retained"] = Tracked.Count(o => o != null);
+                }
                 report["replayedCycles"] = Restored;
                 report["ui"] = JArray.FromObject(Ui);
                 report["samples"] = JArray.FromObject(Samples);
@@ -158,15 +163,16 @@ namespace DCFApixels.WhimShader
             }
             await Task.Yield();
             guard.Check();
+            int tracked = progress.Tracked.Count;
+            if (tracked == 0) throw new InvalidOperationException("No preview resources were tracked.");
             int retained = progress.Tracked.Count(o => o != null);
             if (retained != 0) throw new InvalidOperationException("Retained preview resources: " + retained);
             progress.Save(true);
-            return new { report = progress.PathName, nodes, repeats = 1, count = progress.Samples.Count, ui = progress.Ui.Count, retained };
+            return new { report = progress.PathName, nodes, repeats = 1, count = progress.Samples.Count, ui = progress.Ui.Count, tracked, retained };
         }
 
         static async Task HistoryEdits(WhimShaderWindow window, string[] names, List<string> visible, string initial,
-            Func<string, Action, Task<string>> step, Action<AbstractMaterialNode, AbstractMaterialNode, string> wire,
-            HistoryReport progress)
+            Func<string, Action, Task<string>> step, HistoryReport progress)
         {
             var graph = window.Graph;
             var panel = window.rootVisualElement.Q<WhimShaderParametersPanel>();
@@ -263,16 +269,11 @@ namespace DCFApixels.WhimShader
             }
             await Cycle("wire", () => Connect("noise0", "weight0", "A"),
                 () => graph.edges.Any(e => e.outputSlot.node == Node("noise0") && e.inputSlot.node == Node("weight0")), true);
+            var neighbor = Node("freq1");
+            var neighborView = window.PreviewService.Editor.graphView.GetNodeByGuid(neighbor.objectId);
             await Cycle("delete", () =>
             {
-                if (!progress.Light)
-                {
-                    graph.owner.RegisterCompleteObjectUndo("Delete");
-                    graph.RemoveNode(Node("wave1"));
-                    wire(Node("freq1"), Node("abs1"), "In");
-                    return;
-                }
-                // Exercise the same selection deletion and port drop as the editor.
+                // Both profiles must use the editor's selection and topology history.
                 var canvas = window.PreviewService.Editor.graphView;
                 canvas.ClearSelection();
                 canvas.AddToSelection(canvas.GetNodeByGuid(Node("wave1").objectId));
@@ -282,6 +283,8 @@ namespace DCFApixels.WhimShader
                 Undo.CollapseUndoOperations(group);
             }, () =>
             {
+                Check("retained neighbor", neighborView != null && ReferenceEquals(neighbor, Node("freq1")) &&
+                    ReferenceEquals(neighborView, window.PreviewService.Editor.graphView.GetNodeByGuid(neighbor.objectId)));
                 var wave = Node("wave1");
                 var source = wave ?? Node("freq1");
                 Check("deleted node connections", graph.edges.Any(e => e.outputSlot.node == source && e.inputSlot.node == Node("abs1")) &&
@@ -380,6 +383,7 @@ namespace DCFApixels.WhimShader
             var otherPanel = other.rootVisualElement.Q<WhimShaderParametersPanel>();
             FloatField OtherValue() => otherPanel.Inspector.Query<FloatField>().ToList().Single(f => f.label == "Amount0");
             await Cycle("other", () => OtherValue().value = .34f, () => OtherValue().value == .34f, false, other);
+            other.PreviewService.WorkspaceMemory(progress.Tracked);
         }
     }
 }

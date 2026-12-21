@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **History** now measures the editor's delete and reconnect commands and tracks preview resources across both documents. **History** and **Light** verify that neighboring nodes keep their views through Undo and Redo, and report how many preview resources were tracked and how many remain after cleanup.
+- The **Switcher** check now verifies hit detection on both sides of each selector. It saves images of Reroute and all three tested Switcher layouts for visual inspection.
+
 - Restored node color strips under the header. **Color Mode** now sits at the right end of the toolbar and remembers the WhimShader selection independently of Unity Shader Graph.
 
 - Fixed backlit **Unity PBR** previews. Node, graph and agent previews now share a key light, and specular highlights follow the camera. **Scene Lighting** and **Main Light Direction** keep their opposite URP direction conventions.

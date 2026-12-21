@@ -215,6 +215,8 @@ namespace DCFApixels.WhimShader
                             throw new InvalidOperationException("Unexpected Light preview count: " + expected.Length);
                         memory = service.LightMemory(progress.Tracked, expected.Length);
                     }
+                    else if (history)
+                        memory = service.WorkspaceMemory(progress.Tracked);
                     window.validationGuard?.Check();
                     if (scenario == "resume") return string.Concat(pixels);
                     var edges = graph.edges.Count();
@@ -284,7 +286,7 @@ namespace DCFApixels.WhimShader
                 if (progress.Boundary == null) progress.Save();
                 else if (progress.Restored == 0 && original != await Step("resume", () => { }))
                     throw new InvalidOperationException("Restored starting pixels differ.");
-                await HistoryEdits(window, names, visible, original, Step, Wire, progress);
+                await HistoryEdits(window, names, visible, original, Step, progress);
                 return;
             }
             int wires = graph.edges.Count();

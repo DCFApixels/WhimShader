@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -15,7 +16,7 @@ namespace DCFApixels.WhimShader
         // Exercise the installed edge connector on a laid-out GraphView. No document,
         // preview work, synthetic OS input or user window participates in this check.
         public static Task<object> CheckSwitcher(string monitor) =>
-            CheckGraphView(monitor, "Switcher", host => host.CheckSwitcherView());
+            CheckGraphView(monitor, "Switcher", host => host.CheckSwitcherView(monitor));
 
         static async Task<object> CheckGraphView(string monitor, string name,
             System.Func<WhimShaderWindow, Task<object>> check)
@@ -47,7 +48,36 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        async Task<object> CheckSwitcherView()
+        // Capture only the fixture's elements. This does not require an OS screenshot
+        // or enabling shader preview draws in the test window.
+        static void CaptureRoutingNode(VisualElement node, string path)
+        {
+            var previous = RenderTexture.active;
+            RenderTexture target = null;
+            Texture2D pixels = null;
+            try
+            {
+                target = node.CaptureToRenderTexture();
+                if (target == null) throw new System.InvalidOperationException("Could not render " + node.name);
+                RenderTexture.active = target;
+                pixels = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false)
+                    { hideFlags = HideFlags.HideAndDontSave };
+                pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0, false);
+                File.WriteAllBytes(path, pixels.EncodeToPNG());
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                if (pixels != null) DestroyImmediate(pixels);
+                if (target != null)
+                {
+                    target.Release();
+                    DestroyImmediate(target);
+                }
+            }
+        }
+
+        async Task<object> CheckSwitcherView(string monitor)
         {
             var graph = Graph;
             var sw = new WhimShaderSwitcherNode();
@@ -100,6 +130,26 @@ namespace DCFApixels.WhimShader
             }
             var before = Metrics(target.view);
             bool matchesReroute = before.Equals(Metrics(reroute));
+            var folder = Directory.CreateDirectory(Path.Combine("Temp", "WhimShader", "RoutingStyle", monitor)).FullName;
+            CaptureRoutingNode(reroute, Path.Combine(folder, "reroute.png"));
+            bool CheckRadios(int rows)
+            {
+                validationGuard.Check();
+                var choices = target.view.inputContainer.Query<WhimShaderSwitcherView.Choice>().ToList();
+                CaptureRoutingNode(target.view, Path.Combine(folder, $"switcher-{rows}.png"));
+                if (choices.Count != rows || target.view.mainContainer.style.overflow.value != Overflow.Hidden)
+                    return false;
+                // A centered hit alone misses a selector clipped at the join of the two halves.
+                foreach (var choice in choices)
+                {
+                    var dot = choice.Q("switcher-dot").worldBound;
+                    var offset = Vector2.right * (dot.width * .3f);
+                    if (dot.width <= 0 || canvas.panel.Pick(dot.center - offset) != choice ||
+                        canvas.panel.Pick(dot.center + offset) != choice) return false;
+                }
+                return true;
+            }
+            bool single = CheckRadios(1);
             int gapAtMove = -1, gapAfterLayout = -1;
             async Task<bool> DragToSwitcher(AbstractMaterialNode source, bool insertBetween)
             {
@@ -155,6 +205,7 @@ namespace DCFApixels.WhimShader
             var linked = inputs.Count == 2 && sw.GetInputNodeFromSlot(inputs[0].id) == first &&
                 sw.GetInputNodeFromSlot(inputs[1].id) == second && sw.Selected == inputs[0].id;
             var after = Metrics(target.view);
+            bool pair = CheckRadios(2);
             bool onRelease = false;
             var radios = target.view.inputContainer.Query<WhimShaderSwitcherView.Choice>().ToList();
             if (linked && radios.Count == 2)
@@ -180,13 +231,16 @@ namespace DCFApixels.WhimShader
             var final = sw.Inputs;
             var ports = target.view.inputContainer.Query<ShaderPort>().ToList();
             var wires = ports.Count(p => p.connections.Any());
+            bool triple = CheckRadios(3);
             var ordered = final.Count == 3 && final[0].id == inputs[0].id && final[2].id == inputs[1].id &&
                 sw.GetInputNodeFromSlot(final[1].id) == first && sw.Selected == inputs[1].id &&
                 ports.Select(p => p.slot.id).SequenceEqual(final.Select(slot => slot.id));
             return new {
                 before, matchesReroute, after, appended, linked, onRelease, gapAtMove, gapAfterLayout, inserted, ordered, wires,
+                folder, single, pair, triple,
                 previews = previewService.RawRenderCount, builds = previewService.ShaderBuildCount,
-                passed = matchesReroute && appended && linked && onRelease && gapAfterLayout == 1 && inserted && ordered && wires == 3 &&
+                passed = single && pair && triple && matchesReroute && appended && linked && onRelease &&
+                    gapAfterLayout == 1 && inserted && ordered && wires == 3 &&
                     previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0
             };
         }

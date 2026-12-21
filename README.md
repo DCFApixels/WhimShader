@@ -188,7 +188,7 @@ Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Lighting` for a guarded 96×96 sphe
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Wires` on Windows with NVIDIA counters to exercise input values, parameter references, wire insertion, deletion and graph history on a temporary in-memory graph. This check disables preview rendering and leaves the global Undo cursor alone.
 
-On Windows with NVIDIA counters, run `./Tests~/Invoke-GuardedCheck.ps1 -Check Switcher` for an isolated GraphView check with preview rendering disabled. It exercises the temporary port, insertion between wires and radio selection. Use `-Check Graph` for the underlying graph, history and ShaderLab checks.
+On Windows with NVIDIA counters, run `./Tests~/Invoke-GuardedCheck.ps1 -Check Switcher` for an isolated GraphView check with shader preview rendering disabled. It exercises the temporary port, insertion between wires, radio selection and hit testing on both halves of each selector. UI Toolkit renders the Reroute and three Switcher layouts to `Temp/WhimShader/RoutingStyle/<run-id>`. Use `-Check Graph` for the underlying graph, history and ShaderLab checks.
 
 See [Editor reliability and preview measurements](Documentation~/Performance.md) for the scoped regression suite, deterministic graph, timing definitions and Pipeline commands.
 

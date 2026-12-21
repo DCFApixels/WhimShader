@@ -177,6 +177,10 @@ After an explicit decision to continue a stopped run, add `-Resume <checkpoint-i
 
 The `History` adapter requires a live monitor from the guarded runner. An explicit `-Check History -Nodes 100` requests one run. It checks a value edit, node movement, rewiring, deletion and an edit to a second document, with Undo and Redo on each. Both windows share the same monitor. Reports include model restoration, GraphView, panel and preview times. `Tests~/CompareStructure.ps1` accepts a matched pair of History reports. Save reports outside Unity's Temp directory before restarting the Editor.
 
+History and Light both delete the selected node through GraphView and reconnect the neighboring ports through the editor. They check that the neighboring model and view survive Undo and Redo. Earlier History runs recorded a complete graph snapshot directly, so their deletion timings measure a different operation.
+
+The corrected 100-node History check on Unity 6000.7.0a6 matched all 598 raw and displayed image hashes against the earlier fixture. Undo and Redo of deletion refreshed 3 and 2 views respectively, compared with 107 and 106 in the snapshot fixture. These numbers describe test coverage. The editor code was unchanged. The corrected check tracked 247 preview resources across both windows and found zero remaining after cleanup. Earlier History reports lacked resource tracking and cannot establish whether cleanup succeeded.
+
 The older direct Pipeline entries below do not enforce these thresholds. Treat them as manual benchmarks. Stop a series on any memory error, including a failed auxiliary shader pass.
 
 Run in an idle URP project using the pinned Unity and Shader Graph versions. Each check opens a temporary editor window and owns a unique subfolder under `Assets/WhimShaderValidation`. Cleanup closes the test window and removes that subfolder. Reliability exercises real Editor Undo and Redo. Run with saved work and no pending Redo history. Leave the temporary window and Undo stack alone until the run ends.
