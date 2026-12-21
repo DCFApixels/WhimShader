@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Restored node color strips under the header. **Color Mode** now sits at the right end of the toolbar and remembers the WhimShader selection independently of Unity Shader Graph.
+
+- Fixed backlit **Unity PBR** previews. Node, graph and agent previews now share a key light, and specular highlights follow the camera. **Scene Lighting** and **Main Light Direction** keep their opposite URP direction conventions.
+
+- Added **Colors** to check toolbar placement and node colors, and **Lighting** to check diffuse light and specular highlights on a preview sphere. **Graph** also checks the generated lighting code without rendering.
+- The Windows test runner now supports [monitoring memory without enforcing reserve or growth limits](Documentation~/Performance.md#memory-checks-for-local-runs). Limits remain enabled by default. Each Unity project can opt in locally.
+
 - **Utility → Pass Switch** selects a numeric or color branch for each of eight standard URP passes during shader generation. In a main graph, right-click a compatible input port and choose **Insert Pass Switch** to keep the original source on **Default**. Multiple passes can share one input. Empty overrides inherit **Default** and node previews follow Forward.
 
 - **Assets → Convert to WhimShader** imports a single Unlit color pass and identifies it in multi-pass shaders. The report lists skipped passes, active include snapshots, converted properties and nodes, retained HLSL and limitations before creating a separate graph. Existing shaders and materials stay untouched.

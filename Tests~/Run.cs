@@ -10,20 +10,23 @@ public static class WhimShaderChecks
     public static Task<object> Switcher(string monitor) => WhimShaderWindow.CheckSwitcher(monitor);
     public static Task<object> Wires(string monitor) => WhimShaderWindow.CheckWires(monitor);
     public static Task<object> Scheduler(string monitor) => WhimShaderWindow.CheckScheduler(monitor);
+    public static Task<object> Colors(string monitor) => WhimShaderWindow.CheckColors(monitor);
+    public static object Lighting(string monitor) => WhimShaderValidation.CheckLighting(monitor);
     public static object URP() => WhimShaderURPValidation.Run();
     public static Task<object> Reliability() => WhimShaderReliabilityValidation.Run();
     public static Task<object> CreateMenu() => WhimShaderPerformance.CheckCreateMenu();
     public static Task<object> Structure(int nodes, int repeats) => WhimShaderPerformance.RunStructure(nodes, repeats);
-    // Both preview fixtures require the monitor to stay alive for the entire run.
+    // The local flag is shared with Invoke-GuardedCheck.ps1. Both modes require a live monitor.
+    static bool MonitorOnly => System.IO.File.Exists("UserSettings/WhimShader.MemoryMonitorOnly");
     public static Task<object> Light(string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "", bool compareReconnect = false)
     {
-        if (ramMiB < 3072 || commitMiB < 3072 || gpuMiB < 1536)
+        if (!MonitorOnly && (ramMiB < 3072 || commitMiB < 3072 || gpuMiB < 1536))
             throw new System.InvalidOperationException("Light cancelled. Low memory sample.");
         return WhimShaderPerformance.RunLight(monitor, resume, compareReconnect);
     }
     public static Task<object> History(int nodes, string monitor, int ramMiB, int commitMiB, int gpuMiB, string resume = "")
     {
-        if (ramMiB < 5120 || commitMiB < 6144 || gpuMiB < 3072)
+        if (!MonitorOnly && (ramMiB < 5120 || commitMiB < 6144 || gpuMiB < 3072))
             throw new System.InvalidOperationException("History cancelled. Low memory sample.");
         return WhimShaderPerformance.RunHistory(nodes, monitor, resume);
     }

@@ -9,6 +9,7 @@ using UnityEditor.Graphing;
 using UnityEditor.Graphing.Util;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
+using UnityEditor.ShaderGraph.Drawing.Colors;
 using UnityEditor.ShaderGraph.Serialization;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -215,6 +216,7 @@ namespace DCFApixels.WhimShader
                 messages = Graph.messageManager ?? new MessageManager();
                 Graph.messageManager = messages;
                 var toolbar = new Toolbar();
+                toolbar.AddToClassList("whimshader-shader-graph-toolbar");
                 toolbar.Add(new ToolbarButton(SaveGraph) { text = "Save" });
                 toolbar.Add(new ToolbarButton(SaveAs) { text = "Save As" });
                 toolbar.Add(new ToolbarButton(Compile) { text = "Compile" });
@@ -252,9 +254,7 @@ namespace DCFApixels.WhimShader
                     if (!IsWhimGraph(path)) return;
                     evt.StopImmediatePropagation(); Open(path);
                 }, TrickleDown.TrickleDown);
-                var colorMode = new PopupField<string>(editor.colorManager.providerNames.ToList(), editor.colorManager.activeIndex);
-                colorMode.RegisterValueChangedCallback(evt => editor.UserViewSettingsChangeCheck(colorMode.index));
-                toolbar.Add(colorMode);
+                AddColorMode(toolbar);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
                 parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit, EditUniform);
                 DockContent(editor.inspectorView);
@@ -292,6 +292,43 @@ namespace DCFApixels.WhimShader
                 if (autoFrame) editor.schedule.Execute(FrameGraph).StartingIn(100);
             }
             finally { rebuilding = false; }
+        }
+
+        void AddColorMode(Toolbar toolbar)
+        {
+            // WhimTex's trailing toolbar field, backed by Shader Graph's native providers.
+            const string preference = "WhimShader.GraphColorMode";
+            var manager = editor.colorManager;
+            var names = manager.providerNames.ToList();
+            var field = new VisualElement();
+            field.AddToClassList("whimshader-shader-graph-color-mode-field");
+            field.Add(new Label("Color Mode"));
+            var menu = new ToolbarMenu { name = "graph-color-mode" };
+            menu.AddToClassList("whimshader-shader-graph-color-mode");
+            field.Add(menu);
+            toolbar.Add(field);
+
+            void Select(int index, bool remember)
+            {
+                // UserViewSettingsChangeCheck would also reopen Unity's native
+                // panels and write WhimShader's dock state into Shader Graph.
+                if (index != manager.activeIndex)
+                    manager.SetActiveProvider(index, editor.graphView.Query<MaterialNodeView>().ToList());
+                var mode = manager.activeProviderName;
+                menu.text = mode;
+                editor.graphView.EnableInClassList("whimshader-node-colors", mode != NoColors.Title);
+                editor.graphView.EnableInClassList("whimshader-category-colors", mode == "Category");
+                if (remember && !validationWindow) EditorPrefs.SetString(preference, mode);
+            }
+
+            for (int i = 0; i < names.Count; i++)
+            {
+                int index = i;
+                menu.menu.AppendAction(names[i], _ => Select(index, true), _ => manager.activeIndex == index
+                    ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            }
+            int saved = names.IndexOf(EditorPrefs.GetString(preference, manager.activeProviderName));
+            Select(saved >= 0 ? saved : manager.activeIndex, false);
         }
 
         static void DockContent(VisualElement element)

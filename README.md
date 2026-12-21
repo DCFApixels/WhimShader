@@ -31,6 +31,8 @@ The report validates graph structure and ShaderLab generation. Compare fog, outp
 
 ## Authoring
 
+- Use **Color Mode** at the right end of the toolbar to color node headers by **Category**, **Heatmap**, **Precision** or **User Defined**. Heatmap uses the project's Shader Graph heat values. In User Defined mode, select nodes and use their context menu to set or reset a color. `<None>` restores compact headers.
+
 Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file imports as a usable Shader asset. Open it, edit the graph, save, and create a material with **Create Material**. **Export ShaderLab** writes a readable `.shader` and its parameter resources; exported shaders still reference the installed URP, Shader Graph and WhimShader HLSL includes.
 
 - Drag from a free input and release over empty space. **Value** at the top of **Create Node** creates a compatible Unity node with the input's current value. Right-click the input or its field and choose **Create Parameter** to expose the same value and connect it. Inputs with implicit geometry bindings such as mesh UVs keep their regular search.
@@ -80,6 +82,8 @@ The index covers imported `.hlsl` files up to 8 MiB in Assets and non-Unity pack
 The Fragment output accepts **Color, Alpha and Alpha Clip Threshold**. Connect **Unity PBR** to Color for URP lighting, or supply a color directly for an unlit result. Lighting is an ordinary node, so additional color/math operations can follow it.
 
 **Scene Lighting** exposes main-light direction/color/attenuation, additional-light diffuse contribution, baked GI, vertex lighting, shadow mask and ambient-occlusion terms. Availability still depends on the URP renderer and its enabled features. Unity PBR follows URP's light loops and BRDF.
+
+In world space, **Scene Lighting → Main Direction** points from the surface toward the light, as expected by a diffuse dot product. **Main Light Direction** follows the incoming ray in the opposite direction. Preview lighting uses Shader Graph's key light and the direction from each surface point toward the camera. Node previews approximate the BRDF. The exported shader uses the scene lights and URP shading.
 
 Vertex Position, Normal and Tangent use the same graph. A shared branch is evaluated in each stage that consumes it. Fragment-only dependencies are validated transitively; use a native custom interpolator when a vertex-computed value must be passed to Fragment.
 
@@ -177,6 +181,10 @@ WhimShader does not patch Unity package files or use reflection to access their 
 The serialized graph uses Unity's native MultiJson format and node versions. WhimShader-only presentation and parameter-layout nodes carry no shader code. WhimShader-authored `.shadersubgraph` files remain native Sub Graph assets and reopen in WhimShader.
 
 ## Validation
+
+The guarded `-Check Colors` scenario opens a temporary graph with preview draws disabled. It checks right alignment, category and precision colors, newly created nodes, custom color and reset.
+
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Lighting` for a guarded 96×96 sphere check. It compares the two main-light directions, checks diffuse light and isolates the specular highlight on white metal. The two images are saved under `Temp/WhimShader/Previews`. The model-only `Graph` check also verifies lighting in node, explicit-output and final preview sources.
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check Wires` on Windows with NVIDIA counters to exercise input values, parameter references, wire insertion, deletion and graph history on a temporary in-memory graph. This check disables preview rendering and leaves the global Undo cursor alone.
 

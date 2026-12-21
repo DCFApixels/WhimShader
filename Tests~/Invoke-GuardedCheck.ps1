@@ -2,7 +2,7 @@
 # Local Windows / NVIDIA runner. The default operation only reports headroom.
 [CmdletBinding()]
 param(
-    [ValidateSet('Budget', 'Graph', 'Expansion', 'Switcher', 'Wires', 'Scheduler', 'Light', 'History')][string]$Check = 'Budget',
+    [ValidateSet('Budget', 'Graph', 'Expansion', 'Switcher', 'Wires', 'Scheduler', 'Colors', 'Lighting', 'Light', 'History')][string]$Check = 'Budget',
     [ValidateSet(100, 300, 500)][int]$Nodes,
     [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume,
     [switch]$CompareReconnect
@@ -15,14 +15,16 @@ if (($Check -eq 'History') -ne $PSBoundParameters.ContainsKey('Nodes')) {
 }
 if ($Resume -and $Check -notin 'Light','History') { throw 'Only Light and History support checkpoints.' }
 if ($CompareReconnect -and $Check -ne 'Light') { throw 'Reconnect comparison requires Light.' }
-$limits = Get-WhimShaderMemoryLimits $Check
+$project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$monitorOnly = Test-Path -LiteralPath (Join-Path $project 'UserSettings/WhimShader.MemoryMonitorOnly') -PathType Leaf
+$limits = Get-WhimShaderMemoryLimits $Check -MonitorOnly:$monitorOnly
+if ($monitorOnly) { Write-Warning 'WhimShader memory monitoring only. Reserve and growth limits are disabled in this project.' }
 $initial = Get-WhimShaderMemoryBudget -Limits $limits
 if ($Check -eq 'Budget') {
     return $initial | Select-Object AvailableRamMiB, FreeCommitMiB, FreeGpuMiB
 }
 
-# Graph and Expansion only use the model. The other checks open temporary windows.
-$project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+# Graph and Expansion only use the model. Lighting renders a single offscreen sphere.
 if (!(Test-Path -LiteralPath (Join-Path $project 'ProjectSettings/ProjectVersion.txt') -PathType Leaf)) {
     throw 'Expected a WhimShader checkout directly inside a Unity project.'
 }
@@ -59,6 +61,10 @@ try {
         if ($i -gt 0) { Start-Sleep -Milliseconds 750 }
         $stamp = [DateTime]::UtcNow
         $snapshot = Get-WhimShaderMemoryBudget -Limits $limits
+        if ($monitorOnly) {
+            $window[0] = $snapshot
+            break
+        }
         Test-WhimShaderMemoryTrend $window $snapshot $limits
         if (([DateTime]::UtcNow - $stamp).TotalSeconds -ge 5) { throw 'Stale memory sample. Check cancelled.' }
         if ($window.Count -ge 4 -and $snapshot.RamTime - $window[0].RamTime -ge 3 -and
@@ -99,7 +105,7 @@ try {
     if ($cli.ExitCode -ne 0) { throw "$Check failed. $($stderr.GetAwaiter().GetResult()) $result" }
     $response = $result | ConvertFrom-Json
     if (!$response.success -or !$response.data.result.success) { throw "$Check failed. $result" }
-    if ($Check -in 'Expansion','Switcher','Wires','Scheduler' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
+    if ($Check -in 'Expansion','Switcher','Wires','Scheduler','Colors','Lighting' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
     $response.data.result.result
 } finally {
     try {

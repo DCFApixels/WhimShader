@@ -798,8 +798,7 @@ namespace DCFApixels.WhimShader
                 using var passes = passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches);
                 var generated = new Generator(graph, root, GenerationMode.Preview,
                     "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final"), humanReadable: adapt);
-                source = generated.generatedShader;
-                if (adapt) source = WhimShaderPreviewSource.SelectOutput(source, root, slot.id);
+                source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, adapt ? slot.id : null);
                 if (entry.isFinal && root == null)
                 {
                     temporaryBlocks = generated.temporaryBlocks;

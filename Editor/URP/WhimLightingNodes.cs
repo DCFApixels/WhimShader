@@ -56,7 +56,7 @@ namespace DCFApixels.WhimShader
         public override void GenerateNodeCode(ShaderStringBuilder builder, GenerationMode generationMode)
         {
             string V(int slot) => GetSlotValue(slot, generationMode);
-            builder.AppendLine("$precision3 {0} = WhimUnityPBR({1}, {2}, {3}, {4}, {5}, {6});",
+            builder.AppendLine("$precision3 {0} = WhimUnityPBR({1}, {2}, {3}, {4}, {5}, {6}, IN.WorldSpaceViewDirection);",
                 GetVariableNameForSlot(ColorSlot), V(BaseColorSlot), V(WorldNormalSlot),
                 V(MetallicSlot), V(SmoothnessSlot), V(OcclusionSlot), V(EmissionSlot));
         }

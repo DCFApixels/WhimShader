@@ -227,7 +227,7 @@ namespace DCFApixels.WhimShader
                 data.renderShadows = false;
                 data.antialiasing = AntialiasingMode.None;
                 var lights = preview.lights;
-                lights[0].transform.rotation = Quaternion.Euler(35, -30, 0);
+                lights[0].transform.rotation = WhimShaderPreviewLighting.Rotation;
                 lights[0].color = Color.white;
                 lights[0].intensity = 1;
                 lights[1].transform.rotation = Quaternion.Euler(340, 160, 0);

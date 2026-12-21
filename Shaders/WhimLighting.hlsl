@@ -17,8 +17,12 @@ struct WhimSceneLightingData
     float indirectAO;
 };
 
+#if !defined(WHIM_SURFACE_CONTEXT) || defined(SHADERGRAPH_PREVIEW)
+float3 _WhimPreviewLightDirectionWS;
+#endif
+
 float3 WhimUnityPBR(float3 baseColor, float3 normalWS, float metallic,
-    float smoothness, float occlusion, float3 emission)
+    float smoothness, float occlusion, float3 emission, float3 viewDirectionWS)
 {
 #if defined(WHIM_SURFACE_CONTEXT) && !defined(SHADERGRAPH_PREVIEW)
     InputData inputData = WhimInputForNormal(normalWS);
@@ -42,13 +46,25 @@ float3 WhimUnityPBR(float3 baseColor, float3 normalWS, float metallic,
     return UniversalFragmentPBR(inputData, surface).rgb;
 #else
     float3 n = normalWS * rsqrt(max(dot(normalWS, normalWS), 1e-8));
-    float3 l = normalize(float3(-0.4, 0.6, 0.7));
-    float3 h = normalize(l + float3(0, 0, 1));
-    float spec = pow(saturate(dot(n, h)), exp2(1 + 10 * saturate(smoothness)));
-    return baseColor * (1 - saturate(metallic)) * (0.2 * saturate(occlusion) + saturate(dot(n, l)))
+    float3 l = _WhimPreviewLightDirectionWS;
+    float3 h = l + viewDirectionWS;
+    h *= rsqrt(max(dot(h, h), 1e-8));
+    float ndotl = saturate(dot(n, l));
+    float spec = ndotl > 0 && dot(n, viewDirectionWS) > 0
+        ? pow(saturate(dot(n, h)), exp2(1 + 10 * saturate(smoothness))) : 0;
+    return baseColor * (1 - saturate(metallic)) * (0.2 * saturate(occlusion) + ndotl)
         + lerp(float3(0.04, 0.04, 0.04), baseColor, saturate(metallic)) * spec + emission;
 #endif
 }
+
+// Existing ShaderLab exports include this file and call the six-argument form.
+#if defined(WHIM_SURFACE_CONTEXT) && !defined(SHADERGRAPH_PREVIEW)
+float3 WhimUnityPBR(float3 baseColor, float3 normalWS, float metallic,
+    float smoothness, float occlusion, float3 emission)
+{
+    return WhimUnityPBR(baseColor, normalWS, metallic, smoothness, occlusion, emission, WhimFragmentInput.viewDirectionWS);
+}
+#endif
 
 WhimSceneLightingData WhimSceneLighting(float3 normalWS)
 {
@@ -100,7 +116,7 @@ WhimSceneLightingData WhimSceneLighting(float3 normalWS)
     result.vertexLighting = inputData.vertexLighting;
 #endif
 #else
-    result.mainDirection = normalize(float3(-0.4, 0.6, 0.7));
+    result.mainDirection = _WhimPreviewLightDirectionWS;
     result.mainColor = 1;
     result.mainDistanceAttenuation = 1;
     result.mainShadowAttenuation = 1;

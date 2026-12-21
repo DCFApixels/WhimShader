@@ -1,6 +1,8 @@
 # Windows / NVIDIA counters for local editor checks. No Unity calls.
 function Get-WhimShaderMemoryLimits {
-    param([ValidateSet('Graph', 'Expansion', 'Switcher', 'Wires', 'Scheduler', 'Light', 'History', 'Budget')][Parameter(Mandatory)][string]$Check)
+    param([ValidateSet('Graph', 'Expansion', 'Switcher', 'Wires', 'Scheduler', 'Colors', 'Lighting', 'Light', 'History', 'Budget')][Parameter(Mandatory)][string]$Check,
+        [switch]$MonitorOnly)
+    if ($MonitorOnly) { return @{ MonitorOnly = $true } }
     if ($Check -eq 'History') { return @{ Ram = 5120; Commit = 6144; Gpu = 3072; Strict = $true } }
     # Only these fixtures run entirely on the model without preview windows.
     if ($Check -in 'Graph','Expansion') { return @{ Ram = 3072; Commit = 3072; Gpu = 1024 } }
@@ -17,7 +19,7 @@ function Test-WhimShaderSystemBudget {
         throw 'Missing or invalid Windows memory counters. Check cancelled.'
     }
     $commit = [long][Math]::Floor(($limit - $used) / 1MB)
-    if ($available -lt $Limits.Ram -or $commit -lt $Limits.Commit) {
+    if (!$Limits.MonitorOnly -and ($available -lt $Limits.Ram -or $commit -lt $Limits.Commit)) {
         throw "Low system memory. Available RAM $available MiB (need $($Limits.Ram)), commit headroom $commit MiB (need $($Limits.Commit)). Check cancelled."
     }
 
@@ -36,7 +38,7 @@ function Test-WhimShaderGpuBudget {
         $free = [long]$Matches[1]
         $total = [long]$Matches[2]
         if ($total -le 0 -or $free -gt $total) { throw 'Invalid GPU capacity. Check cancelled.' }
-        if ($free -lt $Limits.Gpu) { throw "Low GPU memory. GPU $index free $free MiB (need $($Limits.Gpu)). Check cancelled." }
+        if (!$Limits.MonitorOnly -and $free -lt $Limits.Gpu) { throw "Low GPU memory. GPU $index free $free MiB (need $($Limits.Gpu)). Check cancelled." }
         $devices[$index++] = $free
     }
     return ,$devices
@@ -106,6 +108,7 @@ function Test-WhimShaderMemoryTrend {
         $Window.RemoveAt(0)
     }
     $Window.Add($Current)
+    if ($Limits.MonitorOnly) { return }
 
     function Test-WhimShaderReserve($Name, $Field, $Floor, $Device = -1) {
         $clock = if ($Device -lt 0) { 'RamTime' } else { 'GpuTime' }
@@ -167,7 +170,7 @@ function Watch-WhimShaderMemoryBudget {
         while (!(& $WaitForExit $waitMs)) {
             $sampled = [DateTime]::UtcNow
             $reading = & $Measure
-            if (!$reading.AvailableRamMiB -or !$reading.FreeCommitMiB -or !$reading.FreeGpuMiB) {
+            if ($null -eq $reading.AvailableRamMiB -or $null -eq $reading.FreeCommitMiB -or $null -eq $reading.FreeGpuMiB) {
                 throw 'Memory telemetry missing. Check cancelled.'
             }
             $last = [IO.File]::GetLastWriteTimeUtc($Path)

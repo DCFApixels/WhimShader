@@ -1,9 +1,31 @@
 using System;
 using System.Text.RegularExpressions;
 using UnityEditor.ShaderGraph;
+using UnityEngine;
 
 namespace DCFApixels.WhimShader
 {
+    internal static class WhimShaderPreviewLighting
+    {
+        // Unity 17.7 PreviewManager uses this key light and a camera on -Z.
+        // URP GetMainLight points towards the light. Shader Graph's native
+        // Main Light Direction returns the opposite (the incident ray).
+        internal static readonly Quaternion Rotation = Quaternion.Euler(50f, 50f, 0f);
+        internal static readonly Vector3 ToLight = Rotation * Vector3.back;
+        static readonly string Ray = FormattableString.Invariant($"float3({-ToLight.x:R}, {-ToLight.y:R}, {-ToLight.z:R})");
+
+        // Only match the pinned native function's preview fallback. Never
+        // substitute vector literals in user functions or in exported shaders.
+        static readonly Regex NativeMainLight = new(
+            @"(\bvoid\s+MainLightDirection_(?:half|float)\s*\(\s*out\s+(?:half|float)3\s+Direction\s*\)\s*" +
+            @"\{\s*#if\s+SHADERGRAPH_PREVIEW\s+Direction\s*=\s*)half3\(-0\.5,\s*-0\.5,\s*0\)" +
+            @"(?=;\s*#else\s+Direction\s*=\s*SHADERGRAPH_MAIN_LIGHT_DIRECTION\(\);)");
+
+        internal static string Apply(string source) =>
+            source != null && source.Contains("void MainLightDirection_")
+                ? NativeMainLight.Replace(source, "$1" + Ray) : source;
+    }
+
     /// <summary>Source adapter pinned to Shader Graph 17.7 GenerateSurfaceDescriptionRemap.</summary>
     internal static class WhimShaderPreviewSource
     {
@@ -14,7 +36,13 @@ namespace DCFApixels.WhimShader
             ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or
             ConcreteSlotValueType.Vector4 or ConcreteSlotValueType.Boolean;
 
-        internal static string SelectOutput(string source, AbstractMaterialNode node, int slotId)
+        internal static string Prepare(string source, AbstractMaterialNode node, int? output)
+        {
+            source = WhimShaderPreviewLighting.Apply(source);
+            return output.HasValue ? SelectOutput(source, node, output.Value) : source;
+        }
+
+        static string SelectOutput(string source, AbstractMaterialNode node, int slotId)
         {
             if (string.IsNullOrEmpty(source)) throw new InvalidOperationException("Native preview source is empty.");
             var slot = node.FindSlot<MaterialSlot>(slotId);

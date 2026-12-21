@@ -21,6 +21,7 @@ namespace DCFApixels.WhimShader
             Block.Clear(); values.Clear(); virtualTextures.Clear();
             WhimLutGraphProperties.PreparePreview(graph);
             foreach (var node in graph.GetNodes<AbstractMaterialNode>()) node.CollectPreviewMaterialProperties(values);
+            Block.SetVector("_WhimPreviewLightDirectionWS", WhimShaderPreviewLighting.ToLight);
             if (temporaryBlocks != null)
                 foreach (var node in temporaryBlocks) node.CollectPreviewMaterialProperties(values);
             foreach (var property in graph.properties) values.Add(property.GetPreviewMaterialProperty());

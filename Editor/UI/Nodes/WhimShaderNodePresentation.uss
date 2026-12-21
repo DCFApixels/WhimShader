@@ -17,6 +17,17 @@
     min-width: 0;
     flex-shrink: 1;
 }
+/* MaterialNodeView.uss (Shader Graph 17.7) supplies the width, while
+   ColorMode.uss and the native providers supply the actual border color.
+   Keep the compact WhimTex header when coloring is off. */
+.whimshader-node-colors MaterialNodeView.whimshader-shader-graph-node #title {
+    border-bottom-width: 8px;
+}
+/* Match the catalog fallback for Lighting, HLSL and Sub Graphs. Native
+   category rules (MaterialNodeView.Math #title etc.) are more specific. */
+.whimshader-category-colors #title {
+    border-bottom-color: #AEAEAE;
+}
 /* Preserve native disabled indication after removing only MaterialNodeView's visual skin. */
 .whimshader-node-presentation MaterialNodeView > #disabledOverlay {
     position: absolute;

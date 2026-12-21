@@ -9,7 +9,7 @@ function Assert-WhimShaderRejected([scriptblock]$Read, [string]$Reason) {
     }
     throw "Expected refusal for $Reason"
 }
-$modes = 'Budget','Graph','Expansion','Switcher','Wires','Scheduler','Light','History'
+$modes = 'Budget','Graph','Expansion','Switcher','Wires','Scheduler','Colors','Lighting','Light','History'
 foreach ($mode in $modes) {
     $limits = Get-WhimShaderMemoryLimits $mode
     $ram, $commit, $gpu = if ($mode -eq 'History') { 5120,6144,3072 }
@@ -69,7 +69,8 @@ Assert-WhimShaderTrend Expansion RAM @(6900,6000,5800,5690,5630,5630,5630,5600) 
 
 # The first reading is healthy. Exercise the monitor while a simulated test is
 # still running. There is no sleep, process launch or hardware query here.
-function Assert-WhimShaderMonitor([string]$Case, [string]$Reason = '') {
+function Assert-WhimShaderMonitor([string]$Case, [string]$Reason = '', [switch]$MonitorOnly) {
+    $limits = Get-WhimShaderMemoryLimits Light -MonitorOnly:$MonitorOnly
     $signal = Join-Path ([IO.Path]::GetTempPath()) "memory-$([Guid]::NewGuid().ToString('N')).live"
     $counts = @{ waits = 0; reads = 0; cleanup = 0 }
     $baseline = @{ AvailableRamMiB = 12000; FreeCommitMiB = 24576; Devices = @(2000,7500); RamTime = 0; GpuTime = 0 }
@@ -115,8 +116,8 @@ function Assert-WhimShaderMonitor([string]$Case, [string]$Reason = '') {
                 'lost' { [IO.File]::Delete($signal) }
             }
         }
-        $sample = Test-WhimShaderSystemBudget $ram $light
-        $devices = Test-WhimShaderGpuBudget $gpuRows $light
+        $sample = Test-WhimShaderSystemBudget $ram $limits
+        $devices = Test-WhimShaderGpuBudget $gpuRows $limits
         $sample | Add-Member -NotePropertyMembers @{
             Devices = $devices; FreeGpuMiB = ($devices | Measure-Object -Minimum).Minimum
             RamTime = $time; GpuTime = $time
@@ -127,7 +128,7 @@ function Assert-WhimShaderMonitor([string]$Case, [string]$Reason = '') {
         [IO.File]::SetLastWriteTimeUtc($signal, $start)
         $window = [Collections.Generic.List[object]]::new()
         $window.Add($baseline)
-        $watch = { Watch-WhimShaderMemoryBudget -Path $signal -Window $window -Limits $light -WaitForExit $wait -Measure $measure -WarningAction SilentlyContinue }
+        $watch = { Watch-WhimShaderMemoryBudget -Path $signal -Window $window -Limits $limits -WaitForExit $wait -Measure $measure -WarningAction SilentlyContinue }
         if ($Reason) { Assert-WhimShaderRejected $watch $Reason } else { & $watch }
         if ([IO.File]::Exists($signal)) { throw "Live signal after $Case." }
         $expectedWaits = if ($Reason) { 2 } else { 3 }
@@ -155,4 +156,8 @@ Assert-WhimShaderMonitor 'stale' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'future' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'lost' 'Memory monitor stalled'
 Assert-WhimShaderMonitor 'blocked' 'Memory telemetry missing.*Unity cleanup has not been confirmed. Do not retry.'
-"Passed $($modes.Length * 5 + 4) synthetic memory checks, 9 trend cases and 18 monitor scenarios."
+foreach ($case in 'ram','commit','gpu','fastRam','fastCommit','fastGpu') {
+    Assert-WhimShaderMonitor $case -MonitorOnly
+}
+Assert-WhimShaderMonitor 'missing' 'Memory telemetry missing' -MonitorOnly
+"Passed $($modes.Length * 5 + 4) synthetic memory checks, 9 trend cases and 25 monitor scenarios."

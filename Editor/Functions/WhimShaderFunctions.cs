@@ -223,7 +223,7 @@ namespace DCFApixels.WhimShader
                 var generator = WhimShaderSwitcherNode.Generate(graph, probe, GenerationMode.Preview, "Hidden/WhimShader/FunctionCheck");
                 if (graph.messageManager.HasSeverity(relevant.Contains, ShaderCompilerMessageSeverity.Error) || generator.allGeneratedShaders.Any(s => !string.IsNullOrEmpty(s.errorMessage)))
                     throw new FormatException("Shader Graph rejected the function or its input dependencies. Check the function signature, port names and upstream nodes.");
-                shader = ShaderUtil.CreateShaderAsset(generator.generatedShader, false);
+                shader = ShaderUtil.CreateShaderAsset(WhimShaderPreviewSource.Prepare(generator.generatedShader, probe, null), false);
                 if (shader == null) throw new InvalidOperationException("Unable to compile the function preview.");
                 shader.hideFlags = HideFlags.HideAndDontSave;
                 material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };

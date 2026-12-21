@@ -39,6 +39,16 @@ loading indicators. Pending work calls `SetUpdating(true)` and preserves old pix
 and finite-magenta guard are preserved, except float4 retains its actual alpha
 instead of native's forced 1. Resource/matrix outputs receive a diagnostic.
 
+Always pass generated preview code through `WhimShaderPreviewSource.Prepare`,
+including the default output and the final graph. This adapts SG 17.7's
+`MainLightDirection` preview stub to the same key light used by the renderer.
+Use `WhimShaderPreviewLighting.ToLight` for surface-to-light calculations and
+its negative for the incoming ray. Read the view vector from
+`IN.WorldSpaceViewDirection` so the camera projection determines the eye
+direction. The height map's local +Z axis is independent of this world space.
+After an SG upgrade run the guarded `Graph` and `Lighting` checks to verify
+the native function signature and the highlight on a metal sphere.
+
 Node material rendering uses built-in rendering; final material rendering uses
 URP. `ThreeD` renders the actual material on a sphere. Flat and Height first render
 the actual material on a quad; Height uses the copied WhimTex horizon compute and

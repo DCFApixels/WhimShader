@@ -2,19 +2,21 @@
 
 ## Memory checks for local runs
 
-On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments reports headroom against the Budget limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
+On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments reports headroom without starting Unity. By default the launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
 
-| Minimum free | Graph and Expansion | Budget, Wires, Switcher, Scheduler and Light | History |
+| Minimum free | Graph and Expansion | Budget, Wires, Switcher, Scheduler, Colors, Lighting and Light | History |
 | --- | ---: | ---: | ---: |
 | Available system RAM | 3 GiB | 3 GiB | 5 GiB |
 | Windows commit headroom | 3 GiB | 3 GiB | 6 GiB |
 | VRAM on each reported NVIDIA GPU | 1 GiB | 1.5 GiB | 3 GiB |
 
-Before launching a test, the runner collects at least four readings covering three to five seconds. It keeps that history while monitoring independently of the Unity main thread, waiting 100 ms before the first in-run measurement and 750 ms between subsequent queries. The counters cover all applications on the machine. Each reading must meet all hard limits.
+**Local monitoring only.** When `UserSettings/WhimShader.MemoryMonitorOnly` exists in the Unity project root, the runner skips the reserve checks and growth forecast, including during execution. It still samples memory, requires a live monitor and stops on a Unity out-of-memory error. Low memory can cause a run to fail before Unity reports an error. Keep this file local and remove it to restore the default limits.
+
+With limits enabled, the runner collects at least four readings covering three to five seconds before launch. It keeps that history while monitoring independently of the Unity main thread, waiting 100 ms before the first in-run measurement and 750 ms between subsequent queries. The counters cover all applications on the machine. Each reading must meet all hard limits.
 
 The runner calculates rates using the actual sample intervals for system memory and each GPU. While headroom is falling, it forecasts three seconds ahead using the higher of the lower median rate over the window and the rate sustained across both latest intervals. This filters isolated small drops while catching two consecutive fast drops. A single loss of at least 1 GiB of RAM or commit headroom, or 512 MiB of VRAM, immediately triggers the three-second forecast using that interval alone. History always uses the latest interval. A forecast that reaches the reserve stops the run.
 
-Only a successful sample renews the run's unique signal under `Temp/WhimShader`. A low reading, missing counter, change in GPU count or failed query revokes it. Unity also cancels if the signal is missing or five seconds old, or if it detects an out-of-memory diagnostic. The runner allows one guarded command at a time.
+Only a successful sample renews the run's unique signal under `Temp/WhimShader`. A breached limit, missing counter, change in GPU count or failed query revokes it. Unity also cancels if the signal is missing or five seconds old, or if it detects an out-of-memory diagnostic. The runner allows one guarded command at a time.
 
 Cancellation is cooperative. The test stops at a checkpoint, abandons new preview work and releases its temporary windows and assets. A native operation or shader submission already in progress can finish. The guard cannot enforce a hard memory cap or prevent spikes between samples. After a refusal the launcher waits up to 15 seconds for the command to exit. If cleanup is unconfirmed, inspect the Editor before any further work. There is no automatic retry or forced Editor shutdown.
 

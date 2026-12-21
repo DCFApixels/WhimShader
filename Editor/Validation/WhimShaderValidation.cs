@@ -76,6 +76,9 @@ namespace DCFApixels.WhimShader
                 guard?.Check();
                 ValidatePassSwitch(checks, guard);
                 guard?.Check();
+                ValidateLightingSources(guard);
+                checks.Add("Lighting direction and camera input in node, explicit-output and final previews");
+                guard?.Check();
                 return new { passed = checks.Count, checks, shaderCharacters = source.Length };
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }
