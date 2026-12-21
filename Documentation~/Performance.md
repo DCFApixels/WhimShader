@@ -2,15 +2,17 @@
 
 ## Memory checks for local runs
 
-On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments checks headroom against the Graph limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
+On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments reports headroom against the Budget limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
 
-| Minimum free | Graph, Expansion, Wires, Switcher, Scheduler and Light | History |
-| --- | ---: | ---: |
-| Available system RAM | 3 GiB | 5 GiB |
-| Windows commit headroom | 3 GiB | 6 GiB |
-| VRAM on each reported NVIDIA GPU | 1.5 GiB | 3 GiB |
+| Minimum free | Graph and Expansion | Budget, Wires, Switcher, Scheduler and Light | History |
+| --- | ---: | ---: | ---: |
+| Available system RAM | 3 GiB | 3 GiB | 5 GiB |
+| Windows commit headroom | 3 GiB | 3 GiB | 6 GiB |
+| VRAM on each reported NVIDIA GPU | 1 GiB | 1.5 GiB | 3 GiB |
 
-The launcher takes readings before and after the Editor readiness check. It then monitors independently of the Unity main thread, waiting 100 ms before the first in-run measurement and 750 ms between subsequent queries. It measures the change in each reserve over the actual elapsed time between readings. If the current rate of decline would reach a minimum within three seconds, it refuses to start or cancels the run early. The counters cover all applications on the machine.
+Before launching a test, the runner collects at least four readings covering three to five seconds. It keeps that history while monitoring independently of the Unity main thread, waiting 100 ms before the first in-run measurement and 750 ms between subsequent queries. The counters cover all applications on the machine. Each reading must meet all hard limits.
+
+The runner calculates rates using the actual sample intervals for system memory and each GPU. While headroom is falling, it forecasts three seconds ahead using the higher of the lower median rate over the window and the rate sustained across both latest intervals. This filters isolated small drops while catching two consecutive fast drops. A single loss of at least 1 GiB of RAM or commit headroom, or 512 MiB of VRAM, immediately triggers the three-second forecast using that interval alone. History always uses the latest interval. A forecast that reaches the reserve stops the run.
 
 Only a successful sample renews the run's unique signal under `Temp/WhimShader`. A low reading, missing counter, change in GPU count or failed query revokes it. Unity also cancels if the signal is missing or five seconds old, or if it detects an out-of-memory diagnostic. The runner allows one guarded command at a time.
 
@@ -24,7 +26,21 @@ Use `./Tests~/Invoke-GuardedCheck.ps1 -Check Expansion -Verbose` for a model-onl
 
 The CPU checks follow native graph edges and input defaults independently of the HLSL parser. They compare the expanded graphs with reference formulas for rim lighting and conditional vector updates. Matrix checks cover row order, dimensions and operand connections. The texture check serializes the graph, reopens it in memory and inspects the generated sample calls for raw UV, explicit tiling/offset and LOD.
 
-The Test6.6 run passed all 44 checks. Maximum absolute error was zero on four rim-light inputs before and after Redo and `1.192e-7` on eight conditional inputs. The lowest sampled free RAM, Windows commit headroom and VRAM were 4909, 5297 and 2645 MiB respectively. These are system-wide readings. The check covers neither rendered pixel equivalence nor the editor's global Undo cursor.
+The hybrid fixtures check a two-output loop, a guarded division, integer locals, intrinsics and nested functions with return, out and inout values. Undo restores the original Body. Redo restores the loop, its three inputs and both outputs. The File fixture uses the package's existing `HdrColor.cginc` and `HueGradient.cginc` to verify that native color math and a file-backed function can coexist. No test asset is created.
+
+The reverse conversion fixture extracts Add, Multiply and Saturate with one shared input and three outgoing connections across two results. It checks the group, default values, both shader stages and history restoration, then expands the function and compares five inputs with `saturate((x + 0.25) * x)`. Separate cases cover a cycle, a generated Source helper and a fragment-only texture sample with implicit UVs.
+
+Before hybrid expansion the Test6.6 run passed all 44 checks. Maximum absolute error was zero on four rim-light inputs before and after Redo and `1.192e-7` on eight conditional inputs. The lowest sampled free RAM, Windows commit headroom and VRAM were 4909, 5297 and 2645 MiB respectively. These are system-wide readings. The check covers neither rendered pixel equivalence nor the editor's global Undo cursor.
+
+The first hybrid run passed 55 checks, including restoration of the five loop connections. Minimum sampled headroom was 4390 MiB RAM, 3945 MiB commit and 2355 MiB VRAM. After adding the `sincos`, conditional declaration and ambiguous overload cases, the monitor cancelled a run at 3711 MiB available commit. The sampled decline of 317.7 MiB/s would have crossed the reserve within three seconds. The runner exited and released its lock.
+
+With the rolling memory check, a single Test6.6 Expansion run passed all 70 checks. The lowest sampled free RAM, commit headroom and VRAM were 5313, 3978 and 1847 MiB respectively. Undo restored the original seven wires and all node identities. Redo restored the function code, group and external connections. The CPU comparison after extraction and re-expansion had a maximum absolute error of `7.451e-9` on five inputs.
+
+The Unlit import cases use the same guarded Expansion check. They import a textured URP wave shader, reopen the serialized graph in memory and inspect properties, render states, custom interpolators, native nodes and generated ShaderLab. A CG variant keeps a loop in editable HLSL. Rejection cases cover multiple passes, a property-driven Cull state, a keyword variant and a missing object-to-clip transform. The check does not save project assets, open the import window or render pixels.
+
+After a stop at 2987 MiB free RAM, the approved retry started with RAM and commit headroom above 4096 MiB. Test6.6 passed the original 83 checks, including in-memory import and reopening. The extended importer passed 98 checks, then 101 with extra coverage for vertex and instance IDs, front face, recursive includes and unclosed macro invocations. The last run recorded minimum available RAM of 4176 MiB, free commit of 4688 MiB and free VRAM of 2273 MiB.
+
+Both the original Waves fixture and its multi-pass version with nested headers were checked against an independent CPU formula. For each graph the evaluator followed the reopened connections for 18 vertex inputs and 6 fragments. It used supplied perspective-correct weights, analytical texture samples, simulated Gamma and Linear decoding, and binary16 rounding for half nodes. Maximum vector errors were `5.96e-8` in position and zero in UV and RGBA. Additional checks compared alpha below, at and above the discard threshold. Include files were supplied in memory. These results do not measure GPU driver precision, actual texture filtering or render-pass blending.
 
 The parser report lists raw HLSL diagnostics separately from the Body conversion assertions. In a standalone syntax probe using UnityShaderParser 0.10.0, both ShaderLab wrappers parsed with embedded code disabled. Without preprocessing, `WhimMetaPass`, `WhimLightingContext` and `WhimContextFromVaryings` parsed cleanly. `WhimForwardPass`, `WhimLighting` and `WhimVaryings` contain directives or URP macros that interrupt syntax. Selecting a forward variant and preprocessing conditionals without includes cleared the first two. These probes cover syntax only. Body expansion never evaluates directives or loads includes.
 

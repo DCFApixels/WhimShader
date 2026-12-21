@@ -30,13 +30,43 @@ namespace DCFApixels.WhimShader
             UseLocalDelete(evt.menu);
             SwitcherMenu(evt, target);
             var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
+            var selection = editor.graphView.selection.OfType<IShaderNodeView>().Select(v => v.node).ToArray();
+            if (view is IShaderNodeView clicked && !selection.Contains(clicked.node))
+                selection = new[] { clicked.node };
+            var calculations = selection.Where(WhimShaderExtraction.CanExtract).ToArray();
+            if (Editable && calculations.Any(n => n is not RedirectNodeData) &&
+                (calculations.Length > 1 || calculations[0] is not CustomFunctionNode))
+            {
+                var ids = calculations.Select(n => n.objectId).ToArray();
+                evt.menu.InsertAction(0, "Convert to Custom Function", _ => ConvertToFunction(ids));
+            }
             if (view is not IShaderNodeView shader || !CanReplace(shader.node)) return;
             var node = shader.node;
             var screen = position.position + rootVisualElement.WorldToLocal(evt.mousePosition);
             evt.menu.InsertAction(0, "Replace Node", _ => ShowReplacementSearch(node, screen));
-            if (node is WhimShaderCustomFunctionNode function && function.draft.mode == WhimFunctionSource.Body)
+            if (node is WhimShaderCustomFunctionNode function)
                 evt.menu.InsertAction(1, "Expand to Nodes", _ => ExpandFunction(function, view));
             if (node is PropertyNode property) ParameterMenu(evt.menu, property);
+        }
+
+        void ConvertToFunction(string[] ids)
+        {
+            if (!Editable) return;
+            GraphData candidate = null;
+            try
+            {
+                AuthoringEnsureReady();
+                candidate = WhimShaderExtraction.Prepare(Graph, ids);
+                AuthoringApply(candidate, false, undoName: "Convert to Custom Function");
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                ShowNotification(new GUIContent(error.Message));
+            }
+            finally
+            {
+                if (candidate != null) UnityEngine.Object.DestroyImmediate(candidate.owner);
+            }
         }
 
         void ExpandFunction(WhimShaderCustomFunctionNode function, Node view)

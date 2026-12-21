@@ -26,6 +26,9 @@ namespace DCFApixels.WhimShader
         }
 
         internal static GraphData CreateGraph()
+            => CreateGraph(true);
+
+        internal static GraphData CreateGraph(bool withPbr)
         {
             RequireVersion();
             var target = new UniversalTarget { customEditorGUI = WhimShaderMaterialGUI.CustomEditorName };
@@ -39,6 +42,7 @@ namespace DCFApixels.WhimShader
             graph.vertexContext.position = Vector2.zero;
             graph.fragmentContext.position = new Vector2(0, 300);
             graph.InitializeOutputs(new Target[] { target }, WhimSurfaceSubTarget.InitialBlocks);
+            if (!withPbr) { graph.ValidateGraph(); return graph; }
             var pbr = new UnityPBRNode();
             var drawState = pbr.drawState;
             drawState.position = new Rect(-420, 100, 0, 0);

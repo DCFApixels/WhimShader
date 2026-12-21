@@ -194,6 +194,8 @@ Mask = mask;",
             }
             finally { Object.DestroyImmediate(vectorGraph.owner); }
             CheckExtensions(guard, Check);
+            CheckExtraction(guard, Check);
+            CheckUnlitImport(guard, Check);
             return new { passed = true, count = checks.Count, checks, parser };
         }
 

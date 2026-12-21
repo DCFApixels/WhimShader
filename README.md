@@ -14,6 +14,21 @@ https://github.com/DCFApixels/WhimShader.git
 
 WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons and catalog thumbnail atlas are included here.
 
+## Importing an Unlit shader
+
+Select one `.shader` in the Project window and choose **Assets → Convert to WhimShader**. The report lists converted settings and parameters, calculations kept in editable Custom Functions and items to review. Use **Copy Report** to keep the text. **Create Graph** saves a new `.whimshader` and opens it. The original shader and existing materials stay untouched. A changed source file triggers a fresh review before saving.
+
+The importer reads one SubShader and converts one Unlit vertex/fragment pass in HLSLPROGRAM or CGPROGRAM. It prefers a unique UniversalForward or UniversalForwardOnly pass, followed by an untagged, Always or SRPDefaultUnlit pass. The report lists skipped passes. Resolve ties, UsePass and GrabPass before importing.
+
+The importer maps Float, Range, integer, Vector, Color and 2D texture properties, constant Cull, ZWrite and ZTest states and common URP blend modes. It reads HDR uniforms directly, preserves half return conversions and connects time, UVs, texture scale and offset, `tex2D` and `SAMPLE_TEXTURE2D`. Vertex calculations run in object space. Use `TransformObjectToHClip` or `UnityObjectToClipPos` for final projection. Interpolators carry values between stages.
+
+- Vertex inputs support position, normal, tangent XYZ, color, UV0–3, vertex ID and instance ID. The IDs use float graph ports, so check large IDs. The fragment stage also supports `SV_IsFrontFace`.
+- A final `clip(color.a - cutoff)` or `if (color.a < cutoff) discard;` before returning that color connects the cutoff directly to Alpha Clip Threshold. Other top-level scalar tests preserve the output alpha and drive a binary mask. Review alpha-to-coverage if using MSAA.
+- The importer follows active project `.hlsl` and `.cginc` includes relative to the source or under Assets and Packages. It recognizes URP Core and UnityCG without expanding engine headers. Local defines, simple function macros and conditional branches resolve once during conversion. Undefined symbols are off. Changes to active headers before saving invalidate the report. Saved graphs contain a snapshot and have no live include link.
+- The **Expand to Nodes** converter handles nested local helpers. Helpers can read material parameters. Remaining calculations appear in editable Custom Functions. Review the report for shader keywords, unsupported platform conditions, missing files, property-driven render states or clip-space edits that require manual conversion.
+
+The report validates graph structure and ShaderLab generation. Compare fog, output alpha, queue tags and rendered pixels in your scene.
+
 ## Authoring
 
 Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file imports as a usable Shader asset. Open it, edit the graph, save, and create a material with **Create Material**. **Export ShaderLab** writes a readable `.shader` and its parameter resources; exported shaders still reference the installed URP, Shader Graph and WhimShader HLSL includes.
@@ -87,7 +102,7 @@ Code and port edits remain a saved draft until compilation succeeds. An invalid 
 
 ### Expand to Nodes
 
-Compile the Body, then right-click the Custom Function node and choose **Expand to Nodes**. The command checks the applied code and ports, builds a graph on a copy and validates it before committing one undoable edit. New nodes start with collapsed previews. They use the existing group, or a new group named after the function. Undo restores the original function. The change is local to the graph and does not update any HLSL files.
+Compile the Custom Function in **Body**, **Source** or **File** mode, then right-click the node and choose **Expand to Nodes**. The command checks the applied code and ports, builds a graph on a copy and validates it before committing one undoable edit. New nodes start with collapsed previews. They use the existing group, or a new group named after the function. Undo restores the original function. The change is local to the graph and does not update any HLSL files.
 
 ```hlsl
 float x = In * 2.0;
@@ -98,7 +113,7 @@ Out = saturate(x * 0.5 + 0.5);
 
 The two reads of the original `x` share one Multiply. The reassignment creates a new Add. The converter reuses Split nodes and places literal vector components directly into the node fields.
 
-| Body code | What expands |
+| HLSL | What expands |
 | --- | --- |
 | Numbers and vectors | Float through Float4 ports, `float`, `half`, `$precision`, constructors, casts, compound arithmetic and math functions such as `dot`, `normalize`, `smoothstep`, `pow` and `lerp`. Derivatives require fragment-compatible consumers. |
 | Components | Reads and writes using `xyzw` or `rgba`. Assignments such as `v.xy = v.yx` read all components before writing. |
@@ -116,7 +131,35 @@ Out = c;
 
 The sample uses the supplied coordinates and skips HDR decoding. Pass `Tex.GetTransformedUV(UV)` as the UV argument to apply the texture's tiling and offset. For a separate sampler use `S.samplerstate`. Bare ports pass the texture and sampler identifiers directly.
 
-Shader Graph evaluates both inputs to Branch. Expansion rejects operations such as conditional texture reads, derivatives or division guarded by a nonzero check. File and Source functions, loops, directives, integer-only arithmetic and calls to user functions stay in code. Unsupported code and incompatible stages leave the original function in place. The parser limits source length, tokens and nesting. An expansion can create at most 96 nodes and has no live link to the original code.
+#### Hybrid expansion
+
+Expansion keeps isolated HLSL in compact Custom Function nodes. For example, this Body produces a Multiply, a single loop with two outputs, an Add and a Saturate.
+
+```hlsl
+float x = In * 2.0;
+float y = 0.0;
+[unroll] for (int i = 0; i < 3; ++i) { x += In; y += x; }
+Out = saturate(x + y);
+```
+
+You can open the loop and edit its Body. Integer and array locals stay with their uses. Shader Graph evaluates both inputs to Branch, so a conditional protecting a division can stay together in HLSL. Selected intrinsics such as `mad` and `refract` keep just the call in a function. A single `sincos` call exposes both outputs.
+
+For **Source** and **File**, expansion starts from the selected entry. It follows unambiguous helpers, including standalone calls with `out` and `inout` variables. File discovery also follows quoted includes of sibling HLSL files. A helper that needs its own definitions can retain the original embedded source or file reference. Native nodes and extracted Body fragments are snapshots. Only remaining File nodes continue to follow file edits.
+
+Expansion leaves the original node intact when it cannot isolate dependencies, resolve a shader variant, preserve stage constraints or expose any native operations. The parser limits source length, tokens, nesting and helper calls. A single expansion can create at most 96 nodes.
+
+### Convert to Custom Function
+
+Select a chain of calculations and right-click a selected node. Choose **Convert to Custom Function** to replace it with one editable function. You can also right-click a single calculation. One Undo restores the original nodes and their connections.
+
+- Each distinct incoming source slot becomes one input. A source shared by several calculations needs just one wire.
+- Each result used outside the selection gets an output with all its consumers. A terminal node with no connected outputs exposes its results for later use.
+- Numeric field values become HLSL literals. Live inputs such as parameters, UVs, time and texture assets remain in the graph. Implicit UV channels and texture inputs become explicit connections. For a special texture fallback such as an unassigned normal map, connect the texture explicitly first.
+- Simple calculations use **Body**. When Shader Graph generates helper functions, **Source** contains the helper definitions and an entry function. You can edit either form with **Compile**.
+
+Include the intermediate nodes of each path. If a path leaves the selection and returns to it, collapsing it would create a cycle. The command checks a temporary graph before applying the change. Graph-specific bindings, external includes or incompatible shader stages can prevent conversion. Leave the affected node outside the selection and connect its output as an input.
+
+**Expand to Nodes** can turn supported generated HLSL back into nodes. Use Undo to recover the exact original layout and node identities.
 
 ## Agent authoring
 

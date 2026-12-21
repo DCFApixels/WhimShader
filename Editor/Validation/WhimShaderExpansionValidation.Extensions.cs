@@ -13,7 +13,8 @@ namespace DCFApixels.WhimShader
     {
         // CPU oracle for the small fixtures below. Follow native edges and read
         // actual node settings independently of the parser and its value objects.
-        static Vector4 Evaluate(GraphData graph, string sink, string parameter, float x)
+        static Vector4 Evaluate(GraphData graph, string sink, string parameter, float x,
+            Func<MaterialSlot, Func<int, Vector4>, Vector4?> fixture = null)
         {
             var cache = new Dictionary<MaterialSlot, Vector4>();
             Vector4 Read(AbstractMaterialNode node, int slot)
@@ -33,7 +34,14 @@ namespace DCFApixels.WhimShader
                 Vector4 V(int input) => Read(node, input);
                 float F(int input) => V(input).x;
                 Vector4 Bool(bool value) => value ? Vector4.one : Vector4.zero;
-                var result = node switch
+                Vector4 Swizzle(string mask)
+                {
+                    var source = V(0);
+                    Vector4 value = default;
+                    for (int i = 0; i < mask.Length; ++i) value[i] = source["xyzw".IndexOf(mask[i])];
+                    return mask.Length == 1 ? value.x * Vector4.one : value;
+                }
+                var result = fixture?.Invoke(slot, V) ?? node switch
                 {
                     Vector1Node => V(1),
                     Vector2Node => new Vector4(F(1), F(2), 0, 0),
@@ -41,6 +49,8 @@ namespace DCFApixels.WhimShader
                     Vector4Node => new Vector4(F(1), F(2), F(3), F(4)),
                     SplitNode => Vector4.one * V(0)[slot.id - 1],
                     CombineNode => new Vector4(F(0), F(1), F(2), F(3)),
+                    SwizzleNode swizzle => Swizzle(swizzle.maskInput),
+                    SineNode => Vector4.one * Mathf.Sin(F(0)),
                     NormalizeNode => V(0).normalized,
                     DotProductNode => Vector4.one * Vector4.Dot(V(0), V(1)),
                     SaturateNode => Vector4.one * Mathf.Clamp01(F(0)),
@@ -65,6 +75,8 @@ namespace DCFApixels.WhimShader
                     }),
                     _ => throw new Exception($"Unexpected test operation {node.name}")
                 };
+                if (fixture != null && node.concretePrecision == UnityEditor.ShaderGraph.Internal.ConcretePrecision.Half)
+                    for (int i = 0; i < 4; ++i) result[i] = Mathf.HalfToFloat(Mathf.FloatToHalf(result[i]));
                 cache[slot] = result;
                 return result;
             }
@@ -87,7 +99,7 @@ namespace DCFApixels.WhimShader
         {
             // One graph at a time, no global Undo operations or preview managers.
             void Case(WhimFunctionDraft draft, Action<GraphData, WhimShaderCustomFunctionNode> prepare,
-                Action<GraphData, string> verify)
+                Action<GraphData, string> verify, bool history = false)
             {
                 guard.Check();
                 var graph = WhimShaderURP.CreateGraph();
@@ -98,20 +110,24 @@ namespace DCFApixels.WhimShader
                     graph.AddNode(fn, false);
                     prepare?.Invoke(graph, fn);
                     var sink = graph.GetNodes<BlockNode>().First(n => n.descriptor == WhimSurfaceBlocks.Color);
-                    graph.Connect(fn.GetSlotReference(1), sink.GetSlotReference(0));
+                    var link = graph.Connect(fn.GetSlotReference(draft.ports.First(p => p.direction == SlotType.Output).id), sink.GetSlotReference(0));
+                    if (link == null) throw new Exception("Cannot connect the expansion fixture.");
                     graph.ValidateGraph();
+                    string before = history ? MultiJson.Serialize(graph) : null;
                     guard.Check();
                     var expanded = WhimShaderExpansion.Prepare(fn);
                     try
                     {
                         guard.Check();
                         verify(expanded, sink.objectId);
+                        if (history) CheckFragmentHistory(graph, before, MultiJson.Serialize(expanded), guard, check);
                     }
                     finally { Object.DestroyImmediate(expanded.owner); }
                 }
                 finally { Object.DestroyImmediate(graph.owner); }
             }
 
+            CheckHybrid(Case, guard, check);
             string parameter = null;
             Case(new WhimFunctionDraft
             {

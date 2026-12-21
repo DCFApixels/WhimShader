@@ -2,10 +2,18 @@
 
 ## Unreleased
 
-- Right-click a compiled Custom Function in Body mode and choose **Expand to Nodes** to turn its HLSL into editable nodes. The command preserves input values, shared calculations and outgoing connections, arranges only the new nodes and supports one-step Undo.
+- **Assets → Convert to WhimShader** imports a single Unlit color pass and identifies it in multi-pass shaders. The report lists skipped passes, active include snapshots, converted properties and nodes, retained HLSL and limitations before creating a separate graph. Existing shaders and materials stay untouched.
+- Unlit import now follows nested helper calls, local HLSL and CG includes, simple macros and conditions. It preserves raw HDR uniforms, half return conversions, tangent XYZ, vertex and instance IDs, front-face tests and top-level alpha clipping or conditional discard.
+- Changing the shader or an active include before saving prompts a fresh review. The importer reports ambiguous passes, recursive includes, excessive macro expansion and unclosed macro calls.
+
+- **Convert to Custom Function** turns selected calculations into editable HLSL, infers typed input and output ports and preserves connections across the selection. Shared inputs and outputs keep their fan-out. Undo restores the original nodes.
+
+- Right-click a compiled Custom Function in **Body**, **Source** or **File** mode and choose **Expand to Nodes** to turn its HLSL into editable nodes. The command preserves input values, shared calculations and outgoing connections, arranges only the new nodes and supports one-step Undo.
+- Hybrid expansion follows nested helpers and preserves isolated loops, guarded expressions and integer calculations as editable Custom Functions connected to native nodes. Multiple outputs from the same block share one function.
 - Body expansion supports component writes, scalar comparisons and logic, simple `if/else` and `?:` expressions, square matrix operations and raw Texture2D sampling with optional explicit LOD. Repeated channel reads share a Split node.
-- WhimShader bundles UnityShaderParser for Body expansion. Unsupported code stays intact with a diagnostic, including cases where a Branch would evaluate a guarded division on both paths.
-- Added a guarded **Expansion** check for the bundled shaders, numerical comparisons on the CPU, stage validation, graph Undo/Redo, serialization and ShaderLab generation without GPU previews.
+- WhimShader bundles UnityShaderParser for HLSL expansion. When the converter cannot safely isolate a block or resolve an entry, it leaves the original function intact and reports the reason.
+- The guarded **Expansion** check covers bundled shaders, stage validation, graph Undo/Redo, serialization and ShaderLab generation without GPU previews. It also compares vertex positions, UVs and RGBA from reopened Unlit graphs with CPU reference formulas and checks the alpha discard boundary.
+- Memory checks now distinguish short spikes from sustained growth across a rolling sample window. Model-only Graph and Expansion require 1 GiB of free VRAM per GPU. RAM, commit and preview test reserves are unchanged.
 
 - The editor reuses the pending preview queue and only sorts it when the order changes. Moving or collapsing a node updates its visibility locally. Panning, zooming and resizing refresh the viewport. Animated previews wake on their own deadlines. The final preview and recent edits retain priority, and older requests still get a turn.
 - Added a memory-monitored **Scheduler** check for preview priorities, visibility and animation timing without GPU preview renders.

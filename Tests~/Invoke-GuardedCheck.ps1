@@ -51,10 +51,20 @@ $lock = [IO.FileStream]::new((Join-Path $folder.FullName 'memory-runner.lock'), 
 $cli = $null
 $created = $false
 try {
-    $stamp = [DateTime]::UtcNow
-    $snapshot = Get-WhimShaderMemoryBudget -Limits $limits
-    Test-WhimShaderMemoryTrend $initial $snapshot $limits
-    if (([DateTime]::UtcNow - $stamp).TotalSeconds -ge 5) { throw 'Stale memory sample. Check cancelled.' }
+    $window = [Collections.Generic.List[object]]::new()
+    $window.Add($initial)
+    # Establish a real baseline before issuing the single run_script command.
+    # A failed measurement aborts immediately, including during warm-up.
+    for ($i = 0; $i -lt 6; $i++) {
+        if ($i -gt 0) { Start-Sleep -Milliseconds 750 }
+        $stamp = [DateTime]::UtcNow
+        $snapshot = Get-WhimShaderMemoryBudget -Limits $limits
+        Test-WhimShaderMemoryTrend $window $snapshot $limits
+        if (([DateTime]::UtcNow - $stamp).TotalSeconds -ge 5) { throw 'Stale memory sample. Check cancelled.' }
+        if ($window.Count -ge 4 -and $snapshot.RamTime - $window[0].RamTime -ge 3 -and
+                $snapshot.GpuTime - $window[0].GpuTime -ge 3) { break }
+    }
+    if ($i -ge 6) { throw 'Insufficient recent memory samples. Check cancelled.' }
     if ($Check -in 'Light','History') {
         $values = @($id, $snapshot.AvailableRamMiB, $snapshot.FreeCommitMiB, $snapshot.FreeGpuMiB)
         if ($Check -eq 'History') {
@@ -84,7 +94,7 @@ try {
     $cli = [Diagnostics.Process]::Start($info)
     $stdout = $cli.StandardOutput.ReadToEndAsync()
     $stderr = $cli.StandardError.ReadToEndAsync()
-    Watch-WhimShaderMemoryBudget -Path $pulse -Previous $snapshot -Limits $limits -WaitForExit { param($ms) $cli.WaitForExit($ms) }
+    Watch-WhimShaderMemoryBudget -Path $pulse -Window $window -Limits $limits -WaitForExit { param($ms) $cli.WaitForExit($ms) }
     $result = $stdout.GetAwaiter().GetResult()
     if ($cli.ExitCode -ne 0) { throw "$Check failed. $($stderr.GetAwaiter().GetResult()) $result" }
     $response = $result | ConvertFrom-Json

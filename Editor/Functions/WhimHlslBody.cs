@@ -39,11 +39,13 @@ namespace DCFApixels.WhimShader
             internal readonly float number;
             internal readonly int port;
             internal readonly bool integer;
+            internal readonly WhimFunctionDraft fragment;
             internal Value(Shape type, string op, Value[] args = null, string mask = null, float number = 0,
-                int port = -1, bool integer = false)
+                int port = -1, bool integer = false, WhimFunctionDraft fragment = null)
             {
                 this.type = type; this.op = op; this.args = args ?? Array.Empty<Value>();
                 this.mask = mask; this.number = number; this.port = port; this.integer = integer;
+                this.fragment = fragment;
             }
         }
 
@@ -60,19 +62,29 @@ namespace DCFApixels.WhimShader
         {
             if (draft.mode != WhimFunctionSource.Body) throw new FormatException("Expand to Nodes requires Body mode.");
             WhimShaderFunctions.Validate(draft);
+            var program = WithPorts(draft, precision);
+            foreach (var statement in Statements(draft.code)) program.Statement(statement);
+            program.Finish(draft);
+            return program;
+        }
+
+        static Shape PortShape(string type, Precision precision) => type switch
+        {
+            "Float" => new Shape(1, precision),
+            "Float2" or "Float3" or "Float4" => new Shape(type[5] - '0', precision),
+            "Boolean" => new Shape(1, precision, Kind.Boolean),
+            "Matrix2x2" or "Matrix3x3" or "Matrix4x4" => new Shape(type[6] - '0', precision, Kind.Matrix),
+            "Texture2D" or "Bare Texture2D" => new Shape(1, precision, Kind.Texture, type == "Bare Texture2D"),
+            "SamplerState" or "Bare SamplerState" => new Shape(1, precision, Kind.Sampler, type == "Bare SamplerState"),
+            _ => throw new FormatException($"Unsupported port type {type}.")
+        };
+
+        static WhimHlslBody WithPorts(WhimFunctionDraft draft, Precision precision)
+        {
             var program = new WhimHlslBody(precision);
             foreach (var p in draft.ports)
             {
-                var type = p.type switch
-                {
-                    "Float" => new Shape(1, precision),
-                    "Float2" or "Float3" or "Float4" => new Shape(p.type[5] - '0', precision),
-                    "Boolean" => new Shape(1, precision, Kind.Boolean),
-                    "Matrix2x2" or "Matrix3x3" or "Matrix4x4" => new Shape(p.type[6] - '0', precision, Kind.Matrix),
-                    "Texture2D" or "Bare Texture2D" => new Shape(1, precision, Kind.Texture, p.type == "Bare Texture2D"),
-                    "SamplerState" or "Bare SamplerState" => new Shape(1, precision, Kind.Sampler, p.type == "Bare SamplerState"),
-                    _ => throw new FormatException($"Unsupported port {p.name} ({p.type}).")
-                };
+                var type = PortShape(p.type, precision);
                 if (type.Resource && p.direction != SlotType.Input)
                     throw new FormatException($"Resource output {p.name} cannot be expanded.");
                 program.types.Add(p.name, type);
@@ -83,14 +95,17 @@ namespace DCFApixels.WhimShader
                     program.bindings.Add(p.name, input);
                 }
             }
-            foreach (var statement in Statements(draft.code)) program.Statement(statement);
+            return program;
+        }
+
+        void Finish(WhimFunctionDraft draft)
+        {
             foreach (var p in draft.ports.Where(p => p.direction == SlotType.Output))
             {
-                if (!program.bindings.TryGetValue(p.name, out var result) || Incomplete(result))
+                if (!bindings.TryGetValue(p.name, out var result) || Incomplete(result))
                     throw new FormatException($"Output {p.name} must be assigned on every path, including all components.");
-                program.outputs.Add(p.id, result);
+                outputs.Add(p.id, result);
             }
-            return program;
         }
 
         static List<StatementNode> Statements(string code)
@@ -124,7 +139,7 @@ namespace DCFApixels.WhimShader
         }
 
         static FormatException Error(HLSLSyntaxNode at, string message) =>
-            new($"Body line {at.Span.Start.Line}, column {at.Span.Start.Column}: {message}");
+            new(at == null ? message : $"HLSL line {at.Span.Start.Line}, column {at.Span.Start.Column}: {message}");
 
         Shape Numeric(TypeNode type)
         {
@@ -158,6 +173,11 @@ namespace DCFApixels.WhimShader
             if (statement is EmptyStatementNode) return;
             if (statement is IfStatementNode condition) { Conditional(condition); return; }
             if (statement is BlockNode block) { Scope(block); return; }
+            if (statement is ExpressionStatementNode { Expression: FunctionCallExpressionNode call })
+            {
+                if (HasHelper(call)) { InvokeHelper(call, true); return; }
+                if (library != null && call.Name.GetName() == "sincos") { SinCos(call); return; }
+            }
             if (statement is VariableDeclarationStatementNode declaration)
             {
                 var type = Numeric(declaration.Kind);
@@ -227,6 +247,8 @@ namespace DCFApixels.WhimShader
                         ConditionalExpression(select.TrueCase), ConditionalExpression(select.FalseCase));
                 case FunctionCallExpressionNode call:
                     if (call.Name.GetName() is "SAMPLE_TEXTURE2D" or "SAMPLE_TEXTURE2D_LOD") return Sample(call);
+                    if (HasHelper(call)) return InvokeHelper(call, false);
+                    if (library != null && TryIntrinsic(call, out var preserved)) return preserved;
                     return Call(call, call.Name.GetName(), call.Arguments.Select(Expression).ToArray());
                 case NumericConstructorCallExpressionNode ctor:
                     return Construct(ctor, Numeric(ctor.Kind), ctor.Arguments.Select(Expression).ToArray());

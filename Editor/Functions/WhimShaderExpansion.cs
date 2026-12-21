@@ -22,6 +22,7 @@ namespace DCFApixels.WhimShader
         readonly WhimShaderCustomFunctionNode source;
         readonly GroupData group;
         readonly Dictionary<Value, MaterialSlot> built = new();
+        readonly Dictionary<WhimFunctionDraft, WhimShaderCustomFunctionNode> fragments = new();
         readonly Dictionary<Value, AbstractMaterialNode> splits = new();
         readonly HashSet<string> created = new();
         readonly List<IEdge> connections = new();
@@ -38,18 +39,16 @@ namespace DCFApixels.WhimShader
             IReadOnlyDictionary<string, WhimShaderArrangement.Geometry> measured = null)
         {
             var draft = original.draft;
-            if (draft.mode != WhimFunctionSource.Body || !string.IsNullOrEmpty(original.appliedSource) ||
-                !string.IsNullOrEmpty(original.appliedInclude) || draft.code != original.functionBody ||
-                draft.DisplayTitle != original.appliedTitle || draft.ports.Count != original.GetSlots<MaterialSlot>().Count() ||
+            if (draft.DisplayTitle != original.appliedTitle || draft.ports.Count != original.GetSlots<MaterialSlot>().Count() ||
                 draft.ports.Any(p => !Matches(original, p)))
-                throw new FormatException("Compile your Body and port edits before expanding this function.");
+                throw new FormatException("Compile your function and port edits before expanding.");
 
             var effective = original.graphPrecision == GraphPrecision.Graph ? original.owner.graphDefaultPrecision : original.graphPrecision;
             var precision = effective switch
             {
                 GraphPrecision.Half => Precision.Half, GraphPrecision.Single => Precision.Single, _ => Precision.Graph
             };
-            var program = WhimHlslBody.Parse(draft, precision);
+            var program = WhimHlslBody.Expand(original, precision);
             var graph = WhimShaderApi.Clone(original.owner);
             try
             {
@@ -66,7 +65,7 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        static bool Matches(WhimShaderCustomFunctionNode node, WhimFunctionPort p)
+        internal static bool Matches(WhimShaderCustomFunctionNode node, WhimFunctionPort p)
         {
             var slot = node.FindSlot<MaterialSlot>(p.id);
             return slot != null && slot.slotType == p.direction && slot.shaderOutputName == p.name &&
@@ -126,6 +125,19 @@ namespace DCFApixels.WhimShader
             var type = value.type;
             switch (value.op)
             {
+                case "fragment":
+                    if (!fragments.TryGetValue(value.fragment, out var function))
+                    {
+                        function = new WhimShaderCustomFunctionNode { codeExpanded = false };
+                        function.ApplyUnchecked(value.fragment);
+                        Add(function, type.precision);
+                        var ports = value.fragment.ports.Where(p => p.direction == SlotType.Input).ToArray();
+                        for (int i = 0; i < ports.Length; i++)
+                            Connect(Resolve(value.args[i]), function.FindInputSlot<MaterialSlot>(ports[i].id));
+                        fragments.Add(value.fragment, function);
+                    }
+                    result = function.FindOutputSlot<MaterialSlot>(value.port);
+                    break;
                 case "input":
                     result = Input(value);
                     break;

@@ -32,6 +32,7 @@ namespace DCFApixels.WhimShader
         public string fileGuid;
         public string entry;
         public bool usePragmas = true;
+        public ShaderStageCapability requiredStage = ShaderStageCapability.All;
         public List<WhimFunctionPort> ports = new()
         {
             new() { id = 0, name = "In" },
@@ -152,6 +153,8 @@ namespace DCFApixels.WhimShader
             foreach (var port in value.ports)
             {
                 var slot = WhimShaderFunctions.CreateSlot(port);
+                if (port.direction == SlotType.Output && value.requiredStage != ShaderStageCapability.None)
+                    slot.stageCapability = value.requiredStage;
                 var previous = old.FirstOrDefault(s => s.id == port.id && s.slotType == port.direction);
                 if (previous != null) slot.CopyValuesFrom(previous);
                 else if (old.Any(s => s.id == port.id)) RemoveSlot(port.id);

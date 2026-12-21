@@ -1,7 +1,9 @@
 # Windows / NVIDIA counters for local editor checks. No Unity calls.
 function Get-WhimShaderMemoryLimits {
     param([ValidateSet('Graph', 'Expansion', 'Switcher', 'Wires', 'Scheduler', 'Light', 'History', 'Budget')][Parameter(Mandatory)][string]$Check)
-    if ($Check -eq 'History') { return @{ Ram = 5120; Commit = 6144; Gpu = 3072 } }
+    if ($Check -eq 'History') { return @{ Ram = 5120; Commit = 6144; Gpu = 3072; Strict = $true } }
+    # Only these fixtures run entirely on the model without preview windows.
+    if ($Check -in 'Graph','Expansion') { return @{ Ram = 3072; Commit = 3072; Gpu = 1024 } }
     return @{ Ram = 3072; Commit = 3072; Gpu = 1536 }
 }
 
@@ -82,26 +84,64 @@ function Get-WhimShaderMemoryBudget {
     }
 }
 
-# Use actual intervals, including time spent reading counters. Project the
-# latest loss of free space separately for each resource and each GPU.
+# Every reading already passed the hard limits. Keep the same window across
+# preflight and execution, including the short first in-run interval.
 function Test-WhimShaderMemoryTrend {
-    param([Parameter(Mandatory)] $Previous, [Parameter(Mandatory)] $Current, [Parameter(Mandatory)] $Limits)
-    function Test-WhimShaderReserve($Name, $Before, $Free, $Floor, $Seconds) {
-        if ($Seconds -le 0) { throw 'Invalid memory sample interval. Check cancelled.' }
-        $rate = ($Before - $Free) / $Seconds
+    param(
+        [Parameter(Mandatory)][Collections.Generic.List[object]] $Window,
+        [Parameter(Mandatory)] $Current,
+        [Parameter(Mandatory)] $Limits
+    )
+    $previous = $Window[-1]
+    if (!$Current.Devices.Count -or $Current.Devices.Count -ne $previous.Devices.Count) {
+        throw 'GPU inventory changed. Check cancelled.'
+    }
+    foreach ($clock in 'RamTime','GpuTime') {
+        $elapsed = $Current.$clock - $previous.$clock
+        if (![double]::IsFinite($elapsed) -or $elapsed -le 0) { throw 'Invalid memory sample interval. Check cancelled.' }
+        if ($elapsed -ge 5) { throw 'Memory monitor stalled. Check cancelled.' }
+    }
+    while ($Window.Count -gt 1 -and ($Current.RamTime - $Window[0].RamTime -gt 5 -or
+            $Current.GpuTime - $Window[0].GpuTime -gt 5)) {
+        $Window.RemoveAt(0)
+    }
+    $Window.Add($Current)
+
+    function Test-WhimShaderReserve($Name, $Field, $Floor, $Device = -1) {
+        $clock = if ($Device -lt 0) { 'RamTime' } else { 'GpuTime' }
+        $rates = [double[]]::new($Window.Count - 1)
+        for ($i = 0; $i -lt $rates.Length; $i++) {
+            $a = $Window[$i]
+            $b = $Window[$i+1]
+            $before = $a.$Field
+            $free = $b.$Field
+            if ($Device -ge 0) { $before = $before[$Device]; $free = $free[$Device] }
+            $loss = $before - $free
+            $rates[$i] = $loss / ($b.$clock - $a.$clock)
+        }
+        # Keep immediate forecasts for History and large single losses.
+        # Otherwise a short spike (e.g. while asking for editor_status) cannot
+        # establish a trend by itself. Two fast consecutive drops still count.
+        $largeDrop = if ($Device -lt 0) { 1024 } else { 512 }
+        $rate = $rates[-1]
+        if (!$Limits.Strict -and $loss -lt $largeDrop) {
+            if ($rates.Length -lt 2 -or $rate -le 0) { return }
+            $rate = [Math]::Min($rate, $rates[-2])
+            if ($rates.Length -ge 3 -and $Current.$clock - $Window[0].$clock -ge 3) {
+                [Array]::Sort($rates)
+                # Lower median requires a majority of declining intervals.
+                $median = $rates[($rates.Length - 1) -shr 1]
+                $rate = [Math]::Max($rate, $median)
+            }
+        }
         if ($rate -gt 0 -and $Free - 3 * $rate -le $Floor) {
             throw "Rapid memory growth. $Name consumption +$([Math]::Round($rate, 1)) MiB/s, $Free MiB free. Reserve $Floor MiB within 3 s. Check cancelled."
         }
     }
-    if (!$Current.Devices.Count -or $Current.Devices.Count -ne $Previous.Devices.Count) {
-        throw 'GPU inventory changed. Check cancelled.'
-    }
-    $elapsed = $Current.RamTime - $Previous.RamTime
-    Test-WhimShaderReserve 'RAM' $Previous.AvailableRamMiB $Current.AvailableRamMiB $Limits.Ram $elapsed
-    Test-WhimShaderReserve 'Commit' $Previous.FreeCommitMiB $Current.FreeCommitMiB $Limits.Commit $elapsed
-    $elapsed = $Current.GpuTime - $Previous.GpuTime
+    Test-WhimShaderReserve 'RAM' 'AvailableRamMiB' $Limits.Ram
+    Test-WhimShaderReserve 'Commit' 'FreeCommitMiB' $Limits.Commit
     for ($i = 0; $i -lt $Current.Devices.Count; $i++) {
-        Test-WhimShaderReserve "GPU $i" $Previous.Devices[$i] $Current.Devices[$i] $Limits.Gpu $elapsed
+        Test-WhimShaderReserve "GPU $i" 'Devices' $Limits.Gpu $i
     }
 }
 
@@ -112,7 +152,7 @@ function Watch-WhimShaderMemoryBudget {
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][scriptblock]$WaitForExit,
-        [Parameter(Mandatory)]$Previous,
+        [Parameter(Mandatory)][Collections.Generic.List[object]]$Window,
         [Parameter(Mandatory)]$Limits,
         [scriptblock]$Measure = { Get-WhimShaderMemoryBudget -Limits $Limits }
     )
@@ -134,9 +174,8 @@ function Watch-WhimShaderMemoryBudget {
             if ($last -gt $sampled -or ([DateTime]::UtcNow - $last).TotalSeconds -ge 5) {
                 throw 'Memory monitor stalled. Check cancelled.'
             }
-            Test-WhimShaderMemoryTrend $Previous $reading $Limits
+            Test-WhimShaderMemoryTrend $Window $reading $Limits
             [IO.File]::SetLastWriteTimeUtc($Path, $sampled)
-            $Previous = $reading
             $waitMs = 750
         }
     } catch {

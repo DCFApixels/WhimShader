@@ -34,4 +34,20 @@ $report = @'
 $text = $source.ToString().ReplaceLineEndings([Environment]::NewLine)
 $pattern = $stall.ReplaceLineEndings([Environment]::NewLine)
 if ([regex]::Matches($text, [regex]::Escape($pattern)).Count -ne 4) { throw 'Unexpected parser guards' }
+# Active ShaderLab preprocessing must stay bounded even if a macro call
+# doesn't close or a chain expands exponentially before producing output.
+$guards = [ordered]@{
+    'private List<HLSLToken> ApplyMacros()' = 'private int remainingMacroSteps = 65536;'
+    'var next = LocalAdvance();' = 'if (LocalIsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");'
+    'var next = Advance();' = 'if (IsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");'
+    'var nextTok = Advance();' = 'if (IsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");'
+    'HLSLToken token = expanded[i];' = 'if (--remainingMacroSteps < 0 || next.Count > 8192) throw new System.FormatException("Macro expansion limit exceeded.");'
+    'string macroTokenLexeme = HLSLSyntaxFacts.IdentifierOrKeywordToString(macroToken);' = 'if (next.Count > 8192) throw new System.FormatException("Macro expansion limit exceeded.");'
+    'outputTokens.Add(EmitWithSourceTrivia(token, AddFileContext(newSpan), token.Span));' = 'if (outputTokens.Count >= 32768) throw new System.FormatException("Preprocessor output limit exceeded.");'
+}
+foreach ($anchor in $guards.Keys) {
+    $match = [regex]::Matches($text, '(?m)^([ \t]*)' + [regex]::Escape($anchor) + '(?=\r?$)')
+    if ($match.Count -ne 1) { throw "Unexpected preprocessor source near $anchor" }
+    $text = $text.Insert($match[0].Index, $match[0].Groups[1].Value + $guards[$anchor] + [Environment]::NewLine)
+}
 Set-Content -LiteralPath $target -Value $text.Replace($pattern, $report.ReplaceLineEndings([Environment]::NewLine)) -Encoding utf8NoBOM -NoNewline

@@ -49,14 +49,54 @@ namespace DCFApixels.WhimShader
         /// inside a signature makes that signature unsupported, rather than combining
         /// tokens from potentially different preprocessor branches.
         /// </summary>
-        internal static List<Definition> Parse(string source)
+        internal static List<Definition> Parse(string source) => Parse(source, out _);
+
+        static List<Definition> Parse(string source, out List<Token> tokens)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
-            var tokens = Lex(source);
+            tokens = Lex(source);
             MatchDelimiters(tokens);
             var result = new List<Definition>();
             ReadScope(source, tokens, 0, tokens.Count, "", 0, result);
             return result;
+        }
+
+        internal static List<Definition> ParseLibrary(string source, out List<string> includes)
+        {
+            var definitions = Parse(source, out var tokens);
+            includes = new List<string>();
+            string Directive(Token token)
+            {
+                if (!token.Directive) return "";
+                string line = source.Substring(token.Start + 1, token.End - token.Start - 1);
+                int comment = line.IndexOf("//", StringComparison.Ordinal);
+                return (comment < 0 ? line : line.Substring(0, comment)).Trim();
+            }
+            // Only strip a matching guard enclosing the entire file. An #ifndef
+            // around an individual function could select a different variant.
+            int start = 0, end = tokens.Count;
+            if (start < end && Directive(tokens[start]) == "pragma once") start++;
+            if (end - start >= 3 && Directive(tokens[end - 1]) == "endif")
+            {
+                var first = Directive(tokens[start]).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                var next = Directive(tokens[start + 1]).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (first.Length == 2 && next.Length == 2 && first[0] == "ifndef" && next[0] == "define" &&
+                    first[1] == next[1] && IsIdentifier(first[1])) { start += 2; end--; }
+            }
+            int index = 0;
+            for (int i = start; i < end; i++)
+            {
+                var token = tokens[i];
+                if (!token.Directive) continue;
+                while (index < definitions.Count && definitions[index].BodyEnd <= token.Start) index++;
+                if (index < definitions.Count && definitions[index].BodyStart <= token.Start) continue;
+                string text = Directive(token);
+                var parts = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length != 2 || parts[0] != "include")
+                    throw Error(token.Line, $"Cannot expand shader directives outside functions (#{text}).");
+                includes.Add(parts[1]);
+            }
+            return definitions;
         }
 
         static void ReadScope(string source, List<Token> tokens, int start, int end,

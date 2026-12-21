@@ -9320,6 +9320,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                 int numParens = 1;
                 while (numParens > 0)
                 {
+                    if (LocalIsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");
                     var next = LocalAdvance();
                     switch (next.Kind)
                     {
@@ -9348,6 +9349,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
             return false;
         }
 
+        private int remainingMacroSteps = 65536;
         private List<HLSLToken> ApplyMacros()
         {
             // First, get the entire macro identifier
@@ -9367,6 +9369,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                     int numParens = 1;
                     while (numParens > 0) // Might have nested parens
                     {
+                        if (IsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");
                         var next = Advance();
                         if (next.Kind == TokenKind.OpenParenToken)
                             numParens++;
@@ -9402,6 +9405,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                 bool anyThingApplied = false;
                 for (int i = 0; i < expanded.Count; i++)
                 {
+                    if (--remainingMacroSteps < 0 || next.Count > 8192) throw new System.FormatException("Macro expansion limit exceeded.");
                     HLSLToken token = expanded[i];
 
                     string lexeme = HLSLSyntaxFacts.IdentifierOrKeywordToString(token);
@@ -9427,6 +9431,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                                     int numParens = 1;
                                     while (numParens > 0) // Might have nested parens
                                     {
+                                        if (IsAtEnd()) throw new System.FormatException("Unclosed macro argument list.");
                                         var nextTok = Advance();
                                         if (nextTok.Kind == TokenKind.OpenParenToken)
                                             numParens++;
@@ -9456,6 +9461,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                             int lastParamEndPosInNext = -1;
                             foreach (var macroToken in macro.Tokens)
                             {
+                                if (next.Count > 8192) throw new System.FormatException("Macro expansion limit exceeded.");
                                 string macroTokenLexeme = HLSLSyntaxFacts.IdentifierOrKeywordToString(macroToken);
                                 int paramIndex = macro.Parameters.IndexOf(macroTokenLexeme);
                                 if (paramIndex >= 0 && paramIndex < parameters.Count)
@@ -9846,6 +9852,7 @@ namespace UnityShaderParser.HLSL.PreProcessor
                             AddLeadingTrivia(identifierTok);
                         foreach (var token in expanded)
                         {
+                            if (outputTokens.Count >= 32768) throw new System.FormatException("Preprocessor output limit exceeded.");
                             outputTokens.Add(EmitWithSourceTrivia(token, AddFileContext(newSpan), token.Span));
                         }
                         if (pendingMacroPostTrivia.Count > 0)

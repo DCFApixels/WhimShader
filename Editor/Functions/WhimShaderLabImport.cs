@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor.Graphing;
+using UnityEditor.Rendering;
+using UnityEditor.Rendering.Universal.ShaderGraph;
+using UnityEditor.ShaderGraph;
+using UnityEditor.ShaderGraph.Internal;
+using UnityEditor.ShaderGraph.Serialization;
+using UnityEngine;
+using DCFApixels.WhimShader.Vendor.UnityShaderParser.Common;
+using Lab = DCFApixels.WhimShader.Vendor.UnityShaderParser.ShaderLab;
+using Object = UnityEngine.Object;
+
+namespace DCFApixels.WhimShader
+{
+    // A conversion owns only temporary GraphObjects. The UI keeps a serialized
+    // snapshot so reviewing or discarding a report cannot change an asset.
+    internal sealed partial class WhimShaderLabImport
+    {
+        internal sealed class Report
+        {
+            internal string shader, json, error;
+            internal readonly Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
+            internal readonly List<string> converted = new(), retained = new(), review = new();
+            internal bool Ready => json != null && error == null;
+
+            internal string Summary()
+            {
+                string Section(string title, List<string> rows) =>
+                    rows.Count == 0 ? "" : "\n\n" + title + "\n• " + string.Join("\n• ", rows);
+                return (shader ?? "ShaderLab") + (Ready ? "\nReady to create a new graph." : "\nImport stopped\n" + error)
+                    + Section("Converted", converted) + Section("Kept in Custom Function", retained)
+                    + Section("Review", review);
+            }
+        }
+
+        readonly Report report = new();
+        readonly Dictionary<string, AbstractShaderProperty> properties = new(StringComparer.Ordinal);
+        GraphData graph;
+
+        internal static Report Convert(string source, Action checkpoint = null, string sourcePath = null,
+            Func<string, string> readInclude = null)
+        {
+            var import = new WhimShaderLabImport();
+            try { import.Build(source, checkpoint, sourcePath, readInclude); }
+            catch (Exception e) when (e is not OutOfMemoryException && e is not OperationCanceledException)
+            {
+                import.report.error = e.Message;
+            }
+            finally { if (import.graph != null) Object.DestroyImmediate(import.graph.owner); }
+            return import.report;
+        }
+
+        void Build(string source, Action checkpoint, string sourcePath, Func<string, string> readInclude)
+        {
+            if (string.IsNullOrWhiteSpace(source) || source.Length > 262144)
+                throw new FormatException("Select a non-empty shader up to 256K characters.");
+            checkpoint?.Invoke();
+            var shader = ShaderParser.ParseUnityShader(source, new Lab.ShaderLabParserConfig
+                { ParseEmbeddedHLSL = false, IncludeProgramBlockPreamble = false }, out var errors);
+            if (shader == null || errors.Count != 0)
+                throw new FormatException("ShaderLab parsing failed. " + string.Join("\n", errors.Take(4).Select(e => e.Text)));
+            report.shader = shader.Name;
+            if (shader.SubShaders.Count != 1)
+                throw new FormatException("Expected one SubShader. Multiple platform variants require manual selection.");
+            var sub = shader.SubShaders.Single();
+            var pass = SelectPass(sub);
+            if (shader.Properties.Count > 128) throw new FormatException("Too many shader properties (maximum 128).");
+            if (!string.IsNullOrEmpty(shader.CustomEditor)) report.review.Add("The shader's custom inspector is replaced by WhimShader.");
+            if (!string.IsNullOrEmpty(shader.Fallback)) report.review.Add("Fallback " + shader.Fallback + " is omitted.");
+
+            graph = WhimShaderURP.CreateGraph(withPbr: false);
+            Settings(sub.Commands.Concat(pass.Commands));
+            foreach (var property in shader.Properties) AddProperty(property);
+            checkpoint?.Invoke();
+            ReadProgram(pass.ProgramBlocks.Single().FullCode, sourcePath, readInclude);
+            Validate();
+            foreach (var stage in stages)
+            {
+                checkpoint?.Invoke();
+                var fn = (WhimShaderCustomFunctionNode)graph.GetNodeFromId(stage.id);
+                GraphData expanded;
+                try { expanded = WhimShaderExpansion.Prepare(fn); }
+                catch (FormatException ex)
+                {
+                    report.retained.Add($"{stage.title} stays editable as HLSL. {ex.Message}");
+                    continue;
+                }
+                Object.DestroyImmediate(graph.owner);
+                graph = expanded;
+                report.converted.Add(stage.title + " expanded to graph nodes.");
+            }
+            foreach (var fn in graph.GetNodes<WhimShaderCustomFunctionNode>())
+                if (!stages.Any(s => s.id == fn.objectId)) report.retained.Add(fn.appliedTitle);
+            if (report.retained.Count > 0) report.review.Add("Check the remaining HLSL and its dependencies in the generated shader.");
+            var moving = graph.GetNodes<AbstractMaterialNode>().Where(WhimShaderArrangement.Visible)
+                .Where(n => n is not BlockNode).Select(n => n.objectId).ToHashSet();
+            WhimShaderArrangement.Arrange(graph, moving, all: true);
+            Validate();
+            checkpoint?.Invoke();
+            var generated = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                "WhimShader/UnlitImport", true).generatedShader;
+            if (string.IsNullOrWhiteSpace(generated)) throw new FormatException("ShaderLab generation failed.");
+            Validate();
+            report.review.Add("Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
+            report.json = MultiJson.Serialize(graph);
+        }
+
+        Lab.ShaderCodePassNode SelectPass(Lab.SubShaderNode sub)
+        {
+            var candidates = new List<(Lab.ShaderCodePassNode pass, int rank, string description)>();
+            for (int i = 0; i < sub.Passes.Count; ++i)
+            {
+                if (sub.Passes[i] is not Lab.ShaderCodePassNode pass || pass.ProgramBlocks.Count != 1)
+                    throw new FormatException("Expected one Unlit Pass with a vertex/fragment program. Resolve UsePass, GrabPass and empty passes first.");
+                string name = pass.Commands.OfType<Lab.ShaderLabCommandNameNode>().LastOrDefault()?.Name;
+                string mode = pass.Commands.OfType<Lab.ShaderLabCommandTagsNode>().SelectMany(t => t.Tags)
+                    .LastOrDefault(p => p.Key == "LightMode").Value;
+                int rank = mode switch
+                {
+                    "UniversalForward" or "UniversalForwardOnly" => 2,
+                    null or "" or "SRPDefaultUnlit" or "Always" => 1,
+                    _ => 0
+                };
+                candidates.Add((pass, rank, $"Pass {i + 1} {name} ({mode ?? "untagged"})"));
+            }
+            if (sub.ProgramBlocks.Count > 0 || !candidates.Any(c => c.rank > 0))
+                throw new FormatException("Expected one Unlit Pass. No suitable URP forward or untagged color pass was found.");
+            int best = candidates.Max(c => c.rank);
+            if (candidates.Count(c => c.rank == best) > 1)
+                throw new FormatException("Expected one Unlit Pass. Ambiguous color passes: " +
+                    string.Join(", ", candidates.Where(c => c.rank == best).Select(c => c.description)));
+            var selected = candidates.Single(c => c.rank == best);
+            report.converted.Add(selected.description);
+            foreach (var item in candidates.Where(c => c.pass != selected.pass))
+                report.review.Add(item.description + " was skipped. Only the selected color pass is converted.");
+            return selected.pass;
+        }
+
+        void Validate()
+        {
+            graph.ValidateGraph();
+            if (graph.messageManager.HasSeverity(_ => true, ShaderCompilerMessageSeverity.Error))
+                throw new FormatException(string.Join("\n", graph.messageManager.ErrorStrings(_ => true)));
+        }
+
+        void Settings(IEnumerable<Lab.ShaderLabCommandNode> commands)
+        {
+            var target = graph.activeTargets.OfType<UniversalTarget>().Single();
+            target.allowMaterialOverride = false;
+            target.castShadows = target.receiveShadows = false;
+            target.renderFace = RenderFace.Front;
+            target.zWriteControl = ZWriteControl.ForceEnabled;
+            target.zTestMode = ZTestMode.LEqual;
+            target.surfaceType = SurfaceType.Opaque;
+            foreach (var command in commands)
+            {
+                switch (command)
+                {
+                    case Lab.ShaderLabCommandTagsNode tags:
+                        foreach (var tag in tags.Tags)
+                        {
+                            if (tag.Key == "LightMode" && tag.Value is not ("SRPDefaultUnlit" or "UniversalForward" or "UniversalForwardOnly" or "Always"))
+                                throw new FormatException("Unsupported LightMode " + tag.Value);
+                            if (tag.Key == "RenderPipeline" && tag.Value != "UniversalPipeline")
+                                throw new FormatException("Only URP or untagged Unlit passes are supported.");
+                            if (tag.Key is not ("LightMode" or "RenderPipeline"))
+                                report.review.Add($"Check tag {tag.Key} = {tag.Value}. URP generates the output tags.");
+                        }
+                        break;
+                    case Lab.ShaderLabCommandCullNode c when !c.Mode.IsPropertyReference:
+                        target.renderFace = c.Mode.Value switch
+                        {
+                            Lab.CullMode.Off => RenderFace.Both, Lab.CullMode.Front => RenderFace.Back, _ => RenderFace.Front
+                        };
+                        break;
+                    case Lab.ShaderLabCommandZWriteNode w when !w.Enabled.IsPropertyReference:
+                        target.zWriteControl = w.Enabled.Value ? ZWriteControl.ForceEnabled : ZWriteControl.ForceDisabled;
+                        break;
+                    case Lab.ShaderLabCommandZTestNode z when !z.Mode.IsPropertyReference:
+                        target.zTestMode = z.Mode.Value == Lab.ComparisonMode.Off ? ZTestMode.Disabled :
+                            (ZTestMode)Enum.Parse(typeof(ZTestMode), z.Mode.Value.ToString());
+                        break;
+                    case Lab.ShaderLabCommandBlendNode b:
+                        if (b.RenderTarget != 0 || b.SourceFactorRGB?.IsPropertyReference == true ||
+                            b.DestinationFactorRGB?.IsPropertyReference == true)
+                            throw new FormatException("Per-target and property-driven Blend require manual conversion.");
+                        string pair = b.Enabled ? $"{b.SourceFactorRGB} {b.DestinationFactorRGB}" : "Off";
+                        target.surfaceType = pair is "Off" or "One Zero" ? SurfaceType.Opaque : SurfaceType.Transparent;
+                        target.alphaMode = pair switch
+                        {
+                            "Off" or "One Zero" or "SrcAlpha OneMinusSrcAlpha" => AlphaMode.Alpha,
+                            "One OneMinusSrcAlpha" => AlphaMode.Premultiply,
+                            "SrcAlpha One" => AlphaMode.Additive,
+                            "DstColor Zero" => AlphaMode.Multiply,
+                            _ => throw new FormatException("Unsupported Blend " + pair)
+                        };
+                        if (b.SourceFactorAlpha.HasValue) report.review.Add("Separate alpha blend factors use the URP defaults.");
+                        if (target.alphaMode is AlphaMode.Premultiply or AlphaMode.Multiply)
+                            report.review.Add("Check the RGB output. URP applies alpha modulation for this blend mode.");
+                        break;
+                    case Lab.ShaderLabCommandNameNode or Lab.ShaderLabCommandLodNode: break;
+                    case Lab.ShaderLabCommandLightingNode lighting when !lighting.Enabled.IsPropertyReference && !lighting.Enabled.Value: break;
+                    default: throw new FormatException("Unsupported or property-driven state " +
+                        command.GetType().Name.Replace("ShaderLabCommand", "").Replace("Node", ""));
+                }
+            }
+            graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
+            report.converted.Add($"URP Unlit · {target.surfaceType} · {target.alphaMode} · render {target.renderFace} faces · ZWrite {target.zWriteControl} · ZTest {target.zTestMode}");
+        }
+
+        void AddProperty(Lab.ShaderPropertyNode p)
+        {
+            bool Has(string key) => p.Attributes.Any(a => a.Equals(key, StringComparison.OrdinalIgnoreCase));
+            AbstractShaderProperty prop;
+            switch (p.Value)
+            {
+                case Lab.ShaderPropertyValueFloatNode f:
+                    var number = new Vector1ShaderProperty { value = f.Number };
+                    if (p.RangeMinMax is { } range)
+                    {
+                        number.floatType = FloatType.Slider;
+                        number.rangeValues = new Vector2(range.Min, range.Max);
+                    }
+                    else if (p.Kind == Lab.ShaderPropertyKind.Int) number.floatType = FloatType.Integer;
+                    prop = number;
+                    break;
+                case Lab.ShaderPropertyValueIntegerNode i:
+                    prop = new Vector1ShaderProperty { floatType = FloatType.Integer, value = i.Number };
+                    if (p.Kind == Lab.ShaderPropertyKind.Integer) report.review.Add(p.Uniform + " uses a float-backed integer field.");
+                    break;
+                case Lab.ShaderPropertyValueVectorNode v:
+                    prop = new Vector4ShaderProperty { value = new Vector4(v.Vector.x, v.Vector.y, v.Vector.z, v.Vector.w) };
+                    break;
+                case Lab.ShaderPropertyValueColorNode c:
+                    prop = new ColorShaderProperty { value = new Color(c.Color.r, c.Color.g, c.Color.b, c.HasAlphaChannel ? c.Color.a : 1),
+                        colorMode = Has("HDR") ? ColorMode.HDR : ColorMode.Default, isMainColor = Has("MainColor") };
+                    break;
+                case Lab.ShaderPropertyValueTextureNode tex when p.Kind == Lab.ShaderPropertyKind.Texture2D:
+                    var texture = new Texture2DShaderProperty { useTilingAndOffset = !Has("NoScaleOffset"), isMainTexture = Has("MainTexture") };
+                    texture.defaultType = tex.TextureName.ToLowerInvariant() switch
+                    {
+                        "" or "white" => Texture2DShaderProperty.DefaultType.White,
+                        "black" => Texture2DShaderProperty.DefaultType.Black,
+                        "gray" or "grey" => Texture2DShaderProperty.DefaultType.Grey,
+                        "bump" => Texture2DShaderProperty.DefaultType.NormalMap,
+                        "red" => Texture2DShaderProperty.DefaultType.Red,
+                        "lineargray" or "lineargrey" => Texture2DShaderProperty.DefaultType.LinearGrey,
+                        _ => throw new FormatException("Unknown texture default on " + p.Uniform)
+                    };
+                    prop = texture;
+                    break;
+                default: throw new FormatException($"Unsupported property {p.Uniform} ({p.Kind}).");
+            }
+            foreach (var a in p.Attributes)
+                if (a is not ("HDR" or "MainColor" or "MainTexture" or "NoScaleOffset" or "HideInInspector"))
+                    report.review.Add($"Attribute [{a}] on {p.Uniform} requires manual setup.");
+            prop.displayName = p.Name;
+            prop.overrideReferenceName = p.Uniform;
+            prop.generatePropertyBlock = true;
+            prop.hidden = Has("HideInInspector");
+            if (!properties.TryAdd(p.Uniform, prop)) throw new FormatException("Duplicate property " + p.Uniform);
+            graph.AddGraphInput(prop);
+            if (prop.referenceName != p.Uniform) throw new FormatException("Cannot preserve reference " + p.Uniform);
+            report.converted.Add($"{p.Name} ({p.Uniform}) · {p.Kind}");
+        }
+    }
+}
