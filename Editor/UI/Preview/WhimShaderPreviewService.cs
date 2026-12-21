@@ -20,6 +20,7 @@ namespace DCFApixels.WhimShader
     {
         internal ValidationMemoryGuard validationGuard;
         readonly HashSet<WhimShaderSwitcherNode> switchers = new();
+        readonly HashSet<WhimShaderPassSwitchNode> passSwitches = new();
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
         readonly GraphData graph;
@@ -233,6 +234,7 @@ namespace DCFApixels.WhimShader
                 ReleasePlaceholder(manager.GetPreviewRenderData(node));
                 if (!watched.Add(node)) return;
                 if (node is WhimShaderSwitcherNode sw) switchers.Add(sw);
+                if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
             }
@@ -242,6 +244,7 @@ namespace DCFApixels.WhimShader
                 if (!watched.Remove(node)) return;
                 directNodes.Remove(node);
                 if (node is WhimShaderSwitcherNode sw) switchers.Remove(sw);
+                if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
                 StructureChanged(node);
@@ -508,6 +511,7 @@ namespace DCFApixels.WhimShader
             else if (entry.node != null) dependencies.Add(entry.node);
             // Use the same implicit custom-interpolator links as native compilation.
             using (switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers))
+            using (passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches))
                 PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
             entry.timed = false;
             foreach (var node in dependencies)
@@ -791,6 +795,7 @@ namespace DCFApixels.WhimShader
             using (WhimShaderPerformance.MeasureStage(graph, Stage.Generate))
             {
                 using var activeInputs = switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers);
+                using var passes = passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches);
                 var generated = new Generator(graph, root, GenerationMode.Preview,
                     "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final"), humanReadable: adapt);
                 source = generated.generatedShader;
@@ -888,6 +893,7 @@ namespace DCFApixels.WhimShader
             foreach (var node in watched) node.UnregisterCallback(OnModified);
             watched.Clear();
             switchers.Clear();
+            passSwitches.Clear();
             if (presentation != null)
             {
                 presentation.PresentPreview = null;

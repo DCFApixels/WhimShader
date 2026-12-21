@@ -46,12 +46,14 @@ namespace DCFApixels.WhimShader
             }
             var port = InputAt(target) ?? InputAt(rootVisualElement.panel?.Pick(evt.mousePosition));
             var slot = port?.slot;
-            if (slot == null || !slot.isInputSlot || slot.isConnected || slot.hideConnector) return false;
+            if (slot == null || !slot.isInputSlot || slot.hideConnector) return false;
+            bool passMenu = PassSwitchMenu(evt.menu, port);
+            if (slot.isConnected || slot is WhimPassInputSlot) return passMenu;
             var original = DefaultInput(slot);
             if (original != null)
                 evt.menu.InsertAction(0, "Reset", _ => ResetInput(port),
                     _ => SameInput(slot, original) ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
-            if (!CurrentInput(port) || ParameterForInput(slot) == null) return original != null;
+            if (!CurrentInput(port) || ParameterForInput(slot) == null) return original != null || passMenu;
             evt.menu.InsertAction(0, "Create Parameter", _ => CreateInputParameter(port));
             return true;
         }

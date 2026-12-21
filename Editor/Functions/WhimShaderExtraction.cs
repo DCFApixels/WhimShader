@@ -36,7 +36,7 @@ namespace DCFApixels.WhimShader
         {
             if (node == null || !node.canDeleteNode || !WhimShaderArrangement.Visible(node) ||
                 node is BlockNode or PropertyNode or KeywordNode or DropdownNode or SubGraphNode or
-                    SubGraphOutputNode or WhimShaderSwitcherNode or WhimLightingNode or SwitchNode) return false;
+                    SubGraphOutputNode or WhimShaderSwitcherNode or WhimShaderPassSwitchNode or WhimLightingNode or SwitchNode) return false;
             if (node is CustomFunctionNode)
                 return node is WhimShaderCustomFunctionNode custom && custom.draft.mode == WhimFunctionSource.Body;
             if (node is RedirectNodeData) return true;

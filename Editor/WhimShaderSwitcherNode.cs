@@ -128,6 +128,7 @@ namespace DCFApixels.WhimShader
             string name, bool humanReadable = false)
         {
             using var scope = new ActiveInputs(graph);
+            using var passes = WhimShaderPassSwitchNode.Generation.Begin(graph, mode);
             return new Generator(graph, root, mode, name, humanReadable: humanReadable);
         }
 

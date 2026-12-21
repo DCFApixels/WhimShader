@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Utility → Pass Switch** selects a numeric or color branch for each of eight standard URP passes during shader generation. In a main graph, right-click a compatible input port and choose **Insert Pass Switch** to keep the original source on **Default**. Multiple passes can share one input. Empty overrides inherit **Default** and node previews follow Forward.
+
 - **Assets → Convert to WhimShader** imports a single Unlit color pass and identifies it in multi-pass shaders. The report lists skipped passes, active include snapshots, converted properties and nodes, retained HLSL and limitations before creating a separate graph. Existing shaders and materials stay untouched.
 - Unlit import now follows nested helper calls, local HLSL and CG includes, simple macros and conditions. It preserves raw HDR uniforms, half return conversions, tangent XYZ, vertex and instance IDs, front-face tests and top-level alpha clipping or conditional discard.
 - Changing the shader or an active include before saving prompts a fresh review. The importer reports ambiguous passes, recursive includes, excessive macro expansion and unclosed macro calls.

@@ -182,8 +182,11 @@ namespace DCFApixels.WhimShader
         }
 
         public override void GetFields(ref TargetFieldContext context) => NativeLit().GetFields(ref context);
+        [NonSerialized] internal WhimShaderPassSwitchNode.Generation passSwitches;
+
         public override void GetActiveBlocks(ref TargetActiveBlockContext context)
         {
+            if (context.pass.HasValue) passSwitches?.Select(context.pass.Value.lightMode);
             // UniversalTarget inserts BaseColor before invoking the subtarget.
             context.activeBlocks.Remove(BlockFields.SurfaceDescription.BaseColor);
             context.AddBlock(WhimSurfaceBlocks.Color);

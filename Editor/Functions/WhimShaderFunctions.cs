@@ -216,6 +216,7 @@ namespace DCFApixels.WhimShader
                     foreach (var input in dependency.GetInputSlots<MaterialSlot>())
                     {
                         if (dependency is WhimShaderSwitcherNode sw && input.id != sw.Selected) continue;
+                        if (dependency is WhimShaderPassSwitchNode ps && input.id != ps.Selected(WhimShaderPassSwitchNode.Flag("UniversalForwardOnly"))) continue;
                         foreach (var edge in graph.GetEdges(input.slotReference)) queue.Enqueue(edge.outputSlot.node);
                     }
                 }

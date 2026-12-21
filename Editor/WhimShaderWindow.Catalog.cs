@@ -187,6 +187,7 @@ namespace DCFApixels.WhimShader
                 SampleGradient => "SampleGradientAtT",
                 DropdownNode => "Dropdown",
                 WhimShaderSwitcherNode => "Switcher",
+                WhimShaderPassSwitchNode => "Switch",
                 KeywordNode => "Keyword",
                 BlockNode block when block.isCustomBlock => "CustomInterpolator",
                 BlockNode block => block.descriptor.name == "Tangent" ? "TangentVector" : block.descriptor.name,

@@ -353,6 +353,13 @@ namespace DCFApixels.WhimShader
                     view.extensionContainer.Add(functionEditor);
                     view.RefreshExpandedState();
                 }
+                if (Model is WhimShaderPassSwitchNode passSwitch)
+                {
+                    var button = WhimShaderWindow.PassButton(passSwitch, owner.changed);
+                    view.extensionContainer.Add(button);
+                    changes.Record(button.RemoveFromHierarchy);
+                    view.RefreshExpandedState();
+                }
                 if (Model is WhimShaderSwitcherNode selector && material != null)
                 {
                     switcher = new WhimShaderSwitcherView(material, selector);

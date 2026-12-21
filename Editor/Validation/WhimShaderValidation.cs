@@ -13,7 +13,7 @@ using UnityEngine.UIElements;
 
 namespace DCFApixels.WhimShader
 {
-    public static class WhimShaderValidation
+    public static partial class WhimShaderValidation
     {
         public static object Run() => Run(null);
         public static object RunChecked(string monitor)
@@ -73,6 +73,8 @@ namespace DCFApixels.WhimShader
                 checks.Add("Docking defaults and Shader Settings tab");
                 guard?.Check();
                 ValidateSwitcher(graph, root, checks, guard);
+                guard?.Check();
+                ValidatePassSwitch(checks, guard);
                 guard?.Check();
                 return new { passed = checks.Count, checks, shaderCharacters = source.Length };
             }
