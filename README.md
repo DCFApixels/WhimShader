@@ -85,6 +85,39 @@ Create **HLSL → Custom Function** to start with `Out = In;`. Edit the code dir
 
 Code and port edits remain a saved draft until compilation succeeds. An invalid draft leaves the applied function and its connections intact. Renaming a body port keeps its ID; removing a port or changing its direction removes that port's existing connections when applied. File discovery reads declarations without evaluating preprocessor branches; ambiguous entry declarations require an unambiguous wrapper.
 
+### Expand to Nodes
+
+Compile the Body, then right-click the Custom Function node and choose **Expand to Nodes**. The command checks the applied code and ports, builds a graph on a copy and validates it before committing one undoable edit. New nodes start with collapsed previews. They use the existing group, or a new group named after the function. Undo restores the original function. The change is local to the graph and does not update any HLSL files.
+
+```hlsl
+float x = In * 2.0;
+float wave = sin(x);
+x += wave;
+Out = saturate(x * 0.5 + 0.5);
+```
+
+The two reads of the original `x` share one Multiply. The reassignment creates a new Add. The converter reuses Split nodes and places literal vector components directly into the node fields.
+
+| Body code | What expands |
+| --- | --- |
+| Numbers and vectors | Float through Float4 ports, `float`, `half`, `$precision`, constructors, casts, compound arithmetic and math functions such as `dot`, `normalize`, `smoothstep`, `pow` and `lerp`. Derivatives require fragment-compatible consumers. |
+| Components | Reads and writes using `xyzw` or `rgba`. Assignments such as `v.xy = v.yx` read all components before writing. |
+| Conditions | Boolean ports, scalar comparisons, `&&`, `||`, `!`, `?:` and simple `if/else` statements. Each output needs a complete value on every path. |
+| Square matrices | Matrix2x2 through Matrix4x4, row-order constructors, constant row indices, `mul`, `transpose` and `determinant`. |
+| Textures | Texture2D and SamplerState inputs, including Bare ports. `SAMPLE_TEXTURE2D` and `SAMPLE_TEXTURE2D_LOD` use a raw sample node that preserves explicit sampler and LOD inputs. |
+
+For a Texture2D input named `Tex`, a Float2 input named `UV` and a Float4 output named `Out`, try this Body.
+
+```hlsl
+float4 c = SAMPLE_TEXTURE2D(Tex.tex, Tex.samplerstate, UV);
+if (c.a < 0.5) c.rgb *= 0.5;
+Out = c;
+```
+
+The sample uses the supplied coordinates and skips HDR decoding. Pass `Tex.GetTransformedUV(UV)` as the UV argument to apply the texture's tiling and offset. For a separate sampler use `S.samplerstate`. Bare ports pass the texture and sampler identifiers directly.
+
+Shader Graph evaluates both inputs to Branch. Expansion rejects operations such as conditional texture reads, derivatives or division guarded by a nonzero check. File and Source functions, loops, directives, integer-only arithmetic and calls to user functions stay in code. Unsupported code and incompatible stages leave the original function in place. The parser limits source length, tokens and nesting. An expansion can create at most 96 nodes and has no live link to the original code.
+
 ## Agent authoring
 
 Agents can discover nodes, read only graph nodes/connections, and create or patch graphs with short JSON aliases and named ports. Positions are optional: automatic arrangement reuses WhimTex's algorithm. New branches preserve existing positions; **Arrange → All Nodes / Selected Nodes** exposes the planner in the UI. Live edits validate on a copy and apply with Undo and revision checks. See [the compact agent API](Documentation~/AgentAPI.md).

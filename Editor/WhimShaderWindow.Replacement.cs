@@ -34,7 +34,31 @@ namespace DCFApixels.WhimShader
             var node = shader.node;
             var screen = position.position + rootVisualElement.WorldToLocal(evt.mousePosition);
             evt.menu.InsertAction(0, "Replace Node", _ => ShowReplacementSearch(node, screen));
+            if (node is WhimShaderCustomFunctionNode function && function.draft.mode == WhimFunctionSource.Body)
+                evt.menu.InsertAction(1, "Expand to Nodes", _ => ExpandFunction(function, view));
             if (node is PropertyNode property) ParameterMenu(evt.menu, property);
+        }
+
+        void ExpandFunction(WhimShaderCustomFunctionNode function, Node view)
+        {
+            if (!Editable) return;
+            GraphData candidate = null;
+            try
+            {
+                AuthoringEnsureReady();
+                if (!ReferenceEquals(Graph.GetNodeFromId(function.objectId), function)) return;
+                candidate = WhimShaderExpansion.Prepare(function, AuthoringGeometry());
+                AuthoringApply(candidate, false, undoName: "Expand to Nodes");
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                view.Q<WhimShaderFunctionEditor>()?.ShowError(error.Message);
+                ShowNotification(new GUIContent(error.Message));
+            }
+            finally
+            {
+                if (candidate != null) UnityEngine.Object.DestroyImmediate(candidate.owner);
+            }
         }
 
         WhimShaderSearchDropdown ShowReplacementSearch(AbstractMaterialNode node, Vector2 screen)

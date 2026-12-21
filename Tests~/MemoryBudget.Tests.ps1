@@ -9,7 +9,7 @@ function Assert-WhimShaderRejected([scriptblock]$Read, [string]$Reason) {
     }
     throw "Expected refusal for $Reason"
 }
-$modes = 'Budget','Graph','Switcher','Wires','Scheduler','Light','History'
+$modes = 'Budget','Graph','Expansion','Switcher','Wires','Scheduler','Light','History'
 foreach ($mode in $modes) {
     $limits = Get-WhimShaderMemoryLimits $mode
     $ram, $commit, $gpu = if ($mode -eq 'History') { 5120,6144,3072 } else { 3072,3072,1536 }

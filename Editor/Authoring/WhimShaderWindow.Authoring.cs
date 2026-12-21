@@ -45,12 +45,13 @@ namespace DCFApixels.WhimShader
             }
             return result;
         }
-        internal void AuthoringApply(GraphData candidate, bool save, bool positionsOnly = false, Newtonsoft.Json.Linq.JObject local = null, string validatedRevision = null)
+        internal void AuthoringApply(GraphData candidate, bool save, bool positionsOnly = false, Newtonsoft.Json.Linq.JObject local = null,
+            string validatedRevision = null, string undoName = "Author Shader Graph")
         {
             AuthoringEnsureReady();
             if (save) document.Check(AuthoringPath);
             Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup();
-            graphObject.RegisterCompleteObjectUndo("Author Shader Graph");
+            graphObject.RegisterCompleteObjectUndo(undoName);
             if (positionsOnly)
             {
                 localEdit = true;

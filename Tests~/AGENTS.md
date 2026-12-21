@@ -1,5 +1,7 @@
 # WhimShader validation on the Windows / NVIDIA workstation
 
+For a requested lightweight Custom Function expansion check, use `./Tests~/Invoke-GuardedCheck.ps1 -Check Expansion -Verbose`. It uses the Graph memory limits, reads the bundled ShaderLab and HLSL files, and exercises small in-memory graphs without preview rendering or asset writes. It checks history through the native graph restore action without moving the user's Undo cursor.
+
 Use static checks first. The user reported two PC restarts during preview stress tests. Do not resume GPU or large-graph measurements without a new explicit request. Keep checks sequential and stop on the first out-of-memory error. Never automatically retry, increase the fixture size or chain multiple benchmarks after a failure.
 
 Use `Invoke-GuardedCheck.ps1` in this directory. With no arguments it only checks system memory and GPU headroom. For a requested lightweight graph validation use `-Check Graph`. This exercises the graph model and ShaderLab source generation without opening a preview window. For an explicitly requested History benchmark, run a single size with `-Check History -Nodes <size>`. Recheck resources before starting any additional work. Do not supply synthetic measurements to Unity.

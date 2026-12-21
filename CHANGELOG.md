@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Right-click a compiled Custom Function in Body mode and choose **Expand to Nodes** to turn its HLSL into editable nodes. The command preserves input values, shared calculations and outgoing connections, arranges only the new nodes and supports one-step Undo.
+- Body expansion supports component writes, scalar comparisons and logic, simple `if/else` and `?:` expressions, square matrix operations and raw Texture2D sampling with optional explicit LOD. Repeated channel reads share a Split node.
+- WhimShader bundles UnityShaderParser for Body expansion. Unsupported code stays intact with a diagnostic, including cases where a Branch would evaluate a guarded division on both paths.
+- Added a guarded **Expansion** check for the bundled shaders, numerical comparisons on the CPU, stage validation, graph Undo/Redo, serialization and ShaderLab generation without GPU previews.
+
 - The editor reuses the pending preview queue and only sorts it when the order changes. Moving or collapsing a node updates its visibility locally. Panning, zooming and resizing refresh the viewport. Animated previews wake on their own deadlines. The final preview and recent edits retain priority, and older requests still get a turn.
 - Added a memory-monitored **Scheduler** check for preview priorities, visibility and animation timing without GPU preview renders.
 

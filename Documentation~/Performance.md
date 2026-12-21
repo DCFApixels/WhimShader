@@ -4,7 +4,7 @@
 
 On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments checks headroom against the Graph limits without starting Unity. The launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
 
-| Minimum free | Graph, Wires, Switcher, Scheduler and Light | History |
+| Minimum free | Graph, Expansion, Wires, Switcher, Scheduler and Light | History |
 | --- | ---: | ---: |
 | Available system RAM | 3 GiB | 5 GiB |
 | Windows commit headroom | 3 GiB | 6 GiB |
@@ -17,6 +17,16 @@ Only a successful sample renews the run's unique signal under `Temp/WhimShader`.
 Cancellation is cooperative. The test stops at a checkpoint, abandons new preview work and releases its temporary windows and assets. A native operation or shader submission already in progress can finish. The guard cannot enforce a hard memory cap or prevent spikes between samples. After a refusal the launcher waits up to 15 seconds for the command to exit. If cleanup is unconfirmed, inspect the Editor before any further work. There is no automatic retry or forced Editor shutdown.
 
 For a lightweight check, `-Check Graph` validates the graph model and generates ShaderLab source without opening GraphView or rendering previews. Use `Tests~/MemoryBudget.Tests.ps1` for synthetic counter tests without Unity or driver queries.
+
+### Custom Function expansion
+
+Use `./Tests~/Invoke-GuardedCheck.ps1 -Check Expansion -Verbose` for a model-only check. It reads the package's two ShaderLab wrappers and six HLSL includes, then exercises typed Body values, refused edits, native connections, stage checks, grouping, layout, generated ShaderLab and the Shader Graph history restore action on temporary in-memory graphs. It does not modify the user's Undo stack or allocate preview targets.
+
+The CPU checks follow native graph edges and input defaults independently of the HLSL parser. They compare the expanded graphs with reference formulas for rim lighting and conditional vector updates. Matrix checks cover row order, dimensions and operand connections. The texture check serializes the graph, reopens it in memory and inspects the generated sample calls for raw UV, explicit tiling/offset and LOD.
+
+The Test6.6 run passed all 44 checks. Maximum absolute error was zero on four rim-light inputs before and after Redo and `1.192e-7` on eight conditional inputs. The lowest sampled free RAM, Windows commit headroom and VRAM were 4909, 5297 and 2645 MiB respectively. These are system-wide readings. The check covers neither rendered pixel equivalence nor the editor's global Undo cursor.
+
+The parser report lists raw HLSL diagnostics separately from the Body conversion assertions. In a standalone syntax probe using UnityShaderParser 0.10.0, both ShaderLab wrappers parsed with embedded code disabled. Without preprocessing, `WhimMetaPass`, `WhimLightingContext` and `WhimContextFromVaryings` parsed cleanly. `WhimForwardPass`, `WhimLighting` and `WhimVaryings` contain directives or URP macros that interrupt syntax. Selecting a forward variant and preprocessing conditionals without includes cleared the first two. These probes cover syntax only. Body expansion never evaluates directives or loads includes.
 
 ### Preview scheduler
 

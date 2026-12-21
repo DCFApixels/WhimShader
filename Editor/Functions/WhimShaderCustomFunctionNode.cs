@@ -27,6 +27,7 @@ namespace DCFApixels.WhimShader
     {
         public WhimFunctionSource mode;
         public string title = "Custom Function";
+        internal string DisplayTitle => string.IsNullOrWhiteSpace(title) ? "Custom Function" : title;
         public string code = "Out = In;";
         public string fileGuid;
         public string entry;
@@ -138,7 +139,7 @@ namespace DCFApixels.WhimShader
 
         internal void ApplyPrepared(WhimFunctionDraft value, string body)
         {
-            appliedTitle = string.IsNullOrWhiteSpace(value.title) ? "Custom Function" : value.title;
+            appliedTitle = value.DisplayTitle;
             sourceType = HlslSourceType.String;
             functionName = "WhimFunction_" + objectId;
             functionSource = value.mode == WhimFunctionSource.File ? value.fileGuid : null;

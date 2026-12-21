@@ -98,7 +98,7 @@ namespace DCFApixels.WhimShader
             }
             catch (Exception e) { ShowError(e.Message); }
         }
-        void ShowError(string message)
+        internal void ShowError(string message)
         {
             error.text = message ?? "";
             error.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
