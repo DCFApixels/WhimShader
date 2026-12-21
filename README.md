@@ -43,7 +43,7 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - **Utility → Switcher** compares numeric or color branches while editing. Connect the first source, then drag another compatible output. A temporary **+** appears below the inputs. Drop on **+** to append, between rows to insert, or directly on an occupied connector to replace its source. Release a click on a dot to select the branch that determines the output type and generated shader. Dragging a dot moves the node and preserves the selection. Other wires stay connected and dimmed. Removing the selected wire activates the nearest remaining input. A single socket remains when empty.
 - Right-click a numeric wire for **Insert Switcher**, or a Reroute for **Convert to Switcher**. Converting back to a Reroute keeps only the selected input and all outgoing wires. Use **Undo** to recover the alternatives.
 - **Utility → Pass Switch** selects a numeric or color input when generating each URP pass. Right-click a compatible input port and choose **Insert Pass Switch → Shadow Caster** to keep the old connection on **Default** and provide a different value for shadows. For example, insert it before **Alpha** on a clipped material to simplify its shadow silhouette.
-- **+ Pass** adds a socket for Forward, Shadow Caster, Depth Only, Depth Normals, Motion Vectors, Meta, Scene Selection or Picking. Right-click that socket to share it with other passes under **Passes**, or choose **Remove Pass Input**. Each pass can belong to one socket. Unassigned and disconnected passes inherit **Default**. A connected Default fixes the output width. Previews follow Forward.
+- **+ Pass** adds a socket for Forward, Shadow Caster, Depth Only, Depth Normals, Motion Vectors, Meta, Scene Selection, Picking or any [custom pass](#custom-passes). Right-click that socket to share it with other passes under **Passes**, or choose **Remove Pass Input**. Each pass can belong to one socket. Unassigned and disconnected passes inherit **Default**. A connected Default fixes the output width. Previews follow Forward.
 - Pass Switch is available in main graphs. It only affects passes that consume the connected block. It creates no additional passes, shader keywords or runtime branches.
 - Open **Generated HLSL** at the bottom of the graph or drag its grip upward. The read-only viewer uses the same syntax highlighting, line numbers and **Ctrl+F** (**Cmd+F** on macOS) search as Custom Function. **Enter** and **Shift+Enter** move between matches. Collapse and reopen the panel to return to your selection and scroll position. Edits are batched while the panel is open.
 - Expand **Diagnostics** to inspect graph validation, shader import, Custom Function and preview messages. Click a linked row to frame its node or select a generated line. The viewer uses the importer's line numbering for local compiler messages. Include files and preview programs have their own line numbers. Pass names appear when Unity supplies them or the source identifies the pass.
@@ -60,6 +60,19 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - The orange graph icon distinguishes WhimShader assets and windows from Unity Shader Graph.
 
 The node catalog comes from the installed Unity packages, including dynamic parameter, keyword, custom-interpolator and Sub Graph entries. Nodes unavailable for this URP target remain unavailable. Native node algorithms and names are preserved. Extensions include **SoftSign**, **Inverse SoftSign**, **Unity PBR**, **Scene Lighting**, **Sample Gradient LUT** and **Sample Curve LUT**.
+
+## Custom passes
+
+Use **Shader Settings → Custom Passes → +** in a main graph. Each entry adds a ShaderLab pass to the material and to **Pass Switch**. Its **Name** appears in the graph and in ShaderLab. **Light Mode** is the tag a Renderer Feature requests. Both must be unique. Renaming either preserves the wires. The pass menu offers **Duplicate** and **Remove**. A duplicate starts with its own ID and inherits the graph's Default inputs until you assign overrides.
+
+Each pass has its own render face, blend, depth write, depth test, color mask and optional stencil settings. It reads the graph's vertex and fragment blocks, including the graph's alpha clipping. Color and Alpha go directly to the output without the Forward pass's automatic fog or pre-exposure. Use this for data masks as well as visible effects. The renderer determines when and where to draw the pass.
+
+### Outline with URP Render Objects
+
+1. Add a pass named `Outline` with Light Mode `WhimOutline`. Choose **Render Face → Back**, **Blend → Disabled**, **ZWrite → Off** and **ZTest → LEqual**.
+2. Right-click **Vertex → Position** and choose **Insert Pass Switch → Outline**. Keep the original position on Default. Connect `Position (Object) + Normal Vector (Object) × 0.055` to Outline. Adjust the width in object units for your mesh.
+3. Insert a second switch at **Fragment → Color**. Keep the main color on Default and connect the outline color to Outline. Save the graph and assign its material to a mesh.
+4. In the active URP Renderer Data, add **Render Objects**. For an opaque mesh, choose **After Rendering Opaques**, **Opaque**, the mesh's layer and **Pass Names → WhimOutline**. Set **Override Mode → None**. The feature uses the material's own pass. The graph preview continues to show Forward.
 
 ## HLSL function catalog
 
@@ -181,6 +194,8 @@ WhimShader does not patch Unity package files or use reflection to access their 
 The serialized graph uses Unity's native MultiJson format and node versions. WhimShader-only presentation and parameter-layout nodes carry no shader code. WhimShader-authored `.shadersubgraph` files remain native Sub Graph assets and reopen in WhimShader.
 
 ## Validation
+
+On Windows, run `./Tests~/Invoke-GuardedCheck.ps1 -Check CustomPasses` to check custom pass settings, branch selection, duplication, deletion, serialization, Undo/Redo and compilation. **CustomPassUI** checks the narrow settings dock. **Outline** draws the same mesh and material with and without a temporary Render Objects feature, then writes a comparison PNG under `Temp/WhimShader/Previews`. The feature is scoped to the test camera and leaves Renderer Data assets unchanged.
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check PassSwitch` to check vertex overrides, a separate shadow alpha mask, and graph history. It compiles all eight standard URP passes of one in-memory shader for the current graphics API and material keywords. It does not save assets or render a scene.
 

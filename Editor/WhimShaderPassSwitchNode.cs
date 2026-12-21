@@ -27,11 +27,31 @@ namespace DCFApixels.WhimShader
         internal const int Output = 0, Default = 1;
         // Persist masks independently of the URP pass indices. Never recycle
         // a port ID or change it when another pass joins/leaves an input.
-        internal static readonly (int flag, string label)[] Choices =
+        internal static readonly (int flag, string label)[] StandardChoices =
         {
             (1, "Forward"), (2, "Shadow Caster"), (4, "Depth Only"), (8, "Depth Normals"),
             (16, "Motion Vectors"), (32, "Meta"), (64, "Scene Selection"), (128, "Picking")
         };
+
+        // Keep the original bit mask on disk. Custom passes have graph-local IDs
+        // so a rename, reorder or replacement cannot silently retarget a wire.
+        internal readonly struct Choice
+        {
+            internal readonly int flag;
+            internal readonly WhimCustomPass custom;
+            Choice(int flag, WhimCustomPass custom) { this.flag = flag; this.custom = custom; }
+            internal string Label => custom?.name ?? StandardLabel(flag);
+            static string StandardLabel(int value) => StandardChoices.First(c => c.flag == value).label;
+            public static implicit operator Choice(int flag) => new(flag, null);
+            public static implicit operator Choice(WhimCustomPass pass) => new(0, pass);
+        }
+
+        internal static IEnumerable<Choice> Choices(GraphData graph)
+        {
+            foreach (var (flag, _) in StandardChoices) yield return flag;
+            if (WhimCustomPass.Target(graph) is { } target)
+                foreach (var custom in target.customPasses) yield return custom;
+        }
 
         internal static int Flag(string lightMode) => lightMode switch
         {
@@ -50,7 +70,20 @@ namespace DCFApixels.WhimShader
         internal sealed class Row
         {
             public int id, mask;
-            internal string Label => string.Join(", ", Choices.Where(c => (c.flag & mask) != 0).Select(c => c.label));
+            public List<string> customIds = new();
+            internal bool Has(Choice key) => key.custom == null ? (mask & key.flag) != 0 : customIds.Contains(key.custom.id);
+            internal bool Only(Choice key) => key.custom == null ? mask == key.flag && customIds.Count == 0 :
+                mask == 0 && customIds.Count == 1 && Has(key);
+            internal void Toggle(Choice key)
+            {
+                if (key.custom == null) mask ^= key.flag;
+                else if (!customIds.Remove(key.custom.id)) customIds.Add(key.custom.id);
+            }
+            internal string Label(GraphData graph)
+            {
+                var text = string.Join(", ", Choices(graph).Where(Has).Select(c => c.Label));
+                return text.Length == 0 ? "Missing Pass" : text;
+            }
         }
 
         [SerializeField] List<Row> rows = new();
@@ -72,37 +105,60 @@ namespace DCFApixels.WhimShader
             if (FindSlot<MaterialSlot>(Default) == null)
                 AddSlot(new DynamicVectorMaterialSlot(Default, "Default", "DefaultIn", SlotType.Input, Vector4.zero));
             foreach (var row in rows)
-                if (FindSlot<MaterialSlot>(row.id) == null) AddSlot(new WhimPassInputSlot(row.id, row.Label));
+            {
+                row.customIds ??= new List<string>();
+                if (FindSlot<MaterialSlot>(row.id) == null) AddSlot(new WhimPassInputSlot(row.id, row.Label(owner)));
+            }
             if (FindSlot<MaterialSlot>(Output) == null)
                 AddSlot(new DynamicVectorMaterialSlot(Output, "Out", "Out", SlotType.Output, Vector4.zero));
         }
 
-        internal Row For(int flag) => rows.Find(row => (row.mask & flag) != 0);
+        internal Row For(Choice key) => rows.Find(row => row.Has(key));
 
-        internal int Selected(int flag)
+        internal int Selected(Choice flag)
         {
             var row = For(flag);
             return row != null && FindSlot<MaterialSlot>(row.id)?.isConnected == true ? row.id : Default;
         }
 
-        internal Row AddPass(int flag)
+        internal Row AddPass(Choice flag)
         {
-            if (!Choices.Any(c => c.flag == flag) || For(flag) != null) return null;
-            var row = new Row { id = nextId++, mask = flag };
+            if (flag.custom == null && !StandardChoices.Any(c => c.flag == flag.flag) || For(flag) != null) return null;
+            var row = new Row { id = nextId++ };
+            row.Toggle(flag);
             rows.Add(row);
-            AddSlot(new WhimPassInputSlot(row.id, row.Label));
+            AddSlot(new WhimPassInputSlot(row.id, flag.Label));
             SetSlotOrder(new[] { Default }.Concat(rows.Select(r => r.id)).Append(Output).ToList());
             Changed();
             return row;
         }
 
-        internal void Toggle(Row row, int flag)
+        internal void Toggle(Row row, Choice flag)
         {
-            if (!rows.Contains(row) || !Choices.Any(c => c.flag == flag) || row.mask == flag ||
+            if (!rows.Contains(row) || row.Only(flag) ||
                 (For(flag) is Row assigned && assigned != row)) return;
-            row.mask ^= flag;
-            FindSlot<MaterialSlot>(row.id).displayName = row.Label;
+            row.Toggle(flag);
+            FindSlot<MaterialSlot>(row.id).displayName = row.Label(owner);
             Changed();
+        }
+
+        internal void Forget(WhimCustomPass pass)
+        {
+            var row = For(pass);
+            if (row == null) return;
+            if (row.Only(pass)) Remove(row);
+            else Toggle(row, pass);
+        }
+
+        internal void RefreshLabels()
+        {
+            foreach (var row in rows)
+            {
+                var slot = FindSlot<MaterialSlot>(row.id);
+                var label = row.Label(owner);
+                if (slot.displayName != label) slot.displayName = label;
+            }
+            Dirty(ModificationScope.Topological);
         }
 
         internal void Remove(Row row)
@@ -168,7 +224,9 @@ namespace DCFApixels.WhimShader
 
             internal void Select(string lightMode)
             {
-                int flag = Flag(lightMode);
+                Choice flag = Flag(lightMode);
+                if (flag.flag == 0 && target?.customPasses.Find(p => p.lightMode == lightMode) is { } custom)
+                    flag = custom;
                 foreach (var (node, inputs) in switches)
                 {
                     Restore(node, inputs);

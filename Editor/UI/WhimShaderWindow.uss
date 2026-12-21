@@ -782,6 +782,13 @@
     min-width: 0;
     min-height: 0;
 }
+/* SG 17.7 Styles/PropertyRow.uss supplies a 92px label width but a 184px
+   minimum for its full Inspector. Use the native width in the narrow dock. */
+.whimshader-urp-settings PropertyRow > #container > #label {
+    min-width: 0;
+    flex-basis: auto;
+    flex-grow: 0;
+}
 .whimshader-shader-graph-tool-panel {
     --whimshader-panel-tab-background: var(--unity-colors-default-background);
     --whimshader-panel-tab-hover: var(--unity-colors-tab-background);

@@ -29,6 +29,7 @@ namespace DCFApixels.WhimShader
     // Allow projects to customize pass setup while retaining the Whim Surface settings UI.
     internal class WhimSurfaceSubTarget : UniversalSubTarget
     {
+        [SerializeField] internal List<WhimCustomPass> customPasses = new();
         internal const string PackageRoot = "Packages/com.dcfapixels.whimshader/";
         internal const string ShaderRoot = PackageRoot + "Shaders/";
         const string NativeRoot = "Packages/com.unity.render-pipelines.universal/";
@@ -76,6 +77,15 @@ namespace DCFApixels.WhimShader
         public override void Setup(ref TargetSetupContext context)
         {
             WhimShaderURP.RequireVersion();
+            var ids = new HashSet<string>();
+            foreach (var pass in customPasses)
+            {
+                if (string.IsNullOrEmpty(pass.id) || !ids.Add(pass.id))
+                    throw new InvalidOperationException("Missing or duplicate custom pass ID.");
+                var error = WhimCustomPass.Error(customPasses, pass, pass.name, false) ??
+                    WhimCustomPass.Error(customPasses, pass, pass.lightMode, true);
+                if (error != null) throw new InvalidOperationException($"Custom pass '{pass.name}': {error}");
+            }
             target.customEditorGUI = WhimShaderMaterialGUI.CustomEditorName;
             base.Setup(ref context);
             var nativeContext = new TargetSetupContext(context.assetCollection);
@@ -91,6 +101,7 @@ namespace DCFApixels.WhimShader
                 subShader.customTags = UniversalTarget.kComplexLitMaterialTypeTag;
                 subShader.passes = new PassCollection();
                 var forward = original.passes.First(p => p.descriptor.lightMode == "UniversalForward").descriptor;
+                PassDescriptor customTemplate = default;
                 foreach (var item in original.passes)
                 {
                     var pass = item.descriptor;
@@ -120,8 +131,11 @@ namespace DCFApixels.WhimShader
                         pass.defines.Add(new KeywordDescriptor { referenceName = "_RECEIVE_SHADOWS_OFF",
                             type = KeywordType.Boolean, definition = KeywordDefinition.Predefined }, 1);
                     pass.includes = BuildIncludes(pass.includes, forward.includes);
+                    if (isForward) customTemplate = pass;
                     subShader.passes.Add(pass, item.fieldConditions);
                 }
+                foreach (var definition in customPasses)
+                    subShader.passes.Add(definition.Build(customTemplate));
                 context.AddSubShader(subShader);
             }
             foreach (string file in new[] { "WhimLightingContext.hlsl", "WhimLighting.hlsl",
@@ -131,9 +145,12 @@ namespace DCFApixels.WhimShader
                 if (!string.IsNullOrEmpty(guid))
                     context.AddAssetDependency(new GUID(guid), AssetCollection.Flags.SourceDependency);
             }
-            string scriptGuid = AssetDatabase.AssetPathToGUID(PackageRoot + "Editor/URP/WhimSurfaceSubTarget.cs");
-            if (!string.IsNullOrEmpty(scriptGuid))
-                context.AddAssetDependency(new GUID(scriptGuid), AssetCollection.Flags.SourceDependency);
+            foreach (string file in new[] { "WhimSurfaceSubTarget.cs", "WhimCustomPass.cs" })
+            {
+                string scriptGuid = AssetDatabase.AssetPathToGUID(PackageRoot + "Editor/URP/" + file);
+                if (!string.IsNullOrEmpty(scriptGuid))
+                    context.AddAssetDependency(new GUID(scriptGuid), AssetCollection.Flags.SourceDependency);
+            }
         }
 
         static FieldCollection MergeFields(FieldCollection first, FieldCollection second)

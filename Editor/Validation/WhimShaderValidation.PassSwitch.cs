@@ -60,7 +60,7 @@ namespace DCFApixels.WhimShader
                     graph.AddNode(branch);
                     var output = branch.GetOutputSlots<MaterialSlot>().Single();
                     if (graph.Connect(output.slotReference, node.GetSlotReference(input.id)) == null)
-                        throw new Exception("Could not connect " + input.Label);
+                        throw new Exception("Could not connect " + input.Label(graph));
                 }
 
                 Bind(2, new CosineNode());

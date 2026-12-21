@@ -33,6 +33,14 @@ void frag(PackedVaryings packedInput, out half4 outColor : SV_Target0
 #if defined(LOD_FADE_CROSSFADE) && USE_UNITY_CROSSFADE
     LODFadeCrossFade(input.positionCS);
 #endif
+#if defined(WHIM_CUSTOM_PASS)
+    // Renderer features can consume data masks. Preserve graph RGB and Alpha
+    // independently of the main material's surface type, fog and exposure.
+    outColor = half4(surface.WhimColor, surface.Alpha);
+    #if defined(WHIM_CUSTOM_PREMULTIPLY)
+        outColor.rgb *= outColor.a;
+    #endif
+#else
     float3 color = surface.WhimColor;
     // No UniversalFragmentUnlit/PBR here: nodes already supplied final radiance.
     color = ClampExposed(GetPreExposureMultiplier() * BlendDistanceFog(color, input.positionCS));
@@ -42,6 +50,7 @@ void frag(PackedVaryings packedInput, out half4 outColor : SV_Target0
     color = AlphaModulate(color, alpha);
 #endif
     outColor = half4(color, OutputAlpha(alpha, transparent));
+#endif
 #ifdef _WRITE_RENDERING_LAYERS
     outRenderingLayers = EncodeMeshRenderingLayer();
 #endif

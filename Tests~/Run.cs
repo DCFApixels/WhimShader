@@ -8,6 +8,9 @@ public static class WhimShaderChecks
     public static object CheckedGraph(string monitor) => WhimShaderValidation.RunChecked(monitor);
     public static object PassSwitch(string monitor) => WhimShaderValidation.CheckPassSwitch(monitor);
     public static object PassSwitchScene(string monitor) => WhimShaderURPValidation.PassSwitchScene(monitor);
+    public static object CustomPasses(string monitor) => WhimShaderURPValidation.CustomPasses(monitor);
+    public static Task<object> CustomPassUI(string monitor) => WhimShaderWindow.CheckCustomPassUI(monitor);
+    public static object Outline(string monitor) => WhimShaderURPValidation.Outline(monitor);
     public static object Expansion(string monitor) => WhimShaderExpansionValidation.Run(monitor);
     public static Task<object> Switcher(string monitor) => WhimShaderWindow.CheckSwitcher(monitor);
     public static Task<object> Wires(string monitor) => WhimShaderWindow.CheckWires(monitor);

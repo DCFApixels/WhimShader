@@ -267,6 +267,7 @@ namespace DCFApixels.WhimShader
                 RefreshNotes();
                 settingsPanel = new VisualElement();
                 settingsPanel.style.flexGrow = 1;
+                settingsPanel.style.minHeight = 0;
                 RefreshSettingsPanel();
                 if (layout == null)
                 {

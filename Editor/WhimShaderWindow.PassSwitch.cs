@@ -17,9 +17,11 @@ namespace DCFApixels.WhimShader
             return new Button(() =>
             {
                 var menu = new GenericMenu();
-                foreach (var (flag, label) in WhimShaderPassSwitchNode.Choices)
+                bool separator = false;
+                foreach (var flag in WhimShaderPassSwitchNode.Choices(node.owner))
                 {
-                    var item = new GUIContent(label);
+                    if (flag.custom != null && !separator) { menu.AddSeparator(""); separator = true; }
+                    var item = new GUIContent(flag.Label);
                     if (node.For(flag) != null) menu.AddDisabledItem(item, true);
                     else menu.AddItem(item, false, () =>
                     {
@@ -52,12 +54,12 @@ namespace DCFApixels.WhimShader
                 var row = node.Rows.FirstOrDefault(r => r.id == input.id);
                 if (row == null) return false;
                 int index = 0;
-                foreach (var (flag, label) in WhimShaderPassSwitchNode.Choices)
+                foreach (var flag in WhimShaderPassSwitchNode.Choices(Graph))
                 {
                     var assigned = node.For(flag);
                     var status = assigned == row ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal;
-                    if (assigned != null && (assigned != row || row.mask == flag)) status |= DropdownMenuAction.Status.Disabled;
-                    menu.InsertAction(index++, "Passes/" + label, _ =>
+                    if (assigned != null && (assigned != row || row.Only(flag))) status |= DropdownMenuAction.Status.Disabled;
+                    menu.InsertAction(index++, "Passes/" + flag.Label, _ =>
                     {
                         if (Current()) EditSwitcher("Change Passes", () => node.Toggle(row, flag));
                     }, _ => status);
@@ -75,15 +77,15 @@ namespace DCFApixels.WhimShader
             {
                 if (!Current() || !CanInsertPassSwitch(input)) return;
                 EditSwitcher("Insert Pass Switch", () => InsertPassSwitch(Graph, input, flag, anchor));
-            });
+            }, Graph);
             return true;
         }
 
-        internal static void InsertPassActions(DropdownMenu menu, Action<int> insert)
+        internal static void InsertPassActions(DropdownMenu menu, Action<WhimShaderPassSwitchNode.Choice> insert, GraphData graph = null)
         {
             int index = 0;
-            foreach (var (flag, label) in WhimShaderPassSwitchNode.Choices)
-                menu.InsertAction(index++, "Insert Pass Switch/" + label, _ => insert(flag));
+            foreach (var flag in WhimShaderPassSwitchNode.Choices(graph))
+                menu.InsertAction(index++, "Insert Pass Switch/" + flag.Label, _ => insert(flag));
         }
 
         static bool CanInsertPassSwitch(MaterialSlot input) => input.isConnected
@@ -117,7 +119,7 @@ namespace DCFApixels.WhimShader
             return source;
         }
 
-        internal static WhimShaderPassSwitchNode InsertPassSwitch(GraphData graph, MaterialSlot input, int flag, Vector2 anchor)
+        internal static WhimShaderPassSwitchNode InsertPassSwitch(GraphData graph, MaterialSlot input, WhimShaderPassSwitchNode.Choice flag, Vector2 anchor)
         {
             var dest = input.slotReference;
             var old = graph.GetEdges(dest).FirstOrDefault();

@@ -61,17 +61,22 @@ namespace DCFApixels.WhimShader
             var target = graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault();
             if (target?.activeSubTarget is not WhimSurfaceSubTarget subTarget)
                 return new HelpBox("This graph does not use the Whim Surface target.", HelpBoxMessageType.Info);
-            var root = new VisualElement();
+            var root = new ScrollView(ScrollViewMode.Vertical);
+            root.style.flexGrow = 1;
+            root.style.minHeight = 0;
             root.AddToClassList("whimshader-urp-settings");
+            var surface = new VisualElement();
+            root.Add(surface);
             Rebuild();
+            root.Add(new WhimCustomPassSettings(graph, changed, Undo));
             return root;
 
             void Rebuild()
             {
-                root.Clear();
+                surface.Clear();
                 var context = new TargetPropertyGUIContext(graph.ValidateGraph);
                 subTarget.GetPropertiesGUI(ref context, Change, Undo);
-                root.Add(context);
+                surface.Add(context);
             }
             void Undo(string label)
             {

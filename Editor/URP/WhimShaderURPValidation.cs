@@ -18,7 +18,7 @@ namespace DCFApixels.WhimShader
     /// Explicit, synchronous GPU smoke test. No assets are saved, no user scene or
     /// pipeline settings are edited. Invoke on the Editor main thread outside import.
     /// </summary>
-    public static class WhimShaderURPValidation
+    public static partial class WhimShaderURPValidation
     {
         static bool running;
 
@@ -231,23 +231,7 @@ namespace DCFApixels.WhimShader
                 guard.Check();
                 using var switched = DiscShader(true);
                 guard.Check();
-                var camera = Place("Pass Switch Camera", new Vector3(0, 0, -5)).AddComponent<Camera>();
-                camera.enabled = false;
-                camera.scene = scene;
-                camera.overrideSceneCullingMask = EditorSceneManager.GetSceneCullingMask(scene);
-                camera.cameraType = CameraType.Game;
-                camera.orthographic = true;
-                camera.orthographicSize = 2;
-                camera.aspect = (float)width / height;
-                camera.nearClipPlane = .1f;
-                camera.farClipPlane = 12;
-                camera.allowMSAA = camera.allowHDR = camera.useOcclusionCulling = false;
-                camera.clearFlags = CameraClearFlags.SolidColor;
-                camera.backgroundColor = new Color(.018f, .024f, .04f);
-                var data = camera.GetUniversalAdditionalCameraData();
-                data.renderShadows = true;
-                data.renderPostProcessing = data.allowXRRendering = false;
-                data.volumeLayerMask = 0;
+                var camera = TestCamera(scene, (float)width / height);
                 var sun = Place("Key", new Vector3(0, 4, -4)).AddComponent<Light>();
                 sun.type = LightType.Directional;
                 sun.transform.rotation = Quaternion.LookRotation(new Vector3(0, -2 * offset, 1));
@@ -332,13 +316,7 @@ namespace DCFApixels.WhimShader
                 foreach (var resource in resources) Object.DestroyImmediate(resource);
             }
 
-            GameObject Place(string name, Vector3 position)
-            {
-                var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
-                SceneManager.MoveGameObjectToScene(go, scene);
-                go.transform.position = position;
-                return go;
-            }
+            GameObject Place(string name, Vector3 position) => TestObject(scene, name, position);
 
             T Own<T>(T item) where T : Object
             {
@@ -346,6 +324,36 @@ namespace DCFApixels.WhimShader
                 resources.Add(item);
                 return item;
             }
+        }
+
+        static GameObject TestObject(Scene scene, string name, Vector3 position)
+        {
+            var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
+            SceneManager.MoveGameObjectToScene(go, scene);
+            go.transform.position = position;
+            return go;
+        }
+
+        static Camera TestCamera(Scene scene, float aspect)
+        {
+            var camera = TestObject(scene, "Pass Switch Camera", new Vector3(0, 0, -5)).AddComponent<Camera>();
+            camera.enabled = false;
+            camera.scene = scene;
+            camera.overrideSceneCullingMask = EditorSceneManager.GetSceneCullingMask(scene);
+            camera.cameraType = CameraType.Game;
+            camera.orthographic = true;
+            camera.orthographicSize = 2;
+            camera.aspect = aspect;
+            camera.nearClipPlane = .1f;
+            camera.farClipPlane = 12;
+            camera.allowMSAA = camera.allowHDR = camera.useOcclusionCulling = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.018f, .024f, .04f);
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderShadows = true;
+            data.renderPostProcessing = data.allowXRRendering = false;
+            data.volumeLayerMask = 0;
+            return camera;
         }
 
         static Fixture DiscShader(bool invertShadow) => new Fixture(invertShadow ? "ShadowOverride" : "ShadowControl", graph =>

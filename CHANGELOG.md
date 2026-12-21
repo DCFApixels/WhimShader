@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added [Custom Passes](README.md#custom-passes) to **Shader Settings**. Each pass has a ShaderLab name, Light Mode tag and independent face, blend, depth, color mask and stencil settings. Custom passes appear in **Pass Switch** and input port menus. Renaming preserves connections and deleting a pass keeps shared inputs intact.
+- Added **CustomPasses**, **CustomPassUI** and **Outline** checks, including a URP Render Objects comparison on one mesh with the same material.
+
 - Added **PassSwitch** to compile all eight standard URP passes and verify that vertex and alpha overrides stay independent through Undo and Redo. The **Graph** check covers the same branch selection without compiling a shader.
 - Added **PassSwitchScene** to compare two clipped discs in a temporary URP scene. It checks that only the cast shadow changes when **Shadow Caster** inverts Alpha and saves a comparison image under `Temp/WhimShader/Previews`.
 
