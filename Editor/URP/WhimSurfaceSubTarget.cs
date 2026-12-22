@@ -102,6 +102,7 @@ namespace DCFApixels.WhimShader
                 subShader.passes = new PassCollection();
                 var forward = original.passes.First(p => p.descriptor.lightMode == "UniversalForward").descriptor;
                 PassDescriptor customTemplate = default;
+                var preview = passSwitches?.preview ?? default;
                 foreach (var item in original.passes)
                 {
                     var pass = item.descriptor;
@@ -132,10 +133,18 @@ namespace DCFApixels.WhimShader
                             type = KeywordType.Boolean, definition = KeywordDefinition.Predefined }, 1);
                     pass.includes = BuildIncludes(pass.includes, forward.includes);
                     if (isForward) customTemplate = pass;
-                    subShader.passes.Add(pass, item.fieldConditions);
+                    if (preview.solo == null) subShader.passes.Add(pass, item.fieldConditions);
                 }
                 foreach (var definition in customPasses)
-                    subShader.passes.Add(definition.Build(customTemplate));
+                {
+                    if (preview.solo != null && definition != preview.solo) continue;
+                    var pass = definition.Build(customTemplate);
+                    // A solo preview draws just this descriptor on the preview camera's
+                    // normal forward route. Its states and branch still belong to the custom pass.
+                    if (preview.solo != null) pass.lightMode = customTemplate.lightMode;
+                    pass.useInPreview = preview.solo != null || preview.combined;
+                    subShader.passes.Add(pass);
+                }
                 context.AddSubShader(subShader);
             }
             foreach (string file in new[] { "WhimLightingContext.hlsl", "WhimLighting.hlsl",

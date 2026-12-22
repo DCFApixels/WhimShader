@@ -19,7 +19,7 @@ namespace DCFApixels.WhimShader
     internal sealed partial class WhimShaderPreviewService : IDisposable
     {
         internal ValidationMemoryGuard validationGuard;
-        readonly HashSet<WhimShaderSwitcherNode> switchers = new();
+        readonly HashSet<WhimShaderRerouteNode> reroutes = new();
         readonly HashSet<WhimShaderPassSwitchNode> passSwitches = new();
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
@@ -57,7 +57,7 @@ namespace DCFApixels.WhimShader
         internal GraphData Graph => graph;
         internal GraphEditorView Editor => editor;
         internal int BindingRefreshes => presentation.BindingRefreshes;
-        internal IReadOnlyList<WhimShaderSwitcherView> SwitcherViews => presentation.switcherViews;
+        internal IReadOnlyList<WhimShaderRerouteView> RerouteViews => presentation.rerouteViews;
         internal int DependencyBuilds { get; private set; }
         internal int Generations { get; private set; }
         internal int ShaderBuildCount { get; private set; }
@@ -121,6 +121,8 @@ namespace DCFApixels.WhimShader
             if (addedSheet) viewport.styleSheets.Add(sheet);
             finalPanel = new WhimShaderFinalPreviewPanel(placement, graph.isSubGraph, SetFinalSettings, savePlacement);
             final = new Entry(this, graph.outputNode, true, finalPanel.Surface, finalPanel.Image);
+            finalPanel.PassChanged = SelectPreviewPass;
+            RefreshPasses();
             nativeMaster = editor.Q<MasterPreviewView>("masterPreview");
             if (nativeMaster != null) { nativeDisplay = nativeMaster.style.display; nativeMaster.style.display = DisplayStyle.None; }
             viewport.Add(finalPanel);
@@ -233,7 +235,7 @@ namespace DCFApixels.WhimShader
             {
                 ReleasePlaceholder(manager.GetPreviewRenderData(node));
                 if (!watched.Add(node)) return;
-                if (node is WhimShaderSwitcherNode sw) switchers.Add(sw);
+                if (node is WhimShaderRerouteNode sw) reroutes.Add(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
@@ -243,7 +245,7 @@ namespace DCFApixels.WhimShader
             {
                 if (!watched.Remove(node)) return;
                 directNodes.Remove(node);
-                if (node is WhimShaderSwitcherNode sw) switchers.Remove(sw);
+                if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
@@ -297,6 +299,7 @@ namespace DCFApixels.WhimShader
                     passes.Add(entry);
                 }
                 SynchronizeNodes(true);
+                RefreshPasses();
                 presentation.Refresh();
                 SynchronizePresentations();
                 RefreshDependencies();
@@ -352,6 +355,7 @@ namespace DCFApixels.WhimShader
 
         void InvalidateConnections()
         {
+            marksDirty = true;
             // The consumer's expression changes, not the producer or its other consumers.
             // Collect both deltas before traversing the resulting graph, even for disconnects.
             propertiesDirty = true;
@@ -360,13 +364,13 @@ namespace DCFApixels.WhimShader
             {
                 if (watched.Contains(edge.outputSlot.node)) edits.Add(edge.outputSlot.node);
                 if (!watched.Contains(edge.inputSlot.node)) return;
-                if (edge.inputSlot.node is WhimShaderSwitcherNode sw && edge.inputSlot.slotId != sw.Selected) return;
+                if (edge.inputSlot.node is WhimShaderRerouteNode sw && edge.inputSlot.slotId != sw.Selected) return;
                 edits.Add(edge.inputSlot.node);
                 affected.Add(edge.inputSlot.node);
             }
             foreach (var edge in graph.removedEdges) Touch(edge);
             foreach (var edge in graph.addedEdges) Touch(edge);
-            if (switchers.Count != 0)
+            if (reroutes.Count != 0)
             {
                 // Even for a disconnect the consumer belongs to the old active path.
                 foreach (var entry in entries.Values)
@@ -506,13 +510,20 @@ namespace DCFApixels.WhimShader
             DependencyBuilds++;
             var dependencies = entry.dependencies;
             dependencies.Clear();
-            if (entry.isFinal && !graph.isSubGraph)
-                foreach (var block in graph.GetNodes<BlockNode>()) dependencies.Add(block);
-            else if (entry.node != null) dependencies.Add(entry.node);
             // Use the same implicit custom-interpolator links as native compilation.
-            using (switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers))
-            using (passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches))
-                PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
+            using (reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes))
+            {
+                if (entry.isFinal && customPasses is { Count: > 0 })
+                    BuildPassPaths(dependencies);
+                else
+                {
+                    if (entry.isFinal && !graph.isSubGraph)
+                        foreach (var block in graph.GetNodes<BlockNode>()) dependencies.Add(block);
+                    else if (entry.node != null) dependencies.Add(entry.node);
+                    using var inputs = PreviewGeneration(entry);
+                    PreviewManager.PropagateNodes(dependencies, PreviewManager.PropagationDirection.Upstream, dependencies);
+                }
+            }
             entry.timed = false;
             foreach (var node in dependencies)
                 if (node.RequiresTime()) { entry.timed = true; break; }
@@ -543,6 +554,7 @@ namespace DCFApixels.WhimShader
                 frameTime = Time.realtimeSinceStartup;
                 timeBound = false;
                 finalPanel.style.display = editor.viewSettings.isPreviewVisible ? DisplayStyle.Flex : DisplayStyle.None;
+                UpdatePassMarks(structure);
                 if (validationGuard?.SuspendDraws != true) Schedule();
             }
             finally { edits.Clear(); HasNodeChanges = HasPresentationChanges = false; updating = false; }
@@ -722,7 +734,8 @@ namespace DCFApixels.WhimShader
                     if (!RefreshProperties() || validationGuard?.Stopped == true) return;
                     properties.ApplyMaterialOnlyProperties(material);
                     using (WhimShaderPerformance.MeasureStage(graph, Stage.Raw))
-                        renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw, entry.isFinal && !graph.isSubGraph);
+                        renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw,
+                            entry.isFinal && !graph.isSubGraph, entry.overlays);
                     entry.DrewFrame(); RawRenderCount++;
                     entry.rawDirty = false; entry.heightDirty = entry.displayDirty = true;
                 }
@@ -763,7 +776,7 @@ namespace DCFApixels.WhimShader
                 entry.Fail(string.Join("\n", errors.Select(m => m.message)), errors);
                 return false;
             }
-            if (!ShaderUtil.IsPassCompiled(entry.material, entry.compilePass))
+            if (!entry.PassesCompiled())
             { entry.Pending(); return false; }
             entry.compiling = false;
             entry.material.shader = entry.shader;
@@ -794,8 +807,8 @@ namespace DCFApixels.WhimShader
             string source;
             using (WhimShaderPerformance.MeasureStage(graph, Stage.Generate))
             {
-                using var activeInputs = switchers.Count == 0 ? default : new WhimShaderSwitcherNode.ActiveInputs(switchers);
-                using var passes = passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches);
+                using var activeInputs = reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes);
+                using var passes = PreviewGeneration(entry);
                 var generated = new Generator(graph, root, GenerationMode.Preview,
                     "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final"), humanReadable: adapt);
                 source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, adapt ? slot.id : null);
@@ -859,7 +872,9 @@ namespace DCFApixels.WhimShader
                     }
                 }
                 if (validationGuard?.Stopped == true) return;
-                if (cached != null && ShaderUtil.IsPassCompiled(entry.material, entry.compilePass))
+                entry.overlays = entry.isFinal && passPreview.combined ?
+                    new WhimPreviewRenderer.Overlays(entry.material, customPasses) : null;
+                if (cached != null && entry.PassesCompiled())
                 {
                     entry.buildingRevision = entry.codeRevision;
                     entry.source = source;
@@ -868,9 +883,11 @@ namespace DCFApixels.WhimShader
                     return;
                 }
                 ShaderUtil.CompilePass(entry.material, entry.compilePass);
+                if (entry.overlays != null)
+                    foreach (var index in entry.overlays.indices) ShaderUtil.CompilePass(entry.material, index);
                 // A URP renderer may request depth on its first draw. Queue these
                 // variants behind forward rather than compiling inside Camera.Render.
-                // Only the forward pass gates presentation.
+                // Only the visible color passes gate presentation.
                 if (entry.isFinal && !graph.isSubGraph)
                     for (int pass = 0; pass < entry.material.passCount && validationGuard?.Stopped != true; ++pass)
                         if (pass != entry.compilePass && entry.material.GetPassName(pass).ToUpperInvariant() is "DEPTHONLY" or "DEPTHNORMALS" or "DEPTHNORMALSONLY")
@@ -885,13 +902,14 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             disposed = true;
+            ClearPassMarks();
             ClearPrograms();
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
             WhimShaderFunctionImports.SourceChanged -= QueueSourceChange;
             EditorApplication.quitting -= Dispose;
             foreach (var node in watched) node.UnregisterCallback(OnModified);
             watched.Clear();
-            switchers.Clear();
+            reroutes.Clear();
             passSwitches.Clear();
             if (presentation != null)
             {
@@ -927,6 +945,15 @@ namespace DCFApixels.WhimShader
             bool hasSettings;
             internal bool codeDirty = true, rawDirty = true, displayDirty = true, heightDirty = true, timed, compiling;
             internal int compilePass;
+            internal WhimPreviewRenderer.Overlays overlays;
+            internal bool PassesCompiled()
+            {
+                if (!ShaderUtil.IsPassCompiled(material, compilePass)) return false;
+                if (overlays != null)
+                    foreach (var index in overlays.indices)
+                        if (!ShaderUtil.IsPassCompiled(material, index)) return false;
+                return true;
+            }
             internal int revision;
             internal Material material;
             internal Shader shader;

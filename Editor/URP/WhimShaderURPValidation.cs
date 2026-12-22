@@ -178,7 +178,7 @@ namespace DCFApixels.WhimShader
                     configure(graph);
                     graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
                     graph.ValidateGraph();
-                    var generator = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                    var generator = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                         "Hidden/WhimShader/GpuSmoke/" + name);
                     string source = generator.generatedShader;
                     if (string.IsNullOrEmpty(source) || graph.messageManager.HasSeverity(_ => true,

@@ -42,7 +42,7 @@ namespace DCFApixels.WhimShader
         readonly HashSet<Node> current = new();
         readonly List<Node> stale = new();
         readonly Dictionary<AbstractMaterialNode, Binding> byModel = new();
-        internal readonly List<WhimShaderSwitcherView> switcherViews = new();
+        internal readonly List<WhimShaderRerouteView> rerouteViews = new();
         HashSet<AbstractMaterialNode> pending = new(), processing = new();
         readonly bool addedGraphClass;
         bool disposed, refreshing, retryPorts;
@@ -68,6 +68,7 @@ namespace DCFApixels.WhimShader
         internal Action<AbstractMaterialNode, Image, WhimShaderNodePreviewSettings> PresentPreview { get; set; }
         internal event Action<WhimShaderNodePreviewContext> PreviewCreated;
         internal event Action<WhimShaderNodePreviewContext> PreviewRemoved;
+        internal Action<WhimCustomPass> CustomPassAdded;
 
         readonly WhimShaderDiagnostics diagnostics;
         internal static WhimShaderNodePresentation Attach(GraphEditorView editor, Action changed = null,
@@ -291,7 +292,7 @@ namespace DCFApixels.WhimShader
             WhimShaderNodePreview previewView;
             WhimShaderNodeMessageBadge messageBadge;
             WhimShaderFunctionEditor functionEditor;
-            WhimShaderSwitcherView switcher;
+            WhimShaderRerouteView reroute;
             PreviewRenderData renderData;
             internal AbstractMaterialNode Model { get; }
             internal WhimShaderNodePreviewContext Preview { get; private set; }
@@ -303,7 +304,7 @@ namespace DCFApixels.WhimShader
                 metadata = Model is WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata;
                 block = Model is BlockNode; redirect = view is RedirectNodeView;
                 if (metadata) { changes.Class(view, "whimshader-presentation-hidden"); return; }
-                bool compact = redirect || Model is WhimShaderSwitcherNode;
+                bool compact = redirect;
                 if (compact)
                 {
                     // WhimTex RerouteView starts with a plain GraphView Node. The general node
@@ -355,15 +356,15 @@ namespace DCFApixels.WhimShader
                 }
                 if (Model is WhimShaderPassSwitchNode passSwitch)
                 {
-                    var button = WhimShaderWindow.PassButton(passSwitch, owner.changed);
+                    var button = WhimShaderWindow.PassButton(passSwitch, owner.changed, p => owner.CustomPassAdded?.Invoke(p));
                     view.extensionContainer.Add(button);
                     changes.Record(button.RemoveFromHierarchy);
                     view.RefreshExpandedState();
                 }
-                if (Model is WhimShaderSwitcherNode selector && material != null)
+                if (Model is WhimShaderRerouteNode selector)
                 {
-                    switcher = new WhimShaderSwitcherView(material, selector);
-                    owner.switcherViews.Add(switcher);
+                    reroute = new WhimShaderRerouteView(view, selector);
+                    owner.rerouteViews.Add(reroute);
                 }
                 Model.RegisterCallback(OnModified);
             }
@@ -393,16 +394,15 @@ namespace DCFApixels.WhimShader
                     previous.Dispose(); ports.Remove(old);
                 });
                 var current = view.Query<ShaderPort>().ToList();
-                if (switcher?.AddPort != null) current.Remove(switcher.AddPort);
                 foreach (var port in ports.Keys.Where(port => !current.Contains(port)).ToList())
                 { ports[port].Dispose(); ports.Remove(port); }
                 foreach (var port in current)
                 {
                     if (!owner.retryPorts) WhimShaderEdge.Bind(owner.graphView, port);
-                    if (!ports.TryGetValue(port, out var binding)) ports.Add(port, binding = new PortBinding(owner.branches, port, redirect || switcher != null));
+                    if (!ports.TryGetValue(port, out var binding)) ports.Add(port, binding = new PortBinding(owner.branches, port, redirect));
                     binding.Refresh();
                 }
-                switcher?.Refresh();
+                reroute?.Refresh();
                 // Native PreviewManager remains the texture source. Its container may be absent on
                 // initial collapse; the copied WhimTex UI must not depend on that hierarchy existing.
                 var currentSurface = view.Q("previewContainer");
@@ -481,10 +481,10 @@ namespace DCFApixels.WhimShader
                 if (Preview != null) owner.OnPreviewRemoved(Preview);
                 previewView?.Dispose(); messageBadge?.RemoveFromHierarchy();
                 functionEditor?.Dispose();
-                if (switcher != null)
+                if (reroute != null)
                 {
-                    owner.switcherViews.Remove(switcher);
-                    switcher.Dispose();
+                    owner.rerouteViews.Remove(reroute);
+                    reroute.Dispose();
                 }
                 if (Preview != null) { Preview.View = null; Preview.Message = null; }
                 view.RemoveFromClassList("whimshader-shader-graph-node--error");
@@ -504,7 +504,7 @@ namespace DCFApixels.WhimShader
             readonly WhimShaderNodeBranches.PortBranchLabel branch;
             readonly bool redirect;
             PortInputView input;
-            VisualElement stub;
+            VisualElement valueFields, stub;
             bool hovered;
             readonly Color originalColor;
             WhimShaderHueDrag.HueLabelDrag hue;
@@ -554,15 +554,15 @@ namespace DCFApixels.WhimShader
                 if (current != input)
                 {
                     input = current;
+                    valueFields = input?.Q("container");
+                    stub?.RemoveFromHierarchy();
+                    stub = null;
                     if (input != null)
                     {
                         changes.Class(input, "whimshader-shader-graph-port-value");
-                        changes.Class(input.Q("container"), "whimshader-shader-graph-value-fields");
+                        changes.Class(valueFields, "whimshader-shader-graph-value-fields");
                         changes.Class(input.Q("slot"), "whimshader-presentation-hidden");
                         foreach (var edge in input.Query<EdgeControl>().ToList()) changes.Class(edge, "whimshader-presentation-hidden");
-                        stub = new VisualElement { pickingMode = PickingMode.Ignore };
-                        stub.AddToClassList("whimshader-shader-graph-value-stub"); input.Insert(0, stub);
-                        var retained = stub; changes.Record(retained.RemoveFromHierarchy);
                     }
                 }
                 if (branch != null && input != null && port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot)
@@ -574,7 +574,21 @@ namespace DCFApixels.WhimShader
                         hue = WhimShaderHueDrag.Bind(field, labelArea, () => port.slot != null && !port.connected && !port.slot.isConnected);
                     }
                 }
-                if (stub != null) { var tint = port.portColor; tint.a = .45f; stub.style.backgroundColor = tint; }
+                // Native PortInputView hides #container when InstantiateControl returns null.
+                // The stub is its sibling, so it cannot inherit that visibility.
+                if (valueFields != null && valueFields.style.visibility.value != Visibility.Hidden)
+                {
+                    if (stub == null)
+                    {
+                        stub = new VisualElement { pickingMode = PickingMode.Ignore };
+                        stub.AddToClassList("whimshader-shader-graph-value-stub");
+                    }
+                    if (stub.parent == null) input.Insert(0, stub);
+                    var tint = port.portColor;
+                    tint.a = .45f;
+                    stub.style.backgroundColor = tint;
+                }
+                else stub?.RemoveFromHierarchy();
                 if (input != null)
                 {
                     var components = input.Query<VisualElement>("dummy").ToList();
@@ -588,6 +602,7 @@ namespace DCFApixels.WhimShader
             void DrawHover(MeshGenerationContext context) { if (hovered && port.connected) WhimShaderNodeDrawing.DrawConnectorHover(context); }
             public void Dispose()
             {
+                stub?.RemoveFromHierarchy();
                 hue?.Dispose();
                 branch?.Dispose();
                 port.UnregisterCallback<PointerEnterEvent>(Enter); port.UnregisterCallback<PointerMoveEvent>(Move); port.UnregisterCallback<PointerLeaveEvent>(Leave);

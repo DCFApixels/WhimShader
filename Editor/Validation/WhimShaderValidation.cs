@@ -72,7 +72,8 @@ namespace DCFApixels.WhimShader
                     throw new Exception("Workspace defaults do not contain all four panels exactly once.");
                 checks.Add("Docking defaults and Shader Settings tab");
                 guard?.Check();
-                ValidateSwitcher(graph, root, checks, guard);
+                ValidateReroute(graph, root, checks, guard);
+                ValidateRouteTypes(checks, guard);
                 guard?.Check();
                 ValidatePassSwitch(checks, guard);
                 guard?.Check();
@@ -84,9 +85,9 @@ namespace DCFApixels.WhimShader
             finally { UnityEngine.Object.DestroyImmediate(owner); }
         }
 
-        static void ValidateSwitcher(GraphData graph, BlockNode root, List<string> checks, ValidationMemoryGuard guard)
+        static void ValidateReroute(GraphData graph, BlockNode root, List<string> checks, ValidationMemoryGuard guard)
         {
-            var sw = new WhimShaderSwitcherNode();
+            var sw = new WhimShaderRerouteNode();
             var sine = new SineNode();
             var cosine = new CosineNode();
             var uv = new UVNode();
@@ -95,8 +96,8 @@ namespace DCFApixels.WhimShader
             var b = cosine.GetOutputSlots<MaterialSlot>().Single();
             var vector = uv.GetOutputSlots<MaterialSlot>().Single();
             if (!sw.Insert(a, 0) || !sw.Insert(b, 0) || !sw.Insert(vector, 1))
-                throw new Exception("Switcher rejected an input.");
-            var output = sw.FindOutputSlot<MaterialSlot>(WhimShaderSwitcherNode.Output);
+                throw new Exception("Reroute rejected an input.");
+            var output = sw.FindOutputSlot<MaterialSlot>(WhimShaderRerouteNode.Output);
             graph.Connect(output.slotReference, root.GetSlotReference(0));
             var ids = sw.Inputs.Select(s => s.id).ToArray();
             if (ids.Length != 3 || ids[2] != sw.Selected || output.concreteValueType != ConcreteSlotValueType.Vector1)
@@ -104,71 +105,79 @@ namespace DCFApixels.WhimShader
             void CheckBranch(string enabled, string parked)
             {
                 guard?.Check();
-                var source = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
-                    "WhimShader/ValidationSwitcher", humanReadable: true).generatedShader;
+                using (new WhimShaderRerouteNode.ActiveInputs(graph))
+                    if (sw.GetInputSlots<MaterialSlot>().Single().id != sw.Selected ||
+                        sw.GetOutputSlots<MaterialSlot>().Single() != output)
+                        throw new Exception("Inactive Reroute inputs leaked into the output list.");
+                var source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                    "WhimShader/ValidationReroute", humanReadable: true).generatedShader;
                 if (!source.Contains(enabled) || source.Contains(parked))
-                    throw new Exception("Switcher source did not isolate " + enabled);
+                    throw new Exception("Reroute source did not isolate " + enabled);
                 if (!sw.Inputs.Select(s => s.id).SequenceEqual(ids) || sw.Inputs.Any(s => !s.isConnected))
-                    throw new Exception("Generating a shader changed Switcher ports or edges.");
-                AssertNoGraphErrors(graph, "Switcher selection");
+                    throw new Exception("Generating a shader changed Reroute ports or edges.");
+                AssertNoGraphErrors(graph, "Reroute selection");
             }
             CheckBranch("Unity_Sine", "Unity_Cosine");
-            if (sw.CanInsert(output)) throw new Exception("Switcher accepted a self-cycle.");
-            var view = new MaterialNodeView();
+            if (sw.CanInsert(output)) throw new Exception("Reroute accepted a self-cycle.");
+            var view = new RedirectNodeView();
             try
             {
                 // An unattached native node, with no window, preview manager or GPU surfaces.
-                view.Initialize(sw, null, null, null);
-                using var binding = new WhimShaderSwitcherView(view, sw);
+                view.ConnectToData(sw, null);
+                using var binding = new WhimShaderRerouteView(view, sw);
                 binding.Refresh();
-                var choices = view.inputContainer.Query<WhimShaderSwitcherView.Choice>().ToList();
+                var choices = view.Query<WhimShaderRerouteView.Choice>().ToList();
                 if (choices.Count != 3 || choices.Count(c => c.ClassListContains("whimshader-selected")) != 1)
-                    throw new Exception("Switcher should show one radio per wire with one selected.");
-                var press = new WhimShaderSwitcherView.Press();
+                    throw new Exception("Reroute should show one radio per wire with one selected.");
+                var press = new WhimShaderRerouteView.Press();
                 var center = new Vector2(24, 12);
                 press.Begin(choices[0], center);
                 if (press.Release(center) != choices[0] || press.Release(center) != null)
-                    throw new Exception("A stationary Switcher release must select its row exactly once.");
+                    throw new Exception("A stationary Reroute release must select its row exactly once.");
                 press.Begin(choices[0], center);
                 press.Move(center + Vector2.right);
                 press.Move(center);
                 if (press.Release(center) != null)
-                    throw new Exception("A drag returning to the original point activated the Switcher.");
-                checks.Add("Switcher release distinguishes clicks from drags, including returning to the origin");
+                    throw new Exception("A drag returning to the original point activated the Reroute.");
+                checks.Add("Reroute release distinguishes clicks from drags, including returning to the origin");
                 if (binding.InsertionAt(new Vector2(0, 12)) != -1 || binding.InsertionAt(new Vector2(-25, 12)) != -1 ||
                     binding.InsertionAt(new Vector2(24, -4)) != 0 || binding.InsertionAt(new Vector2(24, 76)) != 3 ||
                     binding.InsertionAt(center) != 1 || binding.InsertionAt(new Vector2(-4, 24)) != 1)
-                    throw new Exception("Switcher did not distinguish wire replacement from insertion.");
+                    throw new Exception("Reroute did not distinguish wire replacement from insertion.");
                 binding.ShowGap(binding.InsertionAt(center));
-                if (view.inputContainer.Q("switcher-gap") == null || sw.Inputs.Count != 3 || sw.Selected != ids[2])
+                if (view.Q("reroute-gap") == null || sw.Inputs.Count != 3 || sw.Selected != ids[2])
                     throw new Exception("Showing an insertion gap changed the model.");
-                if (binding.InsertionAt(new Vector2(0, 36)) != 1 || binding.InsertionAt(new Vector2(0, 60)) != -1)
+                if (binding.InsertionAt(new Vector2(10, 24)) != 1 || binding.InsertionAt(new Vector2(0, 36)) != -1 || binding.InsertionAt(new Vector2(0, 60)) != -1)
                     throw new Exception("The virtual connector moved or captured an existing socket.");
                 binding.HideGap();
-                if (view.inputContainer.Q("switcher-gap") != null || view.inputContainer.childCount != 3)
-                    throw new Exception("Cancelled Switcher insertion left an empty row.");
+                if (view.Q("reroute-gap") != null || view.inputContainer.childCount != 3)
+                    throw new Exception("Cancelled Reroute insertion left an empty row.");
                 binding.ShowGap(binding.InsertionAt(new Vector2(24, 48)));
-                int dropped = binding.InsertionAt(new Vector2(0, 60));
+                int dropped = binding.InsertionAt(new Vector2(10, 48));
                 binding.HideGap();
                 if (dropped != 2 || !sw.Insert(a, dropped) || sw.Selected != ids[2] ||
                     sw.Inputs.Count != 4 || !sw.Inputs.Where((_, i) => i != dropped).Select(s => s.id).SequenceEqual(ids))
                     throw new Exception("Inserting at the virtual connector replaced a real connection.");
                 view.OnModified(ModificationScope.Topological);
                 binding.Refresh();
-                if (view.inputContainer.childCount != 4 || view.inputContainer.Query<WhimShaderSwitcherView.Choice>().ToList().Count != 4)
-                    throw new Exception("Switcher did not replace the insertion hint with a connected row.");
+                if (view.inputContainer.childCount != 4 || view.Query<WhimShaderRerouteView.Choice>().ToList().Count != 4)
+                    throw new Exception("Reroute did not replace the insertion hint with a connected row.");
                 graph.RemoveEdge(graph.GetEdges(sw.Inputs[dropped].slotReference).Single());
                 sw.Compact();
-                checks.Add("Switcher hit regions, virtual connector and insertion between existing wires");
+                checks.Add("Reroute hit regions, virtual connector and insertion between existing wires");
             }
             finally { view.Dispose(); }
-            checks.Add("Switcher radio rows and cancelled insertion in a detached native node view");
+            checks.Add("Reroute radio rows and cancelled insertion in a detached native node view");
             sw.Select(ids[1]);
             if (output.concreteValueType != ConcreteSlotValueType.Vector4)
-                throw new Exception("Switcher did not follow a vector selection.");
+                throw new Exception("Reroute did not follow a vector selection.");
             sw.Select(ids[0]);
+            ids = sw.Inputs.Select(s => s.id).ToArray();
+            if (sw.GetInputNodeFromSlot(ids[0]) != cosine || sw.GetInputNodeFromSlot(ids[1]) != uv ||
+                sw.GetInputNodeFromSlot(ids[2]) != sine || sw.Selected != ids[0])
+                throw new Exception("Selecting a different source changed the visible row order.");
             CheckBranch("Unity_Cosine", "Unity_Sine");
-            checks.Add("Switcher insertion, scalar/vector typing and active branch only in ShaderLab");
+            checks.Add("Reroute insertion, scalar/vector typing and active branch only in ShaderLab");
             guard?.Check();
             var before = MultiJson.Serialize(graph);
             var reopened = new GraphData { messageManager = new MessageManager() };
@@ -177,48 +186,147 @@ namespace DCFApixels.WhimShader
             try
             {
                 reopened.ValidateGraph();
-                var copy = reopened.GetNodes<WhimShaderSwitcherNode>().Single();
+                var copy = reopened.GetNodes<WhimShaderRerouteNode>().Single();
                 if (copy.Selected != sw.Selected || !copy.Inputs.Select(s => s.id).SequenceEqual(ids) ||
                     !copy.Inputs.Select(s => copy.GetInputNodeFromSlot(s.id).objectId)
                         .SequenceEqual(ids.Select(id => sw.GetInputNodeFromSlot(id).objectId)))
-                    throw new Exception("Switcher selection, ports or connections changed on reopen.");
-                AssertNoGraphErrors(reopened, "Reopened Switcher");
+                    throw new Exception("Reroute selection, ports or connections changed on reopen.");
+                AssertNoGraphErrors(reopened, "Reopened Reroute");
             }
             finally { reopened.OnDisable(); }
-            checks.Add("Switcher selection, order and connections survive graph roundtrip");
+            checks.Add("Reroute selection, order and connections survive graph roundtrip");
             graph.Connect(a.slotReference, sw.GetSlotReference(ids[0]));
             sw.Compact();
             if (sw.Selected != ids[0] || sw.GetInputNodeFromSlot(ids[0]) != sine || sw.Inputs.Count != 3)
-                throw new Exception("Replacing a Switcher wire changed the selection or row count.");
+                throw new Exception("Replacing a Reroute wire changed the selection or row count.");
             graph.RemoveEdge(graph.GetEdges(sw.GetSlotReference(ids[0])).Single());
             sw.Compact();
-            if (sw.Selected != ids[1] || sw.Inputs.Count != 2 || output.concreteValueType != ConcreteSlotValueType.Vector4)
-                throw new Exception("Disconnecting the active Switcher input did not select the nearest row.");
+            if (sw.GetInputNodeFromSlot(sw.Selected) != uv || sw.Inputs.Count != 2 || output.concreteValueType != ConcreteSlotValueType.Vector4)
+                throw new Exception("Disconnecting the active Reroute input did not select the nearest row.");
             graph.RemoveEdges(sw.Inputs.SelectMany(slot => graph.GetEdges(slot.slotReference)).ToArray());
             sw.Compact();
             if (sw.Inputs.Count != 1 || sw.Inputs[0].isConnected || !sw.Insert(b, 0) || sw.Inputs.Count != 1)
-                throw new Exception("Empty Switcher did not reuse its last input.");
-            AssertNoGraphErrors(graph, "Switcher reconnection");
-            checks.Add("Switcher replacement, nearest fallback and reuse of the last row");
+                throw new Exception("Empty Reroute did not reuse its last input.");
+            AssertNoGraphErrors(graph, "Reroute reconnection");
+            checks.Add("Reroute replacement, nearest fallback and reuse of the last row");
             guard?.Check();
             // Exercise the native restore path without changing the user's global Undo stack.
             var after = MultiJson.Serialize(graph);
             int last = sw.Selected;
-            void Restore(string json, int selection, int count)
+            var originalPosition = sw.drawState.position.position;
+            using (var detached = new RedirectNodeView())
+            {
+                detached.ConnectToData(sw, null);
+                using var binding = new WhimShaderRerouteView(detached, sw);
+                binding.InsertBranch(a, 0);
+            }
+            var prepended = MultiJson.Serialize(graph);
+            void Restore(string json, int selection, int count, Vector2 position)
             {
                 graph.ClearChanges();
                 var snapshot = new GraphData();
                 MultiJson.Deserialize(snapshot, json);
                 graph.owner.graphDataStore.Dispatch(new HandleUndoRedoAction { newGraphData = snapshot });
-                var current = graph.GetNodes<WhimShaderSwitcherNode>().Single();
+                var current = graph.GetNodes<WhimShaderRerouteNode>().Single();
+                if (current.drawState.position.position != position)
+                    throw new Exception("Reroute history lost its position after inserting above.");
                 if (current.Selected != selection || current.Inputs.Count != count ||
                     current.Inputs.Any(s => !s.isConnected) || current.GetInputNodeFromSlot(selection) is not CosineNode)
-                    throw new Exception("Switcher history lost an input or selection.");
-                AssertNoGraphErrors(graph, "Switcher history");
+                    throw new Exception("Reroute history lost an input or selection.");
+                AssertNoGraphErrors(graph, "Reroute history");
             }
-            Restore(before, ids[0], 3);
-            Restore(after, last, 1);
-            checks.Add("Switcher before/after snapshots restored via Shader Graph's Undo/Redo action");
+            Restore(before, ids[0], 3, originalPosition);
+            Restore(after, last, 1, originalPosition);
+            Restore(prepended, last, 2, originalPosition - new Vector2(0, 24));
+            Restore(after, last, 1, originalPosition);
+            checks.Add("Reroute prepending restores the node position and connections together");
+            checks.Add("Reroute before/after snapshots restored via Shader Graph's Undo/Redo action");
+        }
+
+        static void ValidateRouteTypes(List<string> checks, ValidationMemoryGuard guard)
+        {
+            var graph = WhimShaderURP.CreateGraph();
+            try
+            {
+                MaterialSlot Source(AbstractMaterialNode node)
+                {
+                    graph.AddNode(node);
+                    return node.GetOutputSlots<MaterialSlot>().First();
+                }
+                var texture = Source(new Texture2DAssetNode());
+                var tex3D = Source(new Texture3DAssetNode());
+                var sampler = Source(new SamplerStateNode());
+                var matrix2 = Source(new Matrix2Node());
+                var matrix4 = Source(new Matrix4Node());
+                var sample = new SampleTexture2DNode();
+                graph.AddNode(sample);
+                foreach (var slot in new[] { texture, tex3D, sampler, matrix2, matrix4, Source(new Matrix3Node()),
+                    Source(new BooleanNode()), Source(new Texture2DArrayAssetNode()), Source(new CubemapAssetNode()),
+                    Source(new GradientNode()) })
+                {
+                    guard?.Check();
+                    var route = new WhimShaderRerouteNode();
+                    graph.AddNode(route);
+                    if (!route.Insert(slot, 0) || !route.Insert(slot, 1) || route.Out.concreteValueType != slot.concreteValueType)
+                        throw new Exception("Wrong route type for " + slot.concreteValueType + ": " + route.Out.concreteValueType);
+                    route.Select(route.Inputs[1].id);
+                    if (route.Out.concreteValueType != slot.concreteValueType ||
+                        route.GetOutputForSlot(route.Out.slotReference, slot.concreteValueType, GenerationMode.ForReals) !=
+                        slot.owner.GetOutputForSlot(slot.slotReference, slot.concreteValueType, GenerationMode.ForReals))
+                        throw new Exception("Wrong forwarded value for " + slot.concreteValueType);
+                    if (slot == texture)
+                    {
+                        if (route.CanInsert(tex3D) || route.CanInsert(sampler))
+                            throw new Exception("Reroute accepted incompatible resources.");
+                        graph.Connect(route.Out.slotReference, sample.GetInputSlots<MaterialSlot>()
+                            .Single(i => i.concreteValueType == ConcreteSlotValueType.Texture2D).slotReference);
+                    }
+                    if (slot == matrix4)
+                    {
+                        var consumer = new Matrix4Node();
+                        consumer.AddSlot(new Matrix4MaterialSlot(101, "Matrix", "Matrix", SlotType.Input));
+                        graph.AddNode(consumer);
+                        graph.Connect(route.Out.slotReference, consumer.GetSlotReference(101));
+                        if (route.CanInsert(matrix2)) throw new Exception("Incompatible alternative for a 4x4 matrix consumer.");
+                    }
+                }
+                checks.Add("Reroute typed resources, Boolean, matrices and incompatible alternatives");
+                var color = graph.GetNodes<BlockNode>().First(n => n.descriptor == WhimSurfaceBlocks.Color);
+                graph.Connect(sample.GetOutputSlots<MaterialSlot>().First().slotReference, color.GetSlotReference(0));
+                graph.ValidateGraph();
+                AssertNoGraphErrors(graph, "Typed reroutes");
+                string source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                    "WhimShader/RerouteResources", humanReadable: true).generatedShader;
+                if (!source.Contains("SAMPLE_TEXTURE2D") || source.Contains("ERROR_TYPE"))
+                    throw new Exception("A routed texture did not reach Sample Texture 2D.");
+                checks.Add("Reroute Texture2D in generated ShaderLab");
+
+                MaterialSlot VirtualTexture(string name)
+                {
+                    var property = new VirtualTextureShaderProperty { displayName = name };
+                    graph.AddGraphInput(property);
+                    var node = new PropertyNode();
+                    graph.AddNode(node);
+                    node.property = property;
+                    return node.GetOutputSlots<MaterialSlot>().Single();
+                }
+                var vt1 = VirtualTexture("VirtualTextureA");
+                var vt2 = VirtualTexture("VirtualTextureB");
+                var vtRoute = WhimShaderRerouteNode.ForPort(vt1);
+                var vtSample = new SampleVirtualTextureNode();
+                graph.AddNode(vtRoute);
+                graph.AddNode(vtSample);
+                vtRoute.Insert(vt1, 0);
+                vtRoute.Insert(vt2, 1);
+                graph.Connect(vtRoute.Out.slotReference, vtSample.GetSlotReference(SampleVirtualTextureNode.VirtualTextureInputId));
+                var first = vtSample.GetSlotProperty(SampleVirtualTextureNode.VirtualTextureInputId);
+                vtRoute.Select(vtRoute.Inputs[1].id);
+                if (first != ((PropertyNode)vt1.owner).property ||
+                    vtSample.GetSlotProperty(SampleVirtualTextureNode.VirtualTextureInputId) != ((PropertyNode)vt2.owner).property)
+                    throw new Exception("Virtual texture lookup lost its selected property.");
+                checks.Add("Sample Virtual Texture follows the selected property through Reroute");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(graph.owner); }
         }
 
         public static object CreateSmokeGraph()

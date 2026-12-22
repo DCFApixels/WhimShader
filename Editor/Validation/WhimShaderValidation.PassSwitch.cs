@@ -32,6 +32,13 @@ namespace DCFApixels.WhimShader
             var owner = graph.owner;
             try
             {
+                // The node's own thumbnail runs a different generator path from
+                // the material. Reproduce adding a single empty pass on the canvas.
+                var loose = new WhimShaderPassSwitchNode();
+                graph.AddNode(loose);
+                loose.AddPass(2);
+                CheckPassNodePreview(loose, WhimShaderPassSwitchNode.Default, compiled != null, guard);
+                graph.RemoveNode(loose);
                 var vertex = graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.VertexDescription.Position);
                 var color = graph.GetNodes<BlockNode>().Single(n => n.descriptor == WhimSurfaceBlocks.Color);
                 var sine = new SineNode();
@@ -78,7 +85,7 @@ namespace DCFApixels.WhimShader
                 AssertNoGraphErrors(graph, "Pass Switch");
                 var after = MultiJson.Serialize(graph);
                 guard?.Check();
-                var source = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                var source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                     "WhimShader/ValidationPassSwitch", humanReadable: true).generatedShader;
                 guard?.Check();
                 var expected = new Dictionary<string, string>
@@ -113,10 +120,10 @@ namespace DCFApixels.WhimShader
                 Bind(1, new UVNode());
                 if (node.FindOutputSlot<MaterialSlot>(0).concreteValueType != ConcreteSlotValueType.Vector1)
                     throw new Exception("An override changed the type of Default.");
-                using (WhimShaderPassSwitchNode.Generation.Begin(graph, GenerationMode.Preview))
-                    if (node.GetInputSlots<MaterialSlot>().Single().id != node.For(1).id)
-                        throw new Exception("Pass Switch preview did not follow Forward.");
+                CheckPassNodePreview(node, node.For(1).id, compiled != null, guard);
                 node.Remove(node.For(1));
+                CheckPassNodePreview(node, WhimShaderPassSwitchNode.Default, compiled != null, guard);
+                checks.Add("Pass Switch node preview uses Out when detached, with Forward, and after its removal");
                 if (node.GetInputSlots<MaterialSlot>().Count() != node.Rows.Count + 1 ||
                     node.GetInputNodeFromSlot(shadow.id) is not CosineNode || node.Selected(1) != WhimShaderPassSwitchNode.Default)
                     throw new Exception("Pass Switch changed other ports when deleting a connected input.");
@@ -150,6 +157,40 @@ namespace DCFApixels.WhimShader
                 checks.Add("Pass Switch serialized rows and connections restored via Shader Graph Undo/Redo");
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        static void CheckPassNodePreview(WhimShaderPassSwitchNode node, int expectedInput, bool compile, ValidationMemoryGuard guard)
+        {
+            guard?.Check();
+            var graph = node.owner;
+            var before = node.GetInputSlots<MaterialSlot>().ToArray();
+            using (WhimShaderPassSwitchNode.Generation.Begin(graph, GenerationMode.Preview))
+            {
+                if (node.GetInputSlots<MaterialSlot>().Single().id != expectedInput ||
+                    node.GetOutputSlots<MaterialSlot>().Single().id != WhimShaderPassSwitchNode.Output)
+                    throw new Exception("Inactive Pass Switch inputs leaked into node preview ports.");
+            }
+            // Use the native first-output remap (no explicit agent output override).
+            var generated = WhimShaderRerouteNode.Generate(graph, node, GenerationMode.Preview,
+                "Hidden/WhimShader/Validation/PassSwitchNode");
+            var source = WhimShaderPreviewSource.Prepare(generated.generatedShader, node, null);
+            if (!before.SequenceEqual(node.GetInputSlots<MaterialSlot>()))
+                throw new Exception("Pass Switch node preview changed its input ports.");
+            if (!compile) return;
+            guard.Check();
+            var shader = ShaderUtil.CreateShaderAsset(source, false);
+            Material material = null;
+            try
+            {
+                shader.hideFlags = HideFlags.HideAndDontSave;
+                material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                WhimShaderURPValidation.CompilePass(material, 0, "Pass Switch node preview");
+            }
+            finally
+            {
+                if (material != null) UnityEngine.Object.DestroyImmediate(material);
+                UnityEngine.Object.DestroyImmediate(shader);
+            }
         }
 
         internal static WhimShaderPassSwitchNode ConfigurePassAlpha(GraphData graph, bool invertShadow)

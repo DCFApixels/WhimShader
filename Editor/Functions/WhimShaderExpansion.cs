@@ -309,13 +309,10 @@ namespace DCFApixels.WhimShader
         MaterialSlot PassThrough(MaterialSlot input, Shape type)
         {
             if (type.kind == Kind.Number) return Identity(input, type.width, type.precision);
-            var redirect = new RedirectNodeData();
-            var slotType = input.concreteValueType.ToSlotValueType();
-            redirect.AddSlot(MaterialSlot.CreateMaterialSlot(slotType, 0, "", "", SlotType.Input, Vector4.zero));
-            redirect.AddSlot(MaterialSlot.CreateMaterialSlot(slotType, 1, "", "", SlotType.Output, Vector4.zero));
-            Add(redirect, type.precision);
-            Connect(input, redirect.FindInputSlot<MaterialSlot>(0));
-            return redirect.FindOutputSlot<MaterialSlot>(1);
+            var route = WhimShaderRerouteNode.ForPort(input);
+            Add(route, type.precision);
+            Connect(input, route.In);
+            return route.Out;
         }
 
         MaterialSlot Identity(MaterialSlot input, int width, Precision p)

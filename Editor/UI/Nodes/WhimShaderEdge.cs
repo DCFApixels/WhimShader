@@ -76,7 +76,7 @@ namespace DCFApixels.WhimShader
                     float outset = port?.node switch
                     {
                         PropertyNodeView => 20,
-                        MaterialNodeView { node: not WhimShaderSwitcherNode } => 12,
+                        MaterialNodeView { node: not WhimShaderRerouteNode } => 12,
                         _ => 0
                     };
                     return Mathf.Min(reach, Mathf.Max(turn, reach - outset) * 1.15f);

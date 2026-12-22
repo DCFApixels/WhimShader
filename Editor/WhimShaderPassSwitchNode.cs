@@ -125,6 +125,7 @@ namespace DCFApixels.WhimShader
         {
             if (flag.custom == null && !StandardChoices.Any(c => c.flag == flag.flag) || For(flag) != null) return null;
             var row = new Row { id = nextId++ };
+            if (flag.custom != null && owner != null) flag.custom.followName = false;
             row.Toggle(flag);
             rows.Add(row);
             AddSlot(new WhimPassInputSlot(row.id, flag.Label));
@@ -137,6 +138,7 @@ namespace DCFApixels.WhimShader
         {
             if (!rows.Contains(row) || row.Only(flag) ||
                 (For(flag) is Row assigned && assigned != row)) return;
+            if (flag.custom != null) flag.custom.followName = false;
             row.Toggle(flag);
             FindSlot<MaterialSlot>(row.id).displayName = row.Label(owner);
             Changed();
@@ -199,15 +201,18 @@ namespace DCFApixels.WhimShader
 
         // Unity 17.7 collects all graph properties first. GetActiveBlocks then
         // runs once per pass immediately before traversal of its vertex/fragment
-        // stacks. Reuse Switcher's input filtering, scoped to this graph only.
+        // stacks. Reuse Reroute's input filtering, scoped to this graph only.
         internal sealed class Generation : IDisposable
         {
             readonly WhimSurfaceSubTarget target;
+            internal readonly WhimPassPreview preview;
             readonly List<(WhimShaderPassSwitchNode node, MaterialSlot[] inputs)> switches = new();
 
-            internal Generation(IEnumerable<WhimShaderPassSwitchNode> nodes, WhimSurfaceSubTarget target = null)
+            internal Generation(IEnumerable<WhimShaderPassSwitchNode> nodes, WhimSurfaceSubTarget target = null,
+                WhimPassPreview preview = default)
             {
                 this.target = target;
+                this.preview = preview;
                 foreach (var node in nodes)
                     switches.Add((node, node.GetInputSlots<MaterialSlot>().ToArray()));
                 if (target != null) target.passSwitches = this;
@@ -225,21 +230,27 @@ namespace DCFApixels.WhimShader
             internal void Select(string lightMode)
             {
                 Choice flag = Flag(lightMode);
+                if (flag.flag == 1 && preview.solo != null) flag = preview.solo;
                 if (flag.flag == 0 && target?.customPasses.Find(p => p.lightMode == lightMode) is { } custom)
                     flag = custom;
+                Select(flag);
+            }
+
+            internal void Select(Choice flag)
+            {
                 foreach (var (node, inputs) in switches)
                 {
                     Restore(node, inputs);
                     node.generating = node.Selected(flag);
                     foreach (var input in inputs)
-                        if (input.id != node.generating) input.SetInternalData(SlotType.Output, input.shaderOutputName);
+                        if (input.id != node.generating) WhimShaderRerouteNode.ParkInput(input);
                 }
             }
 
             static void Restore(WhimShaderPassSwitchNode node, MaterialSlot[] inputs)
             {
                 if (node.generating == 0) return;
-                foreach (var input in inputs) input.SetInternalData(SlotType.Input, input.shaderOutputName);
+                foreach (var input in inputs) WhimShaderRerouteNode.RestoreInput(input);
                 node.generating = 0;
             }
 

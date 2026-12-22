@@ -40,6 +40,50 @@ namespace DCFApixels.WhimShader
 
         internal WhimPreviewRenderer() { Live.Add(this); }
 
+        // One Render Objects pass per tag. A single list of tags would only
+        // draw the first matching pass. Reuse these while the program is live.
+        internal sealed class Overlays
+        {
+            internal readonly int[] indices;
+            readonly RenderObjectsPass[] passes;
+            Camera camera;
+
+            internal Overlays(Material material, List<WhimCustomPass> definitions)
+            {
+                indices = new int[definitions.Count];
+                passes = new RenderObjectsPass[definitions.Count];
+                var queue = material.renderQueue <= (int)RenderQueue.GeometryLast ?
+                    RenderQueueType.Opaque : RenderQueueType.Transparent;
+                for (int i = 0; i < passes.Length; ++i)
+                {
+                    var pass = definitions[i];
+                    indices[i] = material.FindPass(pass.name);
+                    if (indices[i] < 0) throw new InvalidOperationException($"Missing preview pass '{pass.name}'.");
+                    passes[i] = new RenderObjectsPass("WhimShader " + pass.name, RenderPassEvent.AfterRenderingTransparents,
+                        new[] { pass.lightMode }, queue, ~0, new RenderObjects.CustomCameraSettings());
+                }
+            }
+
+            internal void Draw(PreviewRenderUtility utility)
+            {
+                camera = utility.camera;
+                RenderPipelineManager.beginCameraRendering += Enqueue;
+                try { utility.Render(allowScriptableRenderPipeline: true, updatefov: false); }
+                finally
+                {
+                    RenderPipelineManager.beginCameraRendering -= Enqueue;
+                    camera = null;
+                }
+            }
+
+            void Enqueue(ScriptableRenderContext context, Camera current)
+            {
+                if (current != camera) return;
+                var renderer = current.GetUniversalAdditionalCameraData().scriptableRenderer;
+                foreach (var pass in passes) renderer.EnqueuePass(pass);
+            }
+        }
+
         /// <summary>
         /// Render the actual shader into an RGBA target with transparent clear, without checkerboard
         /// or BlitNoAlpha. ThreeD uses a sphere; Flat and Height use a full-frame quad.
@@ -49,7 +93,7 @@ namespace DCFApixels.WhimShader
         /// Alpha is the shader's rendered framebuffer alpha, including its own blending/clip rules.
         /// </summary>
         internal void RenderMaterial(Material material, MaterialPropertyBlock properties,
-            WhimShaderPreviewMode mode, RenderTexture target, bool useSRP)
+            WhimShaderPreviewMode mode, RenderTexture target, bool useSRP, Overlays overlays = null)
         {
             CheckMode(mode);
             if (material == null) throw new ArgumentNullException(nameof(material));
@@ -68,7 +112,7 @@ namespace DCFApixels.WhimShader
                 meshRenderer.SetPropertyBlock(properties);
                 EditorUtility.SetCameraAnimateMaterialsTime(preview.camera,
                     properties != null ? properties.GetVector("_TimeParameters").x : Time.realtimeSinceStartup);
-                RenderCamera(target, useSRP);
+                RenderCamera(target, useSRP, overlays);
             }
             finally { FinishRender(); }
         }
@@ -288,7 +332,7 @@ namespace DCFApixels.WhimShader
             camera.transform.SetPositionAndRotation(new Vector3(0, 0, -distance), Quaternion.identity);
         }
 
-        void RenderCamera(RenderTexture target, bool useSRP)
+        void RenderCamera(RenderTexture target, bool useSRP, Overlays overlays)
         {
             var previousTarget = RenderTexture.active;
             bool previousSRGB = GL.sRGBWrite;
@@ -308,7 +352,8 @@ namespace DCFApixels.WhimShader
                 meshRenderer.enabled = true;
                 // Persistent renderer prevents queued DrawMesh calls accumulating across previews
                 // in the same Editor frame. SetPropertyBlock supplies exactly the caller's values.
-                preview.Render(allowScriptableRenderPipeline: useSRP, updatefov: false);
+                if (overlays != null) overlays.Draw(preview);
+                else preview.Render(allowScriptableRenderPipeline: useSRP, updatefov: false);
                 // No checkerboard, alpha replacement, unpremultiplication, or display-channel mapping.
                 BlitRaw(raw, target);
             }

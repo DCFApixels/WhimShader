@@ -28,13 +28,13 @@ namespace DCFApixels.WhimShader
             if (TryInputMenu(evt, target)) return;
             if (TryNoteMenu(evt, target)) return;
             UseLocalDelete(evt.menu);
-            SwitcherMenu(evt, target);
+            RerouteInputMenu(evt, target);
             var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
             var selection = editor.graphView.selection.OfType<IShaderNodeView>().Select(v => v.node).ToArray();
             if (view is IShaderNodeView clicked && !selection.Contains(clicked.node))
                 selection = new[] { clicked.node };
             var calculations = selection.Where(WhimShaderExtraction.CanExtract).ToArray();
-            if (Editable && calculations.Any(n => n is not RedirectNodeData) &&
+            if (Editable && calculations.Any(n => n is not WhimShaderRerouteNode) &&
                 (calculations.Length > 1 || calculations[0] is not CustomFunctionNode))
             {
                 var ids = calculations.Select(n => n.objectId).ToArray();

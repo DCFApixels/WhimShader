@@ -14,7 +14,7 @@ namespace DCFApixels.WhimShader
 {
     public sealed partial class WhimShaderWindow
     {
-        RedirectNodeData pendingReroute;
+        WhimShaderRerouteNode pendingReroute;
 
         static EdgeView WireAt(VisualElement target) =>
             target as EdgeView ?? target?.GetFirstAncestorOfType<EdgeView>();
@@ -39,24 +39,23 @@ namespace DCFApixels.WhimShader
             menu.InsertAction(0, "Add Reroute", _ => InsertReroute(edge, position));
         }
 
-        // SG does not define redirect slots for external data. An input-connection
-        // test also needs the original property directly on its input.
-        static bool CanReroute(IEdge edge) =>
-            edge.inputSlot.slot is { concreteValueType: not (ConcreteSlotValueType.PropertyConnectionState or ConcreteSlotValueType.External) } &&
-            edge.outputSlot.slot is { concreteValueType: not (ConcreteSlotValueType.PropertyConnectionState or ConcreteSlotValueType.External) };
+        static bool CanReroute(IEdge edge) => WhimShaderRerouteNode.Supports(edge.inputSlot.slot) &&
+            WhimShaderRerouteNode.Supports(edge.outputSlot.slot);
 
         bool InsertReroute(IEdge edge, Vector2 point)
         {
             if (!Editable || !Graph.edges.Any(e => ReferenceEquals(e, edge)) || !CanReroute(edge)) return false;
             var group = edge.outputSlot.node.group;
             if (group != edge.inputSlot.node.group) group = null;
-            // Let SG own the slot types, undo record and both connections. Its default
-            // position assumes a 60px node. Our Reroute is 48 x 24 at graph scale.
-            var node = RedirectNodeData.Create(Graph, edge.outputSlot.slot.concreteValueType, point,
-                edge.inputSlot, edge.outputSlot, group);
+            var node = WhimShaderRerouteNode.ForPort(edge.outputSlot.slot);
+            node.group = group;
             var draw = node.drawState;
             draw.position = new Rect(point - new Vector2(24, 12), Vector2.zero);
             node.drawState = draw;
+            graphObject.RegisterCompleteObjectUndo("Add Reroute");
+            Graph.AddNode(node);
+            Graph.Connect(edge.outputSlot, node.In.slotReference);
+            Graph.Connect(node.Out.slotReference, edge.inputSlot);
             pendingReroute = node;
             nextUpdate = 0;
             return true;

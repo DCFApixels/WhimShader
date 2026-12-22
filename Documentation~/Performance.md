@@ -4,7 +4,7 @@
 
 On Windows with NVIDIA graphics, `./WhimShader~/Tests~/Invoke-GuardedCheck.ps1` without arguments reports headroom without starting Unity. By default the launcher chooses the reserves below by test name. Use `-Verbose` to see each measurement in MiB.
 
-| Minimum free | Graph and Expansion | Budget, Wires, Switcher, Scheduler, Colors, Lighting and Light | History |
+| Minimum free | Graph and Expansion | All other checks, including Reroute and PassPreview | History |
 | --- | ---: | ---: | ---: |
 | Available system RAM | 3 GiB | 3 GiB | 5 GiB |
 | Windows commit headroom | 3 GiB | 3 GiB | 6 GiB |

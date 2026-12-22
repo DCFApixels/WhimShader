@@ -155,7 +155,7 @@ namespace DCFApixels.WhimShader
         void DisposeView()
         {
             pendingReroute = null;
-            EndSwitcherDrag();
+            EndRerouteDrag();
             localEdit = forceGraphRefresh = false;
             noteBindings.Clear();
             DisposePreviews();
@@ -395,7 +395,7 @@ namespace DCFApixels.WhimShader
             settingsPanel.Clear();
             pendingSettings = deferHidden && HiddenTab(settingsPanel);
             if (pendingSettings) return;
-            settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged));
+            settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged));
         }
 
         void RefreshReplacedGraph(bool refreshInputs = true)
@@ -417,6 +417,15 @@ namespace DCFApixels.WhimShader
                 previewService?.ParameterChanged(property);
                 InvalidateSource();
             }
+            nextUpdate = 0;
+        }
+
+        void OnCustomPassChanged()
+        {
+            // Render states and tags belong to the final shader. Port edits already
+            // notify their downstream nodes through the normal topology callbacks.
+            previewService?.RefreshPasses();
+            graphObject.isDirty = true;
             nextUpdate = 0;
         }
 
@@ -520,8 +529,11 @@ namespace DCFApixels.WhimShader
             held = null;
             long started = measureUpdate == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
             historyTiming?.Start();
-            CoalesceGraphNotifications();
             bool undo = graphObject.wasUndoRedoPerformed;
+            // Promoting the nearest surviving row can move its wire to the active
+            // socket. Include this delta in the same reconciliation, before ClearChanges.
+            if (!undo && (Graph.removedEdges.Any() || Graph.addedNodes.Any())) CompactReroutes();
+            CoalesceGraphNotifications();
             if (!undo && moveHistory != null && moveHistory.Pending)
             {
                 moveHistory.Restore(Graph, editor.graphView);
@@ -593,7 +605,6 @@ namespace DCFApixels.WhimShader
                 bool changedMessages = messages.nodeMessagesChanged;
                 editor.HandleGraphChanges(undo);
                 if (pendingReroute != null) SelectNewReroute();
-                if (Graph.removedEdges.Any() || Graph.addedNodes.Any()) CompactSwitchers();
                 if (changedMessages || nodes || undo) graphDiagnosticsDirty = true;
                 if (undo && moveHistory != null)
                 {
@@ -716,7 +727,7 @@ namespace DCFApixels.WhimShader
         internal void ExportShaderTo(string path)
         {
             Graph.ValidateGraph();
-            var generator = WhimShaderSwitcherNode.Generate(Graph, Graph.outputNode, GenerationMode.ForReals,
+            var generator = WhimShaderRerouteNode.Generate(Graph, Graph.outputNode, GenerationMode.ForReals,
                 "WhimShader/" + Path.GetFileNameWithoutExtension(path), humanReadable: true);
             WriteAtomic(path, generator.generatedShader); AssetDatabase.ImportAsset(path);
             var shaderImporter = AssetImporter.GetAtPath(path) as ShaderImporter;

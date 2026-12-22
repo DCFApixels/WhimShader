@@ -55,7 +55,7 @@ namespace DCFApixels.WhimShader
             return graph;
         }
 
-        internal static VisualElement BuildSettings(GraphData graph, Action changed)
+        internal static VisualElement BuildSettings(GraphData graph, Action changed, Action passesChanged = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             var target = graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault();
@@ -68,7 +68,7 @@ namespace DCFApixels.WhimShader
             var surface = new VisualElement();
             root.Add(surface);
             Rebuild();
-            root.Add(new WhimCustomPassSettings(graph, changed, Undo));
+            root.Add(new WhimCustomPassSettings(graph, passesChanged ?? changed, Undo));
             return root;
 
             void Rebuild()

@@ -37,33 +37,50 @@
 .whimshader-shader-graph-reroute #title,
 .whimshader-shader-graph-reroute #titleContainer,
 .whimshader-shader-graph-reroute #divider,
-.whimshader-shader-graph-reroute #extension,
-.whimshader-switcher PortInputView { display: none; }
+.whimshader-shader-graph-reroute #extension { display: none; }
 
-/* Switcher shares the Reroute body, growing vertically by one port row per input. */
-.node.whimshader-shader-graph-reroute.whimshader-switcher { height: auto; }
-.whimshader-switcher #node-border #contents #top { height: auto; flex-direction: row-reverse; align-items: stretch; }
-.whimshader-switcher #node-border #contents #top #input { overflow: visible; }
-.whimshader-switcher #node-border #contents #top #output { align-items: flex-end; }
-.whimshader-switcher .whimshader-switcher-row { width: 32px; height: 24px; flex-direction: row; flex-shrink: 0; }
-.whimshader-switcher #node-border .port {
-    width: 16px; height: 24px; padding: 0; margin: 0; align-items: center; flex-grow: 0; flex-shrink: 0;
+/* Only real ports contribute to the height of a Reroute. */
+.node.whimshader-shader-graph-reroute.whimshader-reroute { height: auto; }
+.whimshader-reroute #node-border #contents #top { height: auto; align-items: stretch; }
+.whimshader-reroute #node-border .port { height: 24px; flex-grow: 0; flex-shrink: 0; }
+.whimshader-reroute #reroute-choice {
+    position: absolute; left: 16px; height: 24px; width: 16px;
+    justify-content: center; align-items: center;
 }
-.whimshader-switcher #switcher-choice { height: 24px; width: 16px; justify-content: center; align-items: center; }
-.whimshader-switcher #switcher-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
-.whimshader-switcher #switcher-choice:hover #switcher-dot,
-.whimshader-switcher #switcher-choice.whimshader-selected #switcher-dot { border-color: rgb(235,235,235); }
-.whimshader-switcher #switcher-gap {
-    height: 24px; width: 32px; margin: 0; padding: 0 0 0 16px; -unity-text-align: middle-center;
-    flex-shrink: 0; font-size: 15px; color: rgb(153,213,255); background-color: rgba(65,164,237,0.2); border-radius: 6px;
+.whimshader-reroute #reroute-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
+.whimshader-reroute #reroute-choice:hover #reroute-dot,
+.whimshader-reroute #reroute-choice.whimshader-selected #reroute-dot { border-color: rgb(235,235,235); }
+/* The ghost continues the two panels without affecting the node's measured height. */
+.whimshader-reroute #reroute-gap {
+    position: absolute; left: 0; right: 0; flex-direction: row; overflow: hidden;
+    background-color: rgba(108, 188, 235, 0.13);
+    border-width: 1px; border-color: rgba(151, 209, 244, 0.4);
 }
-.whimshader-switcher #node-border #contents #top #switcher-add-port {
-    position: absolute; left: 0; width: 16px; height: 24px; padding: 0;
+.whimshader-reroute-above #reroute-gap {
+    border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-width: 0;
 }
-.whimshader-switcher #switcher-add-port #type { display: none; }
-.whimshader-native .whimshader-switcher-inactive { opacity: 0.3; }
-.whimshader-native .whimshader-switcher-inactive:hover,
-.whimshader-native .whimshader-switcher-inactive.selected { opacity: 0.85; }
+.whimshader-reroute-below #reroute-gap {
+    border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; border-top-width: 0;
+}
+.node.whimshader-reroute-above #node-border, .node.whimshader-reroute-above #selection-border {
+    border-top-left-radius: 0; border-top-right-radius: 0;
+}
+.node.whimshader-reroute-below #node-border, .node.whimshader-reroute-below #selection-border {
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+}
+.whimshader-reroute #reroute-ghost-input, .whimshader-reroute #reroute-ghost-output {
+    width: 50%; opacity: 0.55; justify-content: center;
+}
+.whimshader-reroute #reroute-ghost-socket {
+    width: 8px; height: 8px; margin-left: 5px; border-width: 1px; border-radius: 4px;
+}
+.whimshader-reroute #reroute-ghost-plus {
+    position: absolute; top: 0; bottom: 0; left: 0; right: 0; padding: 0; margin: 0;
+    -unity-text-align: middle-center; font-size: 13px; color: rgba(207, 235, 255, 0.92);
+}
+.whimshader-native .whimshader-reroute-inactive { opacity: 0.3; }
+.whimshader-native .whimshader-reroute-inactive:hover,
+.whimshader-native .whimshader-reroute-inactive.selected { opacity: 0.85; }
 .whimshader-catalog { background-color: rgba(0,0,0,0.09); padding-left: 3px; }
 .whimshader-catalog-row { flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; background-color: rgb(56,56,56); padding-right: 3px; }
 .whimshader-catalog-row:hover { background-color: rgb(48,48,48); }

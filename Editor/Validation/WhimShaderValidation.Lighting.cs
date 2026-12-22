@@ -44,7 +44,7 @@ namespace DCFApixels.WhimShader
                 foreach (var root in new AbstractMaterialNode[] { pbr, graph.outputNode })
                 {
                     guard?.Check();
-                    string raw = WhimShaderSwitcherNode.Generate(graph, root, GenerationMode.Preview,
+                    string raw = WhimShaderRerouteNode.Generate(graph, root, GenerationMode.Preview,
                         "Hidden/WhimShader/Validation/LightingSource", humanReadable: true).generatedShader;
                     string source = WhimShaderPreviewSource.Prepare(raw, root, null);
                     if (source == raw || !source.Contains("IN.WorldSpaceViewDirection") ||
@@ -75,7 +75,7 @@ namespace DCFApixels.WhimShader
             try
             {
                 var pbr = LightingProbe(graph);
-                var generated = WhimShaderSwitcherNode.Generate(graph, pbr, GenerationMode.Preview,
+                var generated = WhimShaderRerouteNode.Generate(graph, pbr, GenerationMode.Preview,
                     "Hidden/WhimShader/Validation/Lighting");
                 guard.Check();
                 ShaderUtil.allowAsyncCompilation = false;

@@ -63,7 +63,7 @@ namespace DCFApixels.WhimShader
                 string after = MultiJson.Serialize(converted);
                 check(before == MultiJson.Serialize(graph), "Extraction stages the full edit on a copy");
                 guard.Check();
-                var shader = WhimShaderSwitcherNode.Generate(converted, converted.outputNode, GenerationMode.ForReals,
+                var shader = WhimShaderRerouteNode.Generate(converted, converted.outputNode, GenerationMode.ForReals,
                     "WhimShader/ExtractedFunction", true).generatedShader;
                 check(shader.Contains(fn.functionName) && shader.Contains("saturate(") &&
                     shader.Contains("VertexDescriptionFunction") && shader.Contains("SurfaceDescriptionFunction"),
@@ -126,7 +126,7 @@ namespace DCFApixels.WhimShader
                     fn.draft.ports.Single().type == "Float3" && fn.functionBody.Contains("Evaluate("),
                     "Multi-assignment node uses editable Source and exports only its used RGB output");
                 guard.Check();
-                var shader = WhimShaderSwitcherNode.Generate(copy, copy.outputNode, GenerationMode.ForReals,
+                var shader = WhimShaderRerouteNode.Generate(copy, copy.outputNode, GenerationMode.ForReals,
                     "WhimShader/ExtractedSource", true).generatedShader;
                 check(shader.Contains(fn.draft.entry.Split('(')[0]) && shader.Contains("Helper0"),
                     "Source entry and scoped helpers survive native ShaderLab generation");

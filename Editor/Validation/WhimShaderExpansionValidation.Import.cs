@@ -84,7 +84,7 @@ namespace DCFApixels.WhimShader
                     graph.GetNodes<BlockNode>().Single(b => b.descriptor == BlockFields.SurfaceDescription.Alpha).GetInputNodeFromSlot(0) is SplitNode,
                     "Unlit color and alpha both remain connected");
                 Pulse();
-                var shader = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                var shader = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                     "WhimShader/ReopenedImport", true).generatedShader;
                 check(shader.Contains("_MainTex_ST") && shader.Contains("_Tint") && shader.Contains("WSI_TEXCOORD0") &&
                     shader.Contains("SAMPLE_TEXTURE2D") && shader.Contains("sin("), "Reopened import generates both shader stages");

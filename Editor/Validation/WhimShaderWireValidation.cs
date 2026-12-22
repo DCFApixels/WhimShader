@@ -87,9 +87,15 @@ namespace DCFApixels.WhimShader
                 .ToList().Single(p => p.slot.id == id);
             var port = Port(0);
             var menu = PrepareCreateNode(new NodeCreationContext { screenMousePosition = position.center }, port);
-            var first = (SearchTreeEntry)menu.children[0].data;
+            var shortcut = (SearchTreeEntry)menu.children[0].data;
+            Verify(shortcut.content.text == "Reroute" && shortcut.userData is CatalogChoice { entry: { node: WhimShaderRerouteNode } },
+                "Reroute is first on an input drop");
+            var routes = nodePalette.Entries().Where(e => e.userData is CatalogChoice { entry: { node: WhimShaderRerouteNode } }).ToArray();
+            Verify(routes.Length == 1 && routes[0].content.text == "Reroute" &&
+                string.IsNullOrEmpty(((CatalogChoice)routes[0].userData).aliases), "single Reroute without search aliases");
+            var first = (SearchTreeEntry)menu.children[1].data;
             Verify(first.userData is CatalogChoice { valueFromInput: true } && first.content.text.StartsWith("Value ("),
-                "first connected choice " + first.content.text);
+                "retained value shortcut " + first.content.text);
             var drop = new Vector2(-900, -270);
             Verify(CreateNodeChoice(first.userData, drop, connectedPort: port), "create value");
             await Tick();
@@ -121,16 +127,16 @@ namespace DCFApixels.WhimShader
                 wire.SendEvent(click);
             }
             await Tick();
-            var redirect = graph.GetNodes<RedirectNodeData>().Single();
+            var redirect = graph.GetNodes<WhimShaderRerouteNode>().Single();
             var reroute = canvas.GetNodeByGuid(redirect.objectId);
-            Verify(add.GetInputNodeFromSlot(0) == redirect && redirect.GetInputNodeFromSlot(RedirectNodeData.kInputSlotID) == value &&
+            Verify(add.GetInputNodeFromSlot(0) == redirect && redirect.GetInputNodeFromSlot(redirect.Selected) == value &&
                 canvas.selection.Contains(reroute), "double click and selection");
             Verify(Vector2.Distance(canvas.contentViewContainer.WorldToLocal(reroute.worldBound.center), point) <= 1,
                 "centered reroute");
             var after = MultiJson.Serialize(graph);
             var other = new SineNode();
             graph.AddNode(other);
-            graph.Connect(redirect.GetSlotReference(RedirectNodeData.kOutputSlotID), other.GetSlotReference(0));
+            graph.Connect(redirect.GetSlotReference(WhimShaderRerouteNode.Output), other.GetSlotReference(0));
             await Tick();
             canvas.ClearSelection();
             canvas.AddToSelection(reroute);
@@ -140,8 +146,8 @@ namespace DCFApixels.WhimShader
                 Port(0).connections.Single() is WhimShaderEdge, "delete reconnects both consumers");
             Command(Port(0).connections.Single(), "Add Reroute", canvas.contentViewContainer.LocalToWorld(point));
             await Tick();
-            Verify(add.GetInputNodeFromSlot(0) is RedirectNodeData inserted &&
-                inserted.GetInputNodeFromSlot(0) == value && other.GetInputNodeFromSlot(0) == value,
+            Verify(add.GetInputNodeFromSlot(0) is WhimShaderRerouteNode inserted &&
+                inserted.GetInputNodeFromSlot(inserted.Selected) == value && other.GetInputNodeFromSlot(0) == value,
                 "menu insertion only splits the chosen wire");
             var reference = canvas.GetNodeByGuid(add.GetInputNodeFromSlot(1).objectId);
             canvas.ClearSelection();
@@ -158,6 +164,37 @@ namespace DCFApixels.WhimShader
             await Tick();
             Verify(add.GetInputNodeFromSlot(1) is PropertyNode { property: Vector1ShaderProperty newProperty } &&
                 newProperty != parameter && newProperty.value == -.125f, "expose inline value");
+            // Build a temporary wire from either end using the same entries as the popup.
+            var sink = new SampleTexture2DNode();
+            var texture = new Texture2DAssetNode();
+            graph.AddNode(sink);
+            graph.AddNode(texture);
+            await Tick();
+            var sinkPort = canvas.GetNodeByGuid(sink.objectId).inputContainer.Query<ShaderPort>().ToList()
+                .Single(p => p.slot.concreteValueType == ConcreteSlotValueType.Texture2D);
+            var sourcePort = canvas.GetNodeByGuid(texture.objectId).outputContainer.Q<ShaderPort>();
+            WhimShaderRerouteNode DropRoute(ShaderPort origin, Vector2 position)
+            {
+                var tree = PrepareCreateNode(new NodeCreationContext(), origin);
+                var entry = (SearchTreeEntry)tree.children[0].data;
+                Verify(entry.content.text == "Reroute" && CreateNodeChoice(entry.userData, position, connectedPort: origin),
+                    "route from " + origin.direction);
+                return pendingReroute;
+            }
+            var fromInput = DropRoute(sinkPort, new Vector2(-300, -400));
+            var fromOutput = DropRoute(sourcePort, new Vector2(-400, -400));
+            await Tick();
+            Verify(fromInput.Out.concreteValueType == ConcreteSlotValueType.Texture2D &&
+                fromOutput.GetInputNodeFromSlot(fromOutput.Selected) == texture &&
+                sink.GetInputNodeFromSlot(sinkPort.slot.id) == fromInput &&
+                ConnectPorts(fromOutput.Out, fromInput.In), "type inference and chain from both wire ends");
+            await Tick();
+            canvas.ClearSelection();
+            canvas.AddToSelection(canvas.GetNodeByGuid(fromInput.objectId));
+            canvas.AddToSelection(canvas.GetNodeByGuid(fromOutput.objectId));
+            canvas.deleteSelection("Delete", GraphView.AskUser.DontAskUser);
+            await Tick();
+            Verify(sink.GetInputNodeFromSlot(sinkPort.slot.id) == texture, "delete a chain and restore texture source");
             // Use SG's history action on a separate owner. Leave global Undo alone.
             var history = WhimShaderURP.CreateGraph();
             try
@@ -169,7 +206,7 @@ namespace DCFApixels.WhimShader
                     MultiJson.Deserialize(snapshot, json);
                     history.owner.graphDataStore.Dispatch(new HandleUndoRedoAction { newGraphData = snapshot });
                     var target = history.GetNodes<AddNode>().Single();
-                    Verify(connected ? target.GetInputNodeFromSlot(0) is RedirectNodeData &&
+                    Verify(connected ? target.GetInputNodeFromSlot(0) is WhimShaderRerouteNode &&
                         target.GetInputNodeFromSlot(1) is PropertyNode property && property.property is Vector1ShaderProperty f && f.value == -.125f :
                         target.GetInputNodeFromSlot(0) is Vector1Node && target.GetInputNodeFromSlot(1) == null,
                         connected ? "restore connected" : "restore original");

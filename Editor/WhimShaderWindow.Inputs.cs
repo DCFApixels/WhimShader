@@ -46,7 +46,7 @@ namespace DCFApixels.WhimShader
             }
             var port = InputAt(target) ?? InputAt(rootVisualElement.panel?.Pick(evt.mousePosition));
             var slot = port?.slot;
-            if (slot == null || !slot.isInputSlot || slot.hideConnector) return false;
+            if (slot == null || !slot.isInputSlot || slot.hideConnector || slot.owner is WhimShaderRerouteNode) return false;
             bool passMenu = PassSwitchMenu(evt.menu, port);
             if (slot.isConnected || slot is WhimPassInputSlot) return passMenu;
             var original = DefaultInput(slot);
@@ -59,7 +59,7 @@ namespace DCFApixels.WhimShader
         }
 
         bool CurrentInput(ShaderPort port) => Editable && port != null && port.enabledInHierarchy &&
-            port.userData is not WhimShaderSwitcherView && port.slot is { isInputSlot: true, isConnected: false, hideConnector: false } slot &&
+            port.slot is { isInputSlot: true, isConnected: false, hideConnector: false } slot &&
             slot.owner != null && ReferenceEquals(Graph.GetNodeFromId(slot.owner.objectId), slot.owner) &&
             ReferenceEquals(slot.owner.FindInputSlot<MaterialSlot>(slot.id), slot) && port.node is IShaderNodeView view &&
             view.FindPort(slot.slotReference, out var current) && ReferenceEquals(current, port);

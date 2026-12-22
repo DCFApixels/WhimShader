@@ -237,7 +237,7 @@ Out = c + d + SAMPLE_TEXTURE2D_LOD(Tex.tex, S.samplerstate, UV, 2.0);",
                 try
                 {
                     guard.Check();
-                    var shader = WhimShaderSwitcherNode.Generate(copy, copy.outputNode, GenerationMode.ForReals, "WhimShader/ExpansionSamples", true).generatedShader;
+                    var shader = WhimShaderRerouteNode.Generate(copy, copy.outputNode, GenerationMode.ForReals, "WhimShader/ExpansionSamples", true).generatedShader;
                     var samples = shader.Split('\n').Where(s => s.Contains(" = SAMPLE_TEXTURE2D")).ToArray();
                     check(samples.Any(s => s.Contains(" = SAMPLE_TEXTURE2D(") && !s.Contains("GetTransformedUV")) &&
                         samples.Any(s => s.Contains(" = SAMPLE_TEXTURE2D_LOD(") && !s.Contains("GetTransformedUV")) &&

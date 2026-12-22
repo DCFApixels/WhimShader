@@ -50,8 +50,8 @@ namespace DCFApixels.WhimShader
                     throw new FormatException($"{node.name} depends on an include. Leave it connected as an external input.");
 
                 string text;
-                if (node is RedirectNodeData)
-                    text = $"{slots[0].concreteValueType.ToShaderString(p)} {node.GetVariableNameForSlot(slots[0].id)} = {node.GetSlotValue(0, GenerationMode.ForReals)};";
+                if (node is WhimShaderRerouteNode route)
+                    text = $"{slots[0].concreteValueType.ToShaderString(p)} {node.GetVariableNameForSlot(slots[0].id)} = {node.GetSlotValue(route.Selected, GenerationMode.ForReals)};";
                 else if (!Inline(node, registry, p, out text))
                 {
                     using var body = new ShaderStringBuilder { currentNode = node };

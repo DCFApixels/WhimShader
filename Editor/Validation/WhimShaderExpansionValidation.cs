@@ -142,7 +142,7 @@ Mask = mask;",
                     candidate.edges.Any(e => e.outputSlot.node.objectId == input.objectId && e.inputSlot.node is PowerNode),
                     "Shared local, upstream wire, two output ports and multiple consumers");
                 CheckRim(candidate, input.objectId, root.objectId, Check);
-                var shader = WhimShaderSwitcherNode.Generate(candidate, candidate.outputNode, GenerationMode.ForReals,
+                var shader = WhimShaderRerouteNode.Generate(candidate, candidate.outputNode, GenerationMode.ForReals,
                     "WhimShader/Expanded", true).generatedShader;
                 Check(shader.Contains("VertexDescriptionFunction") && shader.Contains("SurfaceDescriptionFunction") &&
                     shader.Contains("Unity_Lerp") && !shader.Contains("WhimFunction_"), "Native ShaderLab generation");

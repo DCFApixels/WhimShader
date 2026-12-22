@@ -42,7 +42,7 @@ namespace DCFApixels.WhimShader
                 string name = "WhimShader/" + Path.GetFileNameWithoutExtension(context.assetPath);
                 // Additional passes are generated during enumeration.
                 GeneratedShader[] shaders;
-                using (new WhimShaderSwitcherNode.ActiveInputs(graph))
+                using (new WhimShaderRerouteNode.ActiveInputs(graph))
                 using (WhimShaderPassSwitchNode.Generation.Begin(graph, GenerationMode.ForReals))
                     shaders = new Generator(graph, graph.outputNode, GenerationMode.ForReals, name,
                         assetCollection: dependencies).allGeneratedShaders.ToArray();

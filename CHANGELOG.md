@@ -2,14 +2,24 @@
 
 ## Unreleased
 
+- Merged **Switcher** into **Utility → Reroute**. Dropping either end of a wire on empty canvas puts **Reroute** first in the menu. Existing standalone Switcher nodes have no migration.
+- Drag a compatible wire near a Reroute to see a translucent row on that node. Drop above or below to extend the node in that direction while keeping the existing inputs in place. Drop between inputs to insert a branch. The output stays put until you release the wire.
+- Click a dot to select a branch or drag it to move the node. Disconnecting the active input selects the nearest remaining branch. The selector disappears when only one input remains. **Keep Selected Input** removes the alternatives in one undoable edit.
+- Reroute supports numeric, Boolean, matrix, texture, gradient and sampler connections. Only the selected input contributes to previews and generated shaders. Deleting a Reroute reconnects that source to its consumers.
+
+- Removed the dangling line beside **Pass Switch** inputs and other sockets without an inline value field. The **Default** field keeps its line.
+- Fixed **Pass Switch** node previews failing to compile after adding a pass or switching to a connected Forward input. Inactive inputs on both **Pass Switch** and **Reroute** now stay out of the output list during generation.
+- **Custom Passes** now starts collapsed. Pick one of six editable presets, copy **Light Mode** for Render Objects and expand **Advanced** for depth, mask and stencil. **Insert Pass Switch → + New Custom Pass...** keeps the existing input on Default in one undoable edit.
+- A new pass’s **Light Mode** tag follows its name until you edit or copy the tag or assign the pass to a **Pass Switch**. Later renames preserve the tag.
+- The final preview offers **Forward**, an isolated custom pass or **Combined** when a graph has custom passes. The canvas highlights contributing Pass Switch inputs and dims inactive branches. Individual node previews still show Forward.
 - Added [Custom Passes](README.md#custom-passes) to **Shader Settings**. Each pass has a ShaderLab name, Light Mode tag and independent face, blend, depth, color mask and stencil settings. Custom passes appear in **Pass Switch** and input port menus. Renaming preserves connections and deleting a pass keeps shared inputs intact.
-- Added **CustomPasses**, **CustomPassUI** and **Outline** checks, including a URP Render Objects comparison on one mesh with the same material.
+- Added **CustomPasses**, **CustomPassUI**, **PassPreview** and **Outline** checks, including a URP Render Objects comparison on one mesh with the same material.
 
 - Added **PassSwitch** to compile all eight standard URP passes and verify that vertex and alpha overrides stay independent through Undo and Redo. The **Graph** check covers the same branch selection without compiling a shader.
 - Added **PassSwitchScene** to compare two clipped discs in a temporary URP scene. It checks that only the cast shadow changes when **Shadow Caster** inverts Alpha and saves a comparison image under `Temp/WhimShader/Previews`.
 
 - **History** now measures the editor's delete and reconnect commands and tracks preview resources across both documents. **History** and **Light** verify that neighboring nodes keep their views through Undo and Redo, and report how many preview resources were tracked and how many remain after cleanup.
-- The **Switcher** check now verifies hit detection on both sides of each selector. It saves images of Reroute and all three tested Switcher layouts for visual inspection.
+- The **Reroute** and **Wires** checks cover insertion direction, output stability, selection, type inference, catalog shortcuts and reconnection after deletion. **Graph** checks that Undo and Redo restore the position and wires together.
 
 - Restored node color strips under the header. **Color Mode** now sits at the right end of the toolbar and remembers the WhimShader selection independently of Unity Shader Graph.
 
@@ -38,14 +48,12 @@
 
 - Added **Value** at the top of compatible input searches, **Create Parameter** on unconnected inputs and **Use in Graph** in Parameters. Value and parameter creation copy the current input value. Conversion commands now read **Convert to Parameter** and **Convert to Value**.
 - Adapted WhimTex's wire bends for short connections. Double-click a wire or choose **Add Reroute** to insert and select a Reroute at the pointer. Deleting it reconnects downstream inputs.
-- Added **Utility → Switcher** for comparing connected branches in a compact Reroute layout. Drag a compatible wire to reveal a temporary **+** input. Drop between rows to insert, or on a connected socket to replace its source. A click selects a branch on release. Dragging the dot moves the node and keeps the selection. Selection and connections survive saving and Undo/Redo.
-- Use **Insert Switcher** on a numeric wire or **Convert to Switcher** on a numeric Reroute. Only the selected input contributes to the Switcher output in previews and generated shaders. Converting back to Reroute keeps the selected input and all outgoing connections.
-- **Reroute** and **Switcher** now share WhimTex’s rounded 48 px body and inset ports. Switcher draws the full selector circles above both halves of the body.
+- **Reroute** uses WhimTex’s rounded 48 px body and inset ports.
 - **Generated HLSL** now has a resizable, read-only viewer with syntax highlighting, line numbers and Ctrl+F or Cmd+F search. It opens on demand, batches source updates and restores the selection and scroll position when reopened.
 - Added a collapsible **Diagnostics** list for graph validation, Custom Function, preview and shader import messages. It groups messages by shader pass when available, links to nodes or generated lines and clears obsolete results independently for each source.
 
 - Added eight dedicated thumbnails in **Nodes** and **Create Node** for **Floor**, **Ceiling**, **Round**, **Truncate**, **Flip**, **Negate**, **Fraction** and **Sawtooth Wave**.
-- Added 13 distinct thumbnails in **Nodes** and **Create Node** for controls, identifiers, colors and gradients, including separate artwork for **Switcher**, **Dropdown** and **Keyword**.
+- Added 13 distinct thumbnails in **Nodes** and **Create Node** for controls, identifiers, colors and gradients, including separate artwork for **Reroute**, **Dropdown** and **Keyword**.
 - Added 17 distinct thumbnails in **Nodes** and **Create Node** for numeric inputs, vectors, matrices, textures, **Scene Color** and **Preview**.
 - All six **Artistic / Normal** nodes now have distinct relief thumbnails in **Nodes** and **Create Node**. **Normal From Height** shows concentric ridges and **Normal From Texture** shows a mountain landscape.
 - Added 16 dedicated thumbnails to **Nodes** and **Create Node** for parallax, angle conversion, rotation, math curves, **Invert Colors**, view vectors, texture sampling and texture assets. **Parallax Mapping** shows a blue iris and **Parallax Occlusion Mapping** shows raised paving stones. **View Direction** and **View Vector** now have distinct icons.

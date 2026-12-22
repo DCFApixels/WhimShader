@@ -178,8 +178,8 @@ namespace DCFApixels.WhimShader
                     var edges = items.Select(item => (IEdge)item.userData).ToArray();
                     var endpoints = items.Cast<EdgeView>().SelectMany(e => new[] { e.input?.node, e.output?.node })
                         .OfType<IShaderNodeView>().Distinct().ToArray();
-                    if (edges.Any(e => e.inputSlot.node is WhimShaderSwitcherNode))
-                        EditSwitcher("Remove Switcher Input", () => Graph.RemoveEdges(edges));
+                    if (edges.Any(e => e.inputSlot.node is WhimShaderRerouteNode))
+                        EditGraphStructure("Remove Reroute Input", () => Graph.RemoveEdges(edges));
                     else EditTopology("Remove Elements", () => Graph.RemoveEdges(edges));
                     foreach (var endpoint in endpoints) endpoint.OnModified(ModificationScope.Topological);
                     return change;
@@ -192,7 +192,7 @@ namespace DCFApixels.WhimShader
         {
             var selection = editor.graphView.selection;
             return selection.Count != 0 && selection.All(s => s is EdgeView { userData: IEdge } ||
-                s is IShaderNodeView view && WhimShaderTopologyHistory.CanDelete(view.node));
+                s is IShaderNodeView view && (view.node is WhimShaderRerouteNode || WhimShaderTopologyHistory.CanDelete(view.node)));
         }
 
         void UseLocalDelete(DropdownMenu menu)
@@ -213,9 +213,10 @@ namespace DCFApixels.WhimShader
             var nodes = selection.OfType<IShaderNodeView>().Select(v => v.node).ToArray();
             var edges = selection.OfType<EdgeView>().Select(e => (IEdge)e.userData).ToArray();
             void Delete() => Graph.RemoveElements(nodes, edges, Array.Empty<GroupData>(), Array.Empty<StickyNoteData>());
-            if (edges.Any(e => e.inputSlot.node is WhimShaderSwitcherNode) ||
-                nodes.Any(n => Graph.GetEdges(n).Any(e => e.inputSlot.node is WhimShaderSwitcherNode)))
-                EditSwitcher(name, Delete);
+            if (nodes.Any(n => n is WhimShaderRerouteNode) ||
+                edges.Any(e => e.inputSlot.node is WhimShaderRerouteNode) ||
+                nodes.Any(n => Graph.GetEdges(n).Any(e => e.inputSlot.node is WhimShaderRerouteNode)))
+                EditGraphStructure(name, Delete);
             else EditTopology(name, Delete, nodes);
             return true;
         }

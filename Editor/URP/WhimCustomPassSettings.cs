@@ -15,8 +15,9 @@ namespace DCFApixels.WhimShader
         readonly List<WhimCustomPass> passes;
         readonly Action changed;
         readonly Action<string> undo;
-        readonly VisualElement list = new();
+        readonly Foldout list = new() { name = "custom-passes", value = false };
         readonly HashSet<string> expanded = new();
+        readonly HashSet<string> advanced = new();
 
         internal WhimCustomPassSettings(GraphData graph, Action changed, Action<string> undo)
         {
@@ -24,21 +25,36 @@ namespace DCFApixels.WhimShader
             this.changed = changed;
             this.undo = undo;
             passes = WhimCustomPass.Target(graph).customPasses;
-            var header = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            header.Add(new Label("Custom Passes") { style = { flexGrow = 1, unityFontStyleAndWeight = FontStyle.Bold } });
-            header.Add(new Button(() => AddPass(null)) { text = "+", name = "add-custom-pass", tooltip = "Add Custom Pass" });
-            Add(header);
             Add(list);
+            list.contentContainer.style.marginLeft = 0;
+            list.Q<Toggle>().style.marginRight = EditorGUIUtility.singleLineHeight * 1.5f;
+            Add(new Button(() =>
+            {
+                var menu = new GenericMenu();
+                foreach (var option in WhimCustomPass.Presets)
+                    menu.AddItem(new GUIContent(option.label), false, () => AddPass(null, option.value));
+                menu.ShowAsContext();
+            })
+            {
+                text = "+", name = "add-custom-pass", tooltip = "Add Custom Pass",
+                style = { position = Position.Absolute, right = 0, top = 0, height = EditorGUIUtility.singleLineHeight }
+            });
             Refresh();
         }
 
-        internal void AddPass(WhimCustomPass source)
+        internal void AddPass(WhimCustomPass source, WhimCustomPass.Preset preset = WhimCustomPass.Preset.Default)
         {
             undo(source == null ? "Add Custom Pass" : "Duplicate Custom Pass");
-            var pass = WhimCustomPass.Add(passes, source);
+            var pass = WhimCustomPass.Add(passes, source, preset);
+            RevealPass(pass);
+            changed?.Invoke();
+        }
+
+        internal void RevealPass(WhimCustomPass pass)
+        {
+            list.value = true;
             expanded.Add(pass.id);
             Refresh();
-            changed?.Invoke();
             var added = list.Children().Last();
             // Scroll only after layout. A newly inserted foldout initially has
             // no bounds and can be taller than the dock's entire viewport.
@@ -70,6 +86,7 @@ namespace DCFApixels.WhimShader
                 undo("Remove Custom Pass");
                 WhimCustomPass.Remove(graph, pass);
                 expanded.Remove(pass.id);
+                advanced.Remove(pass.id);
                 Refresh();
                 changed?.Invoke();
             });
@@ -78,16 +95,21 @@ namespace DCFApixels.WhimShader
 
         void Refresh()
         {
+            list.text = passes.Count == 0 ? "Custom Passes" : $"Custom Passes ({passes.Count})";
             list.Clear();
             foreach (var pass in passes)
             {
                 var group = new VisualElement();
-                var fold = new Foldout { text = pass.name, value = expanded.Contains(pass.id) };
+                var fold = new Foldout { name = "custom-pass-" + pass.id, text = pass.name, value = expanded.Contains(pass.id) };
                 fold.Q<Toggle>().style.marginRight = EditorGUIUtility.singleLineHeight * 1.5f;
                 fold.RegisterValueChangedCallback(evt =>
                 {
                     if (evt.target != fold) return;
-                    if (evt.newValue) expanded.Add(pass.id);
+                    if (evt.newValue)
+                    {
+                        expanded.Add(pass.id);
+                        if (fold.childCount == 0) BuildFields(fold, pass);
+                    }
                     else expanded.Remove(pass.id);
                 });
                 group.Add(fold);
@@ -97,7 +119,7 @@ namespace DCFApixels.WhimShader
                     style = { position = Position.Absolute, right = 0, top = 0, height = EditorGUIUtility.singleLineHeight }
                 });
                 list.Add(group);
-                BuildFields(fold, pass);
+                if (fold.value) BuildFields(fold, pass);
             }
         }
 
@@ -107,11 +129,43 @@ namespace DCFApixels.WhimShader
             fold.Add(fields);
             var warning = new HelpBox("", HelpBoxMessageType.Warning);
             warning.style.display = DisplayStyle.None;
+            TextField mode = null;
             Text("Name", pass.name, false);
-            Text("Light Mode", pass.lightMode, true);
+            mode = Text("Light Mode", pass.lightMode, true);
+            mode.style.flexGrow = 1;
+            mode.style.flexBasis = 0;
+            mode.style.minWidth = 0;
+            // SG PropertyRow owns a separate #content element beside its label.
+            // Only its content should flow horizontally.
+            var row = mode.hierarchy.parent;
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.Add(new Button(() =>
+            {
+                EditorGUIUtility.systemCopyBuffer = pass.lightMode;
+                if (!pass.followName) return;
+                undo("Keep Custom Pass Light Mode");
+                pass.followName = false;
+                changed?.Invoke();
+            })
+            {
+                name = "copy-light-mode", tooltip = "Copy Light Mode for Render Objects → Pass Names",
+                text = "Copy", style = { flexShrink = 0, marginRight = 0, height = EditorGUIUtility.singleLineHeight }
+            });
             fields.Add(warning);
             Options("Render Face", pass.faces, v => pass.faces = v);
             Options("Blend", pass.blend, v => pass.blend = v);
+            var extra = new Foldout { text = "Advanced", name = "pass-advanced", value = advanced.Contains(pass.id) };
+            extra.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target != extra) return;
+                if (evt.newValue) advanced.Add(pass.id);
+                else advanced.Remove(pass.id);
+            });
+            fold.Add(extra);
+            extra.contentContainer.style.marginLeft = 0;
+            fields = new TargetPropertyGUIContext(graph.ValidateGraph);
+            extra.Add(fields);
             Options("ZWrite", pass.zWrite, v => pass.zWrite = v);
             Options("ZTest", pass.zTest, v => pass.zTest = v);
             Field<Enum>("Color Mask", new EnumFlagsField(pass.colorMask),
@@ -123,7 +177,7 @@ namespace DCFApixels.WhimShader
                 pass.stencil = enabled;
                 details.style.display = enabled ? DisplayStyle.Flex : DisplayStyle.None;
             });
-            fold.Add(details);
+            extra.Add(details);
             fields = details;
             ByteField("Reference", pass.reference, v => pass.reference = v);
             ByteField("Read Mask", pass.readMask, v => pass.readMask = v);
@@ -133,7 +187,7 @@ namespace DCFApixels.WhimShader
             Options("Fail", pass.fail, v => pass.fail = v);
             Options("ZFail", pass.zFail, v => pass.zFail = v);
 
-            void Text(string label, string initial, bool tag)
+            TextField Text(string label, string initial, bool tag)
             {
                 var field = new TextField { value = initial, isDelayed = true, name = tag ? "pass-light-mode" : "pass-name" };
                 field.tooltip = tag ? "Match this value in Render Objects → Pass Names." : "Name in ShaderLab and Pass Switch.";
@@ -146,15 +200,22 @@ namespace DCFApixels.WhimShader
                     warning.style.display = error == null ? DisplayStyle.None : DisplayStyle.Flex;
                     if (error != null || value == evt.previousValue) return;
                     undo("Change Custom Pass " + label);
-                    if (tag) pass.lightMode = value;
+                    if (tag)
+                    {
+                        pass.lightMode = value;
+                        pass.followName = false;
+                    }
                     else
                     {
-                        fold.text = pass.name = value;
+                        pass.Rename(passes, value);
+                        fold.text = pass.name;
+                        mode.SetValueWithoutNotify(pass.lightMode);
                         foreach (var node in graph.GetNodes<WhimShaderPassSwitchNode>())
                             if (node.For(pass) != null) node.RefreshLabels();
                     }
                     changed?.Invoke();
                 });
+                return field;
             }
 
             void ByteField(string label, int value, Action<int> set)

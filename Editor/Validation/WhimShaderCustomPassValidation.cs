@@ -28,34 +28,83 @@ namespace DCFApixels.WhimShader
         {
             layout.treeNodes.Single(n => n.tabs.Contains(ShaderGraphPanelKind.ShaderSettings)).selected =
                 ShaderGraphPanelKind.ShaderSettings;
+            var routing = new WhimShaderPassSwitchNode { previewExpanded = false };
+            var draw = routing.drawState;
+            draw.position = new Rect(-480, -320, 0, 0);
+            routing.drawState = draw;
+            Graph.AddNode(routing);
             CreateGUI();
             await Task.Delay(160);
             validationGuard.Check();
+            var canvas = editor.graphView;
+            canvas.UpdateViewTransform(new Vector3(970, 470, 0), Vector3.one);
+            var sceneSelection = routing.AddPass(WhimShaderPassSwitchNode.Flag("SceneSelectionPass"));
+            var path = Directory.CreateDirectory(Path.GetFullPath("Temp/WhimShader/Previews"));
+            var portsPath = Path.Combine(path.FullName, $"pass-inputs-{monitor}.png");
+            await CheckPortLines();
+            CaptureRoutingNode(canvas, portsPath);
+            var pbr = Graph.GetNodes<UnityPBRNode>().Single();
+            var wire = Graph.Connect(pbr.GetSlotReference(UnityPBRNode.ColorSlot), routing.GetSlotReference(sceneSelection.id));
+            if (wire == null) throw new InvalidOperationException("Cannot connect Scene Selection.");
+            await CheckPortLines();
+            Graph.RemoveEdge(wire);
+            await CheckPortLines();
+
+            async Task CheckPortLines()
+            {
+                nextUpdate = nextEdit = 0;
+                Update();
+                Repaint();
+                await Task.Delay(120);
+                validationGuard.Check();
+                var ports = canvas.GetNodeByGuid(routing.objectId).inputContainer.Query<ShaderPort>().ToList();
+                int Lines(int id) => ports.Single(p => p.slot.id == id).parent
+                    .Query(className: "whimshader-shader-graph-value-stub").ToList().Count;
+                if (Lines(WhimShaderPassSwitchNode.Default) != 1 || Lines(sceneSelection.id) != 0)
+                    throw new InvalidOperationException("Pass Switch should only draw a line to the Default field.");
+            }
+
             var panel = settingsPanel.Q<WhimCustomPassSettings>();
+            var group = panel.Q<Foldout>("custom-passes");
+            if (group.value || rootVisualElement.Q("preview-pass") != null)
+                throw new InvalidOperationException("Unused pass controls should stay hidden.");
             panel.AddPass(null);
             var name = panel.Q<TextField>("pass-name");
             var mode = panel.Q<TextField>("pass-light-mode");
-            name.value = "Outline";
+            name.value = "Outer Edge";
+            if (mode.value != "OuterEdge" || !group.value || group.text != "Custom Passes (1)" ||
+                panel.Q<Foldout>("pass-advanced").value || panel.Q<Button>("copy-light-mode") == null)
+                throw new InvalidOperationException("Custom pass defaults or generated tag are incorrect.");
             mode.value = "ShadowCaster";
             bool rejected = mode.value != "ShadowCaster";
             mode.value = "WhimOutline";
+            name.value = "Outline";
             var pass = WhimCustomPass.Target(Graph).customPasses.Single();
+            var preview = rootVisualElement.Q<DropdownField>("preview-pass");
+            preview.value = "Outline";
+            name.value = "Outer";
+            if (preview.value != "Outer") throw new InvalidOperationException("Rename reset the preview selection.");
+            name.value = "Outline";
             panel.Q<EnumField>().value = WhimCustomPass.Faces.Back;
             Repaint();
             await Task.Delay(360);
             validationGuard.Check();
             if (!rejected || pass.name != "Outline" || pass.lightMode != "WhimOutline" || pass.faces != WhimCustomPass.Faces.Back)
                 throw new InvalidOperationException("Custom pass controls did not update the target correctly.");
-            var path = Directory.CreateDirectory(Path.GetFullPath("Temp/WhimShader/Previews"));
             string imagePath = Path.Combine(path.FullName, $"custom-passes-{monitor}.png");
             var scroll = panel.GetFirstAncestorOfType<ScrollView>();
             CaptureRoutingNode(scroll.contentViewport, imagePath);
             var field = mode.worldBound;
+            var copy = panel.Q<Button>("copy-light-mode").worldBound;
             var dock = scroll.contentViewport.worldBound;
-            if (field.width < 80 || field.xMax > dock.xMax + 1 || field.xMin < dock.xMin ||
+            if (field.width < 80 || copy.xMin < field.xMax || copy.xMax > dock.xMax + 1 ||
+                Math.Abs(field.center.y - copy.center.y) > 1 || field.xMin < dock.xMin ||
                 field.yMax > dock.yMax + 1 || name.worldBound.yMin < dock.yMin - 1)
-                throw new InvalidOperationException($"Light Mode field {field} clipped at {dock}, offset {scroll.scrollOffset}. {imagePath}");
-            return new { passed = true, dock = dock.ToString(), field = field.ToString(), imagePath };
+                throw new InvalidOperationException($"Light Mode {field} or Copy {copy} clipped at {dock}, offset {scroll.scrollOffset}. {imagePath}");
+            var header = preview.GetFirstAncestorOfType<WhimShaderFinalPreviewPanel>().Q("layer-preview-header");
+            var toolbarPath = Path.Combine(path.FullName, $"pass-toolbar-{monitor}.png");
+            CaptureRoutingNode(header, toolbarPath);
+            return new { passed = true, dock = dock.ToString(), field = field.ToString(), copy = copy.ToString(), imagePath, toolbarPath, portsPath };
         }
     }
 
@@ -214,7 +263,7 @@ namespace DCFApixels.WhimShader
             mesh.triangles = triangles;
         }
 
-        static void OutlineGraph(GraphData graph)
+        internal static void OutlineGraph(GraphData graph)
         {
             var pass = WhimCustomPass.Add(WhimCustomPass.Target(graph).customPasses);
             pass.name = "Outline";
@@ -279,6 +328,42 @@ namespace DCFApixels.WhimShader
             var owner = graph.owner;
             try
             {
+                var presets = new System.Collections.Generic.List<WhimCustomPass>();
+                foreach (var option in WhimCustomPass.Presets)
+                {
+                    var p = WhimCustomPass.Add(presets, preset: option.value);
+                    if (WhimCustomPass.Error(presets, p, p.name, false) != null ||
+                        WhimCustomPass.Error(presets, p, p.lightMode, true) != null)
+                        throw new Exception("Invalid preset " + option.label);
+                }
+                if (presets.Count != 6 || presets[1].faces != WhimCustomPass.Faces.Back ||
+                    presets[2].colorMask != WhimCustomPass.Channels.R ||
+                    presets[3].colorMask != WhimCustomPass.Channels.None || presets[3].zWrite != WhimCustomPass.WriteDepth.On ||
+                    !presets[4].stencil || presets[4].reference != 1 || presets[4].pass != StencilOp.Replace ||
+                    presets[5].blend != WhimCustomPass.Blending.Additive)
+                    throw new Exception("Incorrect preset states.");
+
+                var before = MultiJson.Serialize(graph);
+                var input = Block(graph, WhimSurfaceBlocks.Color).FindInputSlot<MaterialSlot>(0);
+                var menu = new DropdownMenu();
+                WhimCustomPass inserted = null;
+                WhimShaderWindow.InsertPassActions(menu, _ => { }, graph, preset =>
+                    inserted = WhimShaderWindow.InsertCustomPass(graph, input, preset, Vector2.zero));
+                menu.MenuItems().OfType<DropdownMenuAction>().Single(a =>
+                    a.name == "Insert Pass Switch/+ New Custom Pass.../Outline").Execute();
+                if (inserted == null || inserted.followName) throw new Exception("New pass menu or tag lock failed.");
+                var after = MultiJson.Serialize(graph);
+                Restore(before);
+                if (WhimCustomPass.Target(graph).customPasses.Count != 0 ||
+                    Block(graph, WhimSurfaceBlocks.Color).GetInputNodeFromSlot(0) is not UnityPBRNode)
+                    throw new Exception("Undo left an extra pass or lost the original source.");
+                Restore(after);
+                var redo = graph.GetNodes<WhimShaderPassSwitchNode>().Single();
+                if (WhimCustomPass.Target(graph).customPasses.Single().id != inserted.id ||
+                    redo.For(inserted) == null || redo.Selected(inserted) != WhimShaderPassSwitchNode.Default ||
+                    redo.GetInputNodeFromSlot(WhimShaderPassSwitchNode.Default) is not UnityPBRNode)
+                    throw new Exception("Redo lost a custom pass or its fallback.");
+                Restore(before);
                 OutlineGraph(graph);
                 var passes = WhimCustomPass.Target(graph).customPasses;
                 var first = passes.Single();
@@ -297,8 +382,9 @@ namespace DCFApixels.WhimShader
                 duplicate.zTest = WhimCustomPass.Comparison.GEqual;
                 duplicate.zWrite = WhimCustomPass.WriteDepth.On;
                 var settings = WhimShaderURP.BuildSettings(graph, () => { });
-                if (settings.Q<Button>("add-custom-pass") == null ||
-                    settings.Query<TextField>("pass-light-mode").ToList().Count != 2)
+                if (settings.Q<Button>("add-custom-pass") == null || settings.Q<Foldout>("custom-passes").value ||
+                    settings.Q<Foldout>("custom-pass-" + first.id) == null ||
+                    settings.Q<Foldout>("custom-pass-" + duplicate.id) == null)
                     throw new Exception("Custom pass controls are missing from Shader Settings.");
 
                 var sw = (WhimShaderPassSwitchNode)Block(graph, WhimSurfaceBlocks.Color).GetInputNodeFromSlot(0);
@@ -331,7 +417,7 @@ namespace DCFApixels.WhimShader
                     throw new Exception("Pass settings or ports were lost on restore.");
                 guard.Check();
 
-                string source = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                string source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                     "Hidden/WhimShader/CustomPasses", true).generatedShader;
                 var a = Section("Renamed");
                 var b = Section(duplicate.name);
@@ -356,7 +442,8 @@ namespace DCFApixels.WhimShader
                             throw new Exception("Missing material pass: " + p.name);
                         CompilePass(mat, i, p.name);
                     }
-                    return new { passed = true, materialPasses = mat.passCount, restoredPort = port, tag = restored.lightMode };
+                    return new { passed = true, presets = presets.Count, insertionUndoRedo = true,
+                        materialPasses = mat.passCount, restoredPort = port, tag = restored.lightMode };
                 }
                 finally
                 {

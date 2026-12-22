@@ -36,10 +36,10 @@ namespace DCFApixels.WhimShader
         {
             if (node == null || !node.canDeleteNode || !WhimShaderArrangement.Visible(node) ||
                 node is BlockNode or PropertyNode or KeywordNode or DropdownNode or SubGraphNode or
-                    SubGraphOutputNode or WhimShaderSwitcherNode or WhimShaderPassSwitchNode or WhimLightingNode or SwitchNode) return false;
+                    SubGraphOutputNode or WhimShaderPassSwitchNode or WhimLightingNode or SwitchNode) return false;
             if (node is CustomFunctionNode)
                 return node is WhimShaderCustomFunctionNode custom && custom.draft.mode == WhimFunctionSource.Body;
-            if (node is RedirectNodeData) return true;
+            if (node is WhimShaderRerouteNode route) return route.Inputs.Count == 1;
             return node is IGeneratesBodyCode && (node.GetInputSlots<MaterialSlot>().Any() ||
                 node is ConstantNode or BooleanNode or ColorNode or IntegerNode or SliderNode or Matrix2Node or Matrix3Node or Matrix4Node);
         }
@@ -75,7 +75,7 @@ namespace DCFApixels.WhimShader
                 selected.Add(node);
                 precisions[node] = node.concretePrecision;
             }
-            if (selected.Count == 0 || selected.All(n => n is RedirectNodeData))
+            if (selected.Count == 0 || selected.All(n => n is WhimShaderRerouteNode))
                 throw new FormatException("Select at least one calculation to convert.");
             if (selected.Count == 1 && selected.First() is CustomFunctionNode)
                 throw new FormatException("This is already a Custom Function.");

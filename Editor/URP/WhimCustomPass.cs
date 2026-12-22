@@ -20,6 +20,8 @@ namespace DCFApixels.WhimShader
         [Flags] internal enum Channels { None = 0, R = 1, G = 2, B = 4, A = 8, RGBA = 15 }
 
         public string id, name, lightMode;
+        // Opt in only for new passes. Never infer ownership of a tag in an existing graph.
+        public bool followName;
         public Faces faces;
         public Blending blend;
         public WriteDepth zWrite;
@@ -54,11 +56,46 @@ namespace DCFApixels.WhimShader
             return null;
         }
 
-        internal static WhimCustomPass Add(List<WhimCustomPass> all, WhimCustomPass original = null)
+        internal enum Preset { Default, Outline, ObjectMask, DepthOnly, StencilWrite, Additive }
+        internal static readonly (Preset value, string label)[] Presets =
         {
-            var p = original == null ? new WhimCustomPass() : (WhimCustomPass)original.MemberwiseClone();
+            (Preset.Default, "Default"), (Preset.Outline, "Outline"), (Preset.ObjectMask, "Object Mask"),
+            (Preset.DepthOnly, "Depth Only"), (Preset.StencilWrite, "Stencil Write"), (Preset.Additive, "Additive")
+        };
+
+        internal void Rename(List<WhimCustomPass> all, string value)
+        {
+            name = value;
+            if (!followName) return;
+            var tag = value.Replace(" ", "");
+            if (Reserved.Contains(tag)) tag = "Whim" + tag;
+            lightMode = tag;
+            for (int i = 2; Error(all, this, lightMode, true) != null; i++)
+                lightMode = tag + i;
+        }
+
+        internal static WhimCustomPass Add(List<WhimCustomPass> all, WhimCustomPass original = null,
+            Preset preset = Preset.Default)
+        {
+            var p = original != null ? (WhimCustomPass)original.MemberwiseClone() : preset switch
+            {
+                Preset.Outline => new WhimCustomPass { faces = Faces.Back },
+                Preset.ObjectMask => new WhimCustomPass { colorMask = Channels.R },
+                Preset.DepthOnly => new WhimCustomPass { colorMask = Channels.None, zWrite = WriteDepth.On },
+                Preset.StencilWrite => new WhimCustomPass { colorMask = Channels.None, stencil = true,
+                    reference = 1, pass = StencilOp.Replace },
+                Preset.Additive => new WhimCustomPass { blend = Blending.Additive },
+                _ => new WhimCustomPass()
+            };
             p.id = Guid.NewGuid().ToString("N");
-            string label = original?.name ?? "Custom Pass", tag = original?.lightMode ?? "CustomPass";
+            p.followName = true;
+            string label = original?.name ?? (preset switch
+            {
+                Preset.Default => "Custom Pass",
+                Preset.DepthOnly => "Custom Depth Only",
+                _ => Presets.First(option => option.value == preset).label
+            });
+            string tag = original?.lightMode ?? label.Replace(" ", "");
             p.name = label;
             p.lightMode = tag;
             for (int i = 2; Error(all, p, p.name, false) != null || Error(all, p, p.lightMode, true) != null; i++)
@@ -78,7 +115,8 @@ namespace DCFApixels.WhimShader
         }
 
         // Reuse Forward's stage descriptors, shader pass macros and URP includes.
-        // Custom passes are drawn only by an explicit tag request, never by preview.
+        // Custom passes require an explicit tag request. Only the final preview
+        // can opt in, without affecting exported shaders or individual nodes.
         internal PassDescriptor Build(PassDescriptor forward)
         {
             var result = forward;

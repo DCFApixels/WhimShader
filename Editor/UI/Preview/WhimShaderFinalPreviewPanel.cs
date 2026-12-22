@@ -25,6 +25,10 @@ namespace DCFApixels.WhimShader
         readonly ToolbarToggle imageModeButton, heightModeButton, meshModeButton;
         readonly ToolbarButton heightSettingsButton;
         readonly DropdownField output;
+        readonly Label title;
+        DropdownField passMenu;
+        readonly List<string> passIds = new();
+        internal Action<string> PassChanged;
         readonly List<int> outputIds = new();
         readonly HeightPreviewSettings heightState = new();
         HeightPreviewUI.SettingsPopup heightSettings;
@@ -41,7 +45,8 @@ namespace DCFApixels.WhimShader
             var content = new VisualElement { name = "layer-preview" };
             content.AddToClassList("whimshader-output-preview-footer");
             var header = new UnityEditor.UIElements.Toolbar { name = "layer-preview-header" };
-            header.Add(new Label(subGraph ? "Sub Graph Preview" : "Shader Preview") { pickingMode = PickingMode.Ignore });
+            title = new Label(subGraph ? "Sub Graph Preview" : "Shader Preview") { pickingMode = PickingMode.Ignore };
+            header.Add(title);
             header.Add(new ToolbarSpacer { flex = true, pickingMode = PickingMode.Ignore });
             HeaderControls.AddToClassList("whimshader-layer-preview-controls");
             imageModeButton = HeightPreviewUI.ModeButton(false, "layer-preview-image", () => SetMode(WhimShaderPreviewMode.Flat));
@@ -94,6 +99,47 @@ namespace DCFApixels.WhimShader
             AddDragHandle(this, HeaderControls); AddResizeHandles();
             PlacementChanged += savePlacement;
             UpdateModeButtons();
+        }
+
+        internal void SetPasses(List<WhimCustomPass> passes, WhimPassPreview selection)
+        {
+            passIds.Clear();
+            if (passes == null || passes.Count == 0)
+            {
+                if (passMenu == null) return;
+                passMenu.RemoveFromHierarchy();
+                passMenu = null;
+                title.style.display = StyleKeyword.Null;
+                HeaderControls.style.flexShrink = StyleKeyword.Null;
+                return;
+            }
+            if (passMenu == null)
+            {
+                title.style.display = DisplayStyle.None;
+                HeaderControls.style.flexShrink = 1;
+                passMenu = new DropdownField { name = "preview-pass" };
+                passMenu.RegisterValueChangedCallback(_ =>
+                {
+                    int index = passMenu.index;
+                    if (index >= 0 && index < passIds.Count) PassChanged?.Invoke(passIds[index]);
+                });
+                HeaderControls.Insert(0, passMenu);
+            }
+            var labels = new List<string> { "Forward" };
+            passIds.Add(null);
+            foreach (var pass in passes)
+            {
+                labels.Add(pass.name == "Combined" ? "Combined (Pass)" : pass.name);
+                passIds.Add(pass.id);
+            }
+            labels.Add("Combined");
+            passIds.Add(WhimPassPreview.Combined);
+            passMenu.choices = labels;
+            passMenu.SetValueWithoutNotify(labels[passIds.IndexOf(selection.Id)]);
+            passMenu.tooltip = selection.combined
+                ? "Combined draws Forward then custom passes in list order. Renderer Feature filters and overrides are not applied."
+                : selection.solo == null ? "Forward preview" : selection.solo.name + " · " + selection.solo.lightMode +
+                    (selection.solo.colorMask == WhimCustomPass.Channels.None ? " (no color writes)" : "");
         }
 
         void SetMode(WhimShaderPreviewMode mode)

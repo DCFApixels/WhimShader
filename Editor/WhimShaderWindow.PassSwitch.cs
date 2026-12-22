@@ -12,7 +12,9 @@ namespace DCFApixels.WhimShader
 {
     public sealed partial class WhimShaderWindow
     {
-        internal static Button PassButton(WhimShaderPassSwitchNode node, Action changed)
+        const string NewPassMenu = "+ New Custom Pass.../";
+
+        internal static Button PassButton(WhimShaderPassSwitchNode node, Action changed, Action<WhimCustomPass> added)
         {
             return new Button(() =>
             {
@@ -32,6 +34,21 @@ namespace DCFApixels.WhimShader
                         changed?.Invoke();
                     });
                 }
+                if (WhimCustomPass.Target(node.owner) is { } target)
+                {
+                    menu.AddSeparator("");
+                    foreach (var option in WhimCustomPass.Presets)
+                        menu.AddItem(new GUIContent(NewPassMenu + option.label), false, () =>
+                        {
+                            var graph = node.owner;
+                            if (graph?.owner == null || graph.GetNodeFromId(node.objectId) != node ||
+                                WhimCustomPass.Target(graph) != target) return;
+                            graph.owner.RegisterCompleteObjectUndo("Add Custom Pass Input");
+                            var pass = WhimCustomPass.Add(target.customPasses, preset: option.value);
+                            node.AddPass(pass);
+                            added(pass);
+                        });
+                }
                 menu.ShowAsContext();
             })
             {
@@ -47,7 +64,7 @@ namespace DCFApixels.WhimShader
                 ReferenceEquals(Graph.GetNodeFromId(input.owner.objectId), input.owner) &&
                 ReferenceEquals(input.owner.FindInputSlot<MaterialSlot>(input.id), input);
             if (!Current() || !Numeric(input) || input is IMaterialSlotSupportsLiteralMode { LiteralMode: true } ||
-                port.userData is WhimShaderSwitcherView) return false;
+                input.owner is WhimShaderRerouteNode) return false;
 
             if (input is WhimPassInputSlot && input.owner is WhimShaderPassSwitchNode node)
             {
@@ -61,12 +78,12 @@ namespace DCFApixels.WhimShader
                     if (assigned != null && (assigned != row || row.Only(flag))) status |= DropdownMenuAction.Status.Disabled;
                     menu.InsertAction(index++, "Passes/" + flag.Label, _ =>
                     {
-                        if (Current()) EditSwitcher("Change Passes", () => node.Toggle(row, flag));
+                        if (Current()) EditGraphStructure("Change Passes", () => node.Toggle(row, flag));
                     }, _ => status);
                 }
                 menu.InsertAction(index, "Remove Pass Input", _ =>
                 {
-                    if (Current()) EditSwitcher("Remove Pass Input", () => node.Remove(row));
+                    if (Current()) EditGraphStructure("Remove Pass Input", () => node.Remove(row));
                 });
                 return true;
             }
@@ -76,16 +93,45 @@ namespace DCFApixels.WhimShader
             InsertPassActions(menu, flag =>
             {
                 if (!Current() || !CanInsertPassSwitch(input)) return;
-                EditSwitcher("Insert Pass Switch", () => InsertPassSwitch(Graph, input, flag, anchor));
-            }, Graph);
+                EditGraphStructure("Insert Pass Switch", () => InsertPassSwitch(Graph, input, flag, anchor));
+            }, Graph, preset =>
+            {
+                if (!Current() || !CanInsertPassSwitch(input)) return;
+                EditGraphStructure("Insert Custom Pass Switch", () =>
+                {
+                    var pass = InsertCustomPass(Graph, input, preset, anchor);
+                    if (pass != null) CustomPassAdded(pass);
+                });
+            });
             return true;
         }
 
-        internal static void InsertPassActions(DropdownMenu menu, Action<WhimShaderPassSwitchNode.Choice> insert, GraphData graph = null)
+        void CustomPassAdded(WhimCustomPass pass)
+        {
+            settingsPanel?.Q<WhimCustomPassSettings>()?.RevealPass(pass);
+            OnCustomPassChanged();
+        }
+
+        internal static WhimCustomPass InsertCustomPass(GraphData graph, MaterialSlot input,
+            WhimCustomPass.Preset preset, Vector2 anchor)
+        {
+            var target = WhimCustomPass.Target(graph);
+            if (target == null || !CanInsertPassSwitch(input)) return null;
+            var pass = WhimCustomPass.Add(target.customPasses, preset: preset);
+            if (InsertPassSwitch(graph, input, pass, anchor) != null) return pass;
+            target.customPasses.Remove(pass);
+            return null;
+        }
+
+        internal static void InsertPassActions(DropdownMenu menu, Action<WhimShaderPassSwitchNode.Choice> insert,
+            GraphData graph = null, Action<WhimCustomPass.Preset> create = null)
         {
             int index = 0;
             foreach (var flag in WhimShaderPassSwitchNode.Choices(graph))
                 menu.InsertAction(index++, "Insert Pass Switch/" + flag.Label, _ => insert(flag));
+            if (create != null && WhimCustomPass.Target(graph) != null)
+                foreach (var option in WhimCustomPass.Presets)
+                    menu.InsertAction(index++, "Insert Pass Switch/" + NewPassMenu + option.label, _ => create(option.value));
         }
 
         static bool CanInsertPassSwitch(MaterialSlot input) => input.isConnected
@@ -143,7 +189,10 @@ namespace DCFApixels.WhimShader
             Place(node, 260);
             if (graph.Connect(source.slotReference, node.GetSlotReference(WhimShaderPassSwitchNode.Default)) != null &&
                 graph.Connect(node.GetSlotReference(WhimShaderPassSwitchNode.Output), dest) != null)
+            {
+                if (flag.custom != null) flag.custom.followName = false;
                 return node;
+            }
 
             graph.RemoveNode(node);
             if (binding != null) graph.RemoveNode(binding);

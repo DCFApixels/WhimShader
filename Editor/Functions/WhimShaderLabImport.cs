@@ -99,7 +99,7 @@ namespace DCFApixels.WhimShader
             WhimShaderArrangement.Arrange(graph, moving, all: true);
             Validate();
             checkpoint?.Invoke();
-            var generated = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+            var generated = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                 "WhimShader/UnlitImport", true).generatedShader;
             if (string.IsNullOrWhiteSpace(generated)) throw new FormatException("ShaderLab generation failed.");
             Validate();

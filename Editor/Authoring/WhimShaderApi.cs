@@ -257,8 +257,9 @@ namespace DCFApixels.WhimShader
         }
         static void Connect(GraphData graph, MaterialSlot source, MaterialSlot destination)
         {
-            Require(source.IsCompatibleWith(destination), "Incompatible ports: " + source.owner.name + "." + source.RawDisplayName() + " -> " + destination.owner.name + "." + destination.RawDisplayName());
+            Require(WhimShaderRerouteNode.CanConnect(source, destination), "Incompatible ports: " + source.owner.name + "." + source.RawDisplayName() + " -> " + destination.owner.name + "." + destination.RawDisplayName());
             Require(WhimShaderStages.Compatible(source, destination), "Connection crosses incompatible vertex/fragment stages.");
+            WhimShaderRerouteNode.BindTypes(ref source, ref destination);
             Require(graph.Connect(source.slotReference, destination.slotReference) != null, "Connection would create a cycle or is invalid.");
         }
         static void Input(GraphData graph, MaterialSlot port, JToken value)

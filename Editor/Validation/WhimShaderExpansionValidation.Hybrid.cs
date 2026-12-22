@@ -32,7 +32,7 @@ namespace DCFApixels.WhimShader
                     graph.GetNodes<SaturateNode>().Single().GetInputNodeFromSlot(0) == add,
                     "One loop preserves both accumulators between native operations");
                 guard.Check();
-                var shader = WhimShaderSwitcherNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                var shader = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                     "WhimShader/ExpandedLoop", true).generatedShader;
                 check(shader.Contains("x += In;") && shader.Contains("Unity_Saturate"), "Mixed ShaderLab contains the loop and native math");
                 try { UnityEngine.Object.DestroyImmediate(WhimShaderExpansion.Prepare(node).owner); }

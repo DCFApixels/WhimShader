@@ -35,7 +35,7 @@ namespace DCFApixels.WhimShader
             portSnapper = new WhimShaderConnectedPortSnapper(editor.graphView);
             editor.graphView.AddManipulator(portSnapper);
             editor.graphView.RegisterCallback<MouseDownEvent>(OnWireMouseDown, TrickleDown.TrickleDown);
-            BindSwitcher();
+            BindReroute();
             editor.graphView.RegisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
             editor.graphView.nodeCreationRequest = request => OpenCreateNode(request);
             editor.graphView.RegisterCallback<DragUpdatedEvent>(evt =>
@@ -66,6 +66,8 @@ namespace DCFApixels.WhimShader
             foreach (var entry in provider.currentNodeEntries)
             {
                 if (entry.node.GetType() == typeof(CustomFunctionNode)) continue;
+                // A connected search exposes one typed shortcut instead of a duplicate leaf in Utility.
+                if (entry.node is WhimShaderRerouteNode && provider.connectedPort != null) continue;
                 WhimShaderStages.Prepare(entry.node);
                 if (entry.compatibleSlotId >= 0 && provider.connectedPort?.slot is { } connected &&
                     !WhimShaderStages.Compatible(connected, entry.node.FindSlot<MaterialSlot>(entry.compatibleSlotId))) continue;
@@ -186,7 +188,7 @@ namespace DCFApixels.WhimShader
                 ColorNode => "ColorWheel",
                 SampleGradient => "SampleGradientAtT",
                 DropdownNode => "Dropdown",
-                WhimShaderSwitcherNode => "Switcher",
+                WhimShaderRerouteNode => "Switcher",
                 WhimShaderPassSwitchNode => "Switch",
                 KeywordNode => "Keyword",
                 BlockNode block when block.isCustomBlock => "CustomInterpolator",
@@ -220,7 +222,13 @@ namespace DCFApixels.WhimShader
         {
             if (!Editable || choice is not CatalogChoice candidate) return false;
             AbstractMaterialNode node;
-            if (candidate.valueFromInput)
+            if (candidate.entry.node is WhimShaderRerouteNode && connectedPort?.slot is { } port)
+            {
+                if (!WhimShaderRerouteNode.Supports(port) || port.owner?.owner != Graph) return false;
+                node = WhimShaderRerouteNode.ForPort(port);
+                position -= new Vector2(24, 12);
+            }
+            else if (candidate.valueFromInput)
             {
                 if (!CurrentInput(connectedPort)) return false;
                 node = InputProperty(connectedPort.slot)?.ToConcreteNode();
@@ -233,8 +241,14 @@ namespace DCFApixels.WhimShader
             }
             else node = CopyCatalogNode(catalogProvider, candidate.entry.node);
             WhimShaderStages.Prepare(node);
-            if (connectedPort?.slot is { } connected && candidate.entry.compatibleSlotId >= 0 &&
-                !WhimShaderStages.Compatible(connected, node.FindSlot<MaterialSlot>(candidate.entry.compatibleSlotId))) return false;
+            if (connectedPort?.slot is { } connected && candidate.entry.compatibleSlotId >= 0)
+            {
+                var portSlot = node.FindSlot<MaterialSlot>(candidate.entry.compatibleSlotId);
+                if (!WhimShaderStages.Compatible(connected, portSlot)) return false;
+                if (connected.owner is WhimShaderRerouteNode && node is not WhimShaderRerouteNode &&
+                    !WhimShaderRerouteNode.CanConnect(connected.isOutputSlot ? connected : portSlot,
+                        connected.isOutputSlot ? portSlot : connected)) return false;
+            }
             graphObject.RegisterCompleteObjectUndo("Create " + candidate.entry.node.name);
             if (node is BlockNode block)
             {
@@ -246,6 +260,7 @@ namespace DCFApixels.WhimShader
                 Graph.AddBlock(block, context.contextData, context.contextData.blocks.Count);
                 return true;
             }
+            if (node is WhimShaderRerouteNode route) pendingReroute = route;
             var draw = node.drawState; draw.position = new Rect(position, Vector2.zero); node.drawState = draw;
             Graph.AddNode(node);
             if (connectedPort?.slot != null && candidate.entry.compatibleSlotId >= 0)
@@ -283,6 +298,17 @@ namespace DCFApixels.WhimShader
                 tree = ToSearchTree(CatalogEntries(catalogProvider, Graph));
             }
             if (CurrentInput(connectedPort)) AddInputValueChoice(tree, connectedPort.slot);
+            if (connectedPort?.slot is { } source && WhimShaderRerouteNode.Supports(source))
+            {
+                var route = WhimShaderRerouteNode.ForPort(source);
+                var other = source.isOutputSlot ? route.In : route.Out;
+                if (other.IsCompatibleWith(source) && WhimShaderStages.Compatible(source, other))
+                    tree.Insert(1, new SearchTreeEntry(new GUIContent("Reroute")) {
+                        level = 1, userData = new CatalogChoice { entry = new NodeEntry {
+                            title = new[] { "Utility", "Reroute" }, node = route, compatibleSlotId = other.id
+                        }}
+                    });
+            }
             var root = BuildCatalogMenu(tree, null, out _);
             // Only share item definitions. Navigation, search and drop state are per popup.
             if (reusable) nodePalette.menu = root;
@@ -326,7 +352,8 @@ namespace DCFApixels.WhimShader
                 var item = new WhimShaderSearchDropdown.Item(entry.content.text, entry is SearchTreeGroupEntry, entry) {
                     makeIcon = () => { var preview = new ShaderGraphCatalogPreview(); preview.Bind(appearance); return preview; },
                     accentColor = appearance.color, searchAlias = (entry.userData as CatalogChoice)?.aliases,
-                    highlighted = entry.userData is CatalogChoice { valueFromInput: true }
+                    highlighted = entry.userData is CatalogChoice { valueFromInput: true } ||
+                        entry.level == 1 && entry.userData is CatalogChoice { entry: { node: WhimShaderRerouteNode } }
                 };
                 if (previous != null && entry.userData is CatalogChoice candidate && MatchesReplacement(previous, candidate.entry.node))
                 {
@@ -359,12 +386,18 @@ namespace DCFApixels.WhimShader
         internal bool ConnectPorts(MaterialSlot a, MaterialSlot b)
         {
             if (Graph == null || a?.owner?.owner != Graph || b?.owner?.owner != Graph ||
-                !a.IsCompatibleWith(b) || !WhimShaderStages.Compatible(a, b)) return false;
+                a.isInputSlot == b.isInputSlot) return false;
             var output = a.isOutputSlot ? a : b;
             var input = a.isInputSlot ? a : b;
+            if (!WhimShaderRerouteNode.CanConnect(output, input)) return false;
             bool connected = false;
-            void Connect() => connected = Graph.Connect(output.slotReference, input.slotReference) != null;
-            if (input.owner is WhimShaderSwitcherNode) EditSwitcher("Connect Switcher Input", Connect);
+            void Connect()
+            {
+                WhimShaderRerouteNode.BindTypes(ref output, ref input);
+                connected = Graph.Connect(output.slotReference, input.slotReference) != null;
+            }
+            if (input.owner is WhimShaderRerouteNode || output.owner is WhimShaderRerouteNode)
+                EditGraphStructure("Connect Reroute", Connect);
             else EditTopology("Connect Edge", Connect);
             return connected;
         }
@@ -376,22 +409,24 @@ namespace DCFApixels.WhimShader
             public void OnDropOutsidePort(UnityEditor.Experimental.GraphView.Edge edge, Vector2 position)
             {
                 var dragged = edge.output?.edgeConnector?.edgeDragHelper.draggedPort ?? edge.input?.edgeConnector?.edgeDragHelper.draggedPort;
-                var source = dragged as ShaderPort ?? edge.output as ShaderPort ?? window.switcherDrag;
-                if (source?.direction == Direction.Output && window.DropSwitcher(source, position)) return;
+                var source = dragged as ShaderPort ?? edge.output as ShaderPort ?? window.rerouteDrag;
+                if (source?.direction == Direction.Output && window.DropReroute(source, position)) return;
                 if (dragged is not ShaderPort port || port.slot == null || window.editor == null) return;
                 // SG 17.7 can classify a valid second use of a shared branch as an
                 // outside drop because its port highlighter intersects both directions.
                 var hit = window.rootVisualElement.panel?.Pick(position);
                 var target = hit as ShaderPort ?? hit?.GetFirstAncestorOfType<ShaderPort>();
-                if (target != null && target != port && target.enabledInHierarchy &&
-                    window.ConnectPorts(port.slot, target.slot)) return;
+                if (target != null && target != port && target.enabledInHierarchy)
+                {
+                    if (window.ConnectPorts(port.slot, target.slot) ||
+                        target.slot.owner is WhimShaderRerouteNode || port.slot.owner is WhimShaderRerouteNode) return;
+                }
                 window.OpenCreateNode(new NodeCreationContext { screenMousePosition = position + window.position.position }, port);
             }
             public void OnDrop(GraphView view, UnityEditor.Experimental.GraphView.Edge edge)
             {
                 if (edge.output is ShaderPort output &&
-                    (edge.input?.userData is WhimShaderSwitcherView || window.switcherDrag == output) &&
-                    window.DropSwitcher(output, edge.candidatePosition, edge.input)) return;
+                    window.DropReroute(output, edge.candidatePosition)) return;
                 window.ConnectPorts(edge.output.GetSlot(), edge.input.GetSlot());
             }
         }
