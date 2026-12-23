@@ -382,6 +382,13 @@ namespace DCFApixels.WhimShader
             Require(!graph.isSubGraph, "Sub Graph outputs are addressed through their output node.");
             var context = stage == "vertex" ? graph.vertexContext : graph.fragmentContext;
             var block = context.blocks.Select(b => b.value).FirstOrDefault(b => Normalize(b.descriptor.displayName) == Normalize(name) || Normalize(b.descriptor.name) == Normalize(name));
+            if (block == null)
+            {
+                var descriptor = WhimSurfaceSubTarget.SupportedBlocks.FirstOrDefault(d =>
+                    d.shaderStage == context.shaderStage &&
+                    (Normalize(d.displayName) == Normalize(name) || Normalize(d.name) == Normalize(name)));
+                if (descriptor != null) block = WhimSurfaceSubTarget.EnsureBlock(graph, descriptor);
+            }
             Require(block != null, "Unknown " + stage + " output '" + name + "'. Available: " + string.Join(", ", context.blocks.Select(b => b.value.descriptor.displayName)));
             return block.FindInputSlot<MaterialSlot>(0);
         }

@@ -65,6 +65,7 @@ namespace DCFApixels.WhimShader
             root.style.flexGrow = 1;
             root.style.minHeight = 0;
             root.AddToClassList("whimshader-urp-settings");
+            bool wasClipping = target.alphaClip;
             var surface = new VisualElement();
             root.Add(surface);
             Rebuild();
@@ -87,7 +88,8 @@ namespace DCFApixels.WhimShader
             void Change()
             {
                 target.customEditorGUI = WhimShaderMaterialGUI.CustomEditorName;
-                graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
+                WhimSurfaceSubTarget.SyncOutputs(graph, wasClipping);
+                wasClipping = target.alphaClip;
                 changed?.Invoke();
                 // Native fields conditionally appear when surface options change.
                 root.schedule.Execute(Rebuild);

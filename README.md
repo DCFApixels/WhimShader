@@ -105,13 +105,21 @@ The index covers imported `.hlsl` files up to 8 MiB in Assets and non-Unity pack
 
 ## Lighting and stages
 
-The Fragment output accepts **Color, Alpha and Alpha Clip Threshold**. Connect **Unity PBR** to Color for URP lighting, or supply a color directly for an unlit result. Lighting is an ordinary node, so additional color/math operations can follow it.
+New main graphs start with **Vertex → Position** and **Fragment → Color, Alpha**. Use the **+** buttons or right-click a stack to add supported outputs. Vertex offers **Normal**, **Tangent** and **Motion Vector**. Adding Motion Vector enables custom motion vectors. Fragment groups optional outputs under **Depth Normals** and **Lightmapping**. Enabling **Alpha Clipping** adds **Alpha Clip Threshold**. Disabling it removes an unused default and keeps edited values and wires. Existing graph outputs stay in place.
+
+Connect **Unity PBR** to Color for URP lighting, or supply a color directly for an unlit result. Lighting is an ordinary node, so additional color/math operations can follow it.
 
 **Scene Lighting** exposes main-light direction/color/attenuation, additional-light diffuse contribution, baked GI, vertex lighting, shadow mask and ambient-occlusion terms. Availability still depends on the URP renderer and its enabled features. Unity PBR follows URP's light loops and BRDF.
 
 In world space, **Scene Lighting → Main Direction** points from the surface toward the light, as expected by a diffuse dot product. **Main Light Direction** follows the incoming ray in the opposite direction. Preview lighting uses Shader Graph's key light and the direction from each surface point toward the camera. Node previews approximate the BRDF. The exported shader uses the scene lights and URP shading.
 
-Vertex Position, Normal and Tangent use the same graph. A shared branch is evaluated in each stage that consumes it. Fragment-only dependencies are validated transitively; use a native custom interpolator when a vertex-computed value must be passed to Fragment.
+### Vertex To Fragment
+
+A shared branch normally runs in each stage that uses it. In a main graph, add **Utility → Vertex To Fragment** or right-click a compatible numeric wire and choose **Insert Vertex To Fragment**. Only that wire changes. Its upstream branch runs per vertex and the rasterizer passes the result to Fragment. WhimShader creates the native interpolator during generation. The graph keeps a single visible node.
+
+For example, connect **UV → Tiling And Offset → Vertex To Fragment → Sample Texture 2D**. The UV transform runs per vertex and the texture sample stays in Fragment. Float and Vector2–4 inputs set the output width automatically. Fragment-only operations such as DDX and Unity PBR cannot feed the input. Use Pass Switch downstream to restrict the transfer to specific passes.
+
+**Linear** applies perspective correction. **No Perspective** interpolates in screen space. **No Interpolation** gives the whole triangle a single vertex value. Nonlinear functions may look different on coarse meshes. Individual node previews show the input directly. Use the final 3D preview to see interpolation across triangles. The number of interpolators available depends on the target platform.
 
 The target is forward-only, including when used in a deferred renderer. It emits shadow, depth, depth-normal, motion-vector, meta, scene-selection and picking passes where applicable. Optional **Baked Albedo / Baked Emission** inputs describe lightmapping separately from the final lit Color; **Normal (World) / Smoothness** describe the depth-normal output. A PBR result is not treated as an albedo for baking.
 

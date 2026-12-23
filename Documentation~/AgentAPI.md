@@ -35,13 +35,13 @@ The folder must exist. Create saves a new `.whimshader`, never overwrites, and s
 
 Node keys are persistent aliases, retained across save/reopen and Undo/Redo. Forward references are allowed. Full catalog paths disambiguate names; exact node names precede search synonyms. `vertex` and `fragment` are reserved.
 
-Use `dryRun:true` to validate a create request without writing a file. A create request with just `save:false` is rejected. A compatible source may feed both stages. A fragment-only dependency such as DDX or Rounded Polygon cannot drive Vertex, even through an intermediate node. Enum settings take defined numeric values.
+Use `dryRun:true` to validate a create request without writing a file. A create request with just `save:false` is rejected. A compatible source may feed both stages. A fragment-only dependency such as DDX or Rounded Polygon cannot drive Vertex, even through an intermediate node. Enum settings take defined numeric values. In a main graph, use `Utility/Vertex To Fragment` with ports `In` and `Out` to interpolate a vertex calculation on a fragment path. Its `interpolation` setting accepts 0 (Linear), 1 (No Perspective) or 2 (No Interpolation).
 
 After a rename, use Sessions to resolve the current path. Saving an open graph checks the last observed on-disk revision in addition to the in-memory `expectedRevision`. If the file was externally edited, replaced or removed, preserve local work with Save As or reopen the intended version before retrying.
 
 Connections use `"alias.Port"`; `"alias"` suffices for a single-output node. Inputs also accept numbers, vector arrays, booleans or `{"asset":"Assets/Texture.png"}`. Missing inputs retain native defaults, including automatic UV/position bindings. A literal disconnects the input before assigning its default; `null` disconnects and preserves its saved default. Normal Shader Graph dimension conversions and stage constraints apply.
 
-Alternatively: `"edges":[["uv.Out","noise.UV"],["colored.Out","fragment.Color"]]`. `vertex.Position`, `vertex.Normal`, `vertex.Tangent` and active fragment blocks address output contexts. Inspection uses the same endpoint names.
+Alternatively: `"edges":[["uv.Out","noise.UV"],["colored.Out","fragment.Color"]]`. `vertex.Position`, `vertex.Normal`, `vertex.Tangent` and fragment blocks address output contexts. Assigning a supported optional output creates it on demand. Inspection uses the same endpoint names.
 
 ## Read and patch economically
 

@@ -258,11 +258,30 @@ namespace DCFApixels.WhimShader
         }
 
         internal static Generator Generate(GraphData graph, AbstractMaterialNode root, GenerationMode mode,
-            string name, bool humanReadable = false)
+            string name, bool humanReadable = false, WhimPassPreview preview = default)
         {
-            using var scope = new ActiveInputs(graph);
-            using var passes = WhimShaderPassSwitchNode.Generation.Begin(graph, mode);
-            return new Generator(graph, root, mode, name, humanReadable: humanReadable);
+            GraphData copy = null;
+            try
+            {
+                if (root == null && graph.GetNodes<WhimVertexToFragmentNode>().Any(n =>
+                    n.FindInputSlot<MaterialSlot>(WhimVertexToFragmentNode.Input).isConnected &&
+                    n.FindOutputSlot<MaterialSlot>(WhimVertexToFragmentNode.Output).isConnected))
+                {
+                    graph = copy = WhimShaderApi.Clone(graph);
+                    WhimVertexToFragmentNode.Lower(graph);
+                    if (preview.Id != null)
+                        preview = new WhimPassPreview(WhimCustomPass.Target(graph).customPasses, preview.Id);
+                }
+                using var scope = new ActiveInputs(graph);
+                using var passes = preview.Id == null ? WhimShaderPassSwitchNode.Generation.Begin(graph, mode) :
+                    new WhimShaderPassSwitchNode.Generation(graph.GetNodes<WhimShaderPassSwitchNode>(),
+                        WhimCustomPass.Target(graph), preview);
+                return new Generator(graph, root, mode, name, humanReadable: humanReadable);
+            }
+            finally
+            {
+                if (copy != null) UnityEngine.Object.DestroyImmediate(copy.owner);
+            }
         }
 
         // Shader Graph 17.7 walks non-virtual GetInputSlots in both Generator

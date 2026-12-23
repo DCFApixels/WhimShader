@@ -21,6 +21,7 @@ namespace DCFApixels.WhimShader
         internal ValidationMemoryGuard validationGuard;
         readonly HashSet<WhimShaderRerouteNode> reroutes = new();
         readonly HashSet<WhimShaderPassSwitchNode> passSwitches = new();
+        int vertexTransfers;
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
         readonly GraphData graph;
@@ -237,6 +238,7 @@ namespace DCFApixels.WhimShader
                 if (!watched.Add(node)) return;
                 if (node is WhimShaderRerouteNode sw) reroutes.Add(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
+                if (node is WhimVertexToFragmentNode) vertexTransfers++;
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
             }
@@ -247,6 +249,7 @@ namespace DCFApixels.WhimShader
                 directNodes.Remove(node);
                 if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
+                if (node is WhimVertexToFragmentNode) vertexTransfers--;
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
                 StructureChanged(node);
@@ -807,10 +810,16 @@ namespace DCFApixels.WhimShader
             string source;
             using (WhimShaderPerformance.MeasureStage(graph, Stage.Generate))
             {
-                using var activeInputs = reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes);
-                using var passes = PreviewGeneration(entry);
-                var generated = new Generator(graph, root, GenerationMode.Preview,
-                    "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final"), humanReadable: adapt);
+                var name = "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final");
+                Generator generated;
+                if (root == null && vertexTransfers > 0)
+                    generated = WhimShaderRerouteNode.Generate(graph, null, GenerationMode.Preview, name, adapt, passPreview);
+                else
+                {
+                    using var activeInputs = reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes);
+                    using var passes = PreviewGeneration(entry);
+                    generated = new Generator(graph, root, GenerationMode.Preview, name, humanReadable: adapt);
+                }
                 source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, adapt ? slot.id : null);
                 if (entry.isFinal && root == null)
                 {
@@ -911,6 +920,7 @@ namespace DCFApixels.WhimShader
             watched.Clear();
             reroutes.Clear();
             passSwitches.Clear();
+            vertexTransfers = 0;
             if (presentation != null)
             {
                 presentation.PresentPreview = null;

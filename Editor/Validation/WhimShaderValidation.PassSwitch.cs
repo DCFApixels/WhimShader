@@ -32,6 +32,31 @@ namespace DCFApixels.WhimShader
             var owner = graph.owner;
             try
             {
+                if (graph.vertexContext.blocks.Count != 1 || graph.fragmentContext.blocks.Count != 2 ||
+                    !WhimShaderWindow.AvailableOutputs(graph.vertexContext).Select(e => e.title.Last()).ToHashSet()
+                        .SetEquals(new[] { "Normal", "Tangent", WhimSurfaceSubTarget.Motion.displayName }) ||
+                    WhimShaderWindow.AvailableOutputs(graph.fragmentContext).Count() != 5)
+                    throw new Exception("Compact output defaults or available blocks are incorrect.");
+                checks.Add("Compact Vertex and Fragment stacks and supported optional outputs");
+                var urp = graph.activeTargets.OfType<UniversalTarget>().Single();
+                var clip = BlockFields.SurfaceDescription.AlphaClipThreshold;
+                urp.alphaClip = true;
+                WhimSurfaceSubTarget.SyncOutputs(graph);
+                var threshold = graph.GetNodes<BlockNode>().Single(b => b.descriptor == clip);
+                urp.alphaClip = false;
+                WhimSurfaceSubTarget.SyncOutputs(graph, true);
+                if (graph.GetNodes<BlockNode>().Any(b => b.descriptor == clip))
+                    throw new Exception("Unused threshold remained after disabling clipping.");
+                urp.alphaClip = true;
+                WhimSurfaceSubTarget.SyncOutputs(graph);
+                threshold = graph.GetNodes<BlockNode>().Single(b => b.descriptor == clip);
+                threshold.FindInputSlot<Vector1MaterialSlot>(0).value = .375f;
+                urp.alphaClip = false;
+                WhimSurfaceSubTarget.SyncOutputs(graph, true);
+                if (graph.GetNodeFromId(threshold.objectId) != threshold)
+                    throw new Exception("Disabling clipping removed an edited threshold.");
+                graph.RemoveNode(threshold);
+                checks.Add("Alpha clipping adds its threshold, hides unused defaults and preserves edits");
                 // The node's own thumbnail runs a different generator path from
                 // the material. Reproduce adding a single empty pass on the canvas.
                 var loose = new WhimShaderPassSwitchNode();
@@ -81,6 +106,16 @@ namespace DCFApixels.WhimShader
                 // A second switch on Alpha must affect only the shadow silhouette,
                 // even though ShadowCaster and DepthOnly share their vertex input.
                 var mask = ConfigurePassAlpha(graph, true);
+                var wire = graph.GetEdges(mask.GetSlotReference(mask.Selected(2))).Single();
+                if (!WhimVertexToFragmentNode.CanInsert(wire) ||
+                    WhimVertexToFragmentNode.CanInsert(graph.GetEdges(vertex.GetSlotReference(0)).Single()))
+                    throw new Exception("Vertex To Fragment menu allowed the wrong stages.");
+                var bridge = WhimShaderWindow.InsertVertexToFragment(graph, wire, Vector2.zero);
+                if (bridge == null || bridge.GetInputNodeFromSlot(0) is not OneMinusNode ||
+                    mask.GetInputNodeFromSlot(mask.Selected(2)) != bridge ||
+                    mask.GetInputNodeFromSlot(mask.Selected(4)) is not UVNode ||
+                    bridge.FindOutputSlot<MaterialSlot>(1).concreteValueType != ConcreteSlotValueType.Vector4)
+                    throw new Exception("Vertex To Fragment lost a branch or its width.");
                 graph.ValidateGraph();
                 AssertNoGraphErrors(graph, "Pass Switch");
                 var after = MultiJson.Serialize(graph);
@@ -88,6 +123,9 @@ namespace DCFApixels.WhimShader
                 var source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                     "WhimShader/ValidationPassSwitch", humanReadable: true).generatedShader;
                 guard?.Check();
+                if (graph.GetNodes<CustomInterpolatorNode>().Any() || graph.vertexContext.blocks.Count != 1 ||
+                    graph.GetNodes<WhimVertexToFragmentNode>().Single() != bridge)
+                    throw new Exception("Generation leaked temporary interpolators.");
                 var expected = new Dictionary<string, string>
                 {
                     ["UniversalForwardOnly"] = "Sine", ["ShadowCaster"] = "Cosine", ["DepthOnly"] = "Cosine",
@@ -108,12 +146,15 @@ namespace DCFApixels.WhimShader
                             throw new Exception($"Pass Switch {mode} expected only {only}, mismatch for {marker}.");
                     if (pass.Contains("Unity_OneMinus_") != (mode == "ShadowCaster"))
                         throw new Exception($"Pass Switch {mode} selected the wrong alpha mask.");
+                    if (pass.Contains("IN.WhimVarying_") != (mode == "ShadowCaster"))
+                        throw new Exception("Unexpected Vertex To Fragment read in " + mode);
                     found.Add(mode, modes[i].Groups[1].Value);
                 }
                 if (found.Count != expected.Count)
                     throw new Exception("Missing pass: " + string.Join(", ", expected.Keys.Except(found.Keys)));
                 AssertNoGraphErrors(graph, "Per-pass source generation");
                 checks.Add("Pass Switch isolates all eight standard URP passes in generated ShaderLab");
+                checks.Add("Vertex To Fragment passes UV4 only through the shadow override and preserves fan-out");
                 checks.Add("Shadow Caster alone inverts Alpha, independently of the shared vertex override");
                 if (compiled != null) CompilePassSwitch(source, found, compiled, guard);
 
@@ -141,12 +182,13 @@ namespace DCFApixels.WhimShader
 
                 Restore(before);
                 var position = graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.VertexDescription.Position);
-                if (graph.GetNodes<WhimShaderPassSwitchNode>().Any() || position.GetInputNodeFromSlot(0) is not SineNode)
+                if (graph.GetNodes<WhimVertexToFragmentNode>().Any() || graph.GetNodes<WhimShaderPassSwitchNode>().Any() || position.GetInputNodeFromSlot(0) is not SineNode)
                     throw new Exception("Pass Switch undo did not restore the original connection.");
                 Restore(after);
                 var copy = graph.GetNodes<WhimShaderPassSwitchNode>().Single(n => n.objectId == node.objectId);
                 var maskCopy = graph.GetNodes<WhimShaderPassSwitchNode>().Single(n => n.objectId == mask.objectId);
-                if (maskCopy.GetInputNodeFromSlot(maskCopy.Selected(2)) is not OneMinusNode ||
+                if (maskCopy.GetInputNodeFromSlot(maskCopy.Selected(2)) is not WhimVertexToFragmentNode restored ||
+                    restored.objectId != bridge.objectId || restored.GetInputNodeFromSlot(0) is not OneMinusNode ||
                     maskCopy.GetInputNodeFromSlot(maskCopy.Selected(4)) is not UVNode ||
                     graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.Alpha).GetInputNodeFromSlot(0) != maskCopy)
                     throw new Exception("Pass Switch redo lost the shadow alpha override.");
@@ -197,6 +239,7 @@ namespace DCFApixels.WhimShader
         {
             graph.activeTargets.OfType<UniversalTarget>().Single().alphaClip = true;
             var alpha = graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.Alpha);
+            WhimSurfaceSubTarget.SyncOutputs(graph);
             graph.GetNodes<BlockNode>().Single(n => n.descriptor == BlockFields.SurfaceDescription.AlphaClipThreshold)
                 .FindInputSlot<Vector1MaterialSlot>(0).value = .5f;
             var uv = new UVNode();

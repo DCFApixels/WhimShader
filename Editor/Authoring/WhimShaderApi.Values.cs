@@ -86,6 +86,7 @@ namespace DCFApixels.WhimShader
         // including fields with different domains on different nodes.
         static Type SettingEnum(AbstractMaterialNode node, string field) => field switch
         {
+            "interpolation" when node is WhimVertexToFragmentNode => typeof(BlockNode.CustomInterpolationType),
             "m_Space" or "m_InputSpace" or "m_NormalOutputSpace" => typeof(CoordinateSpace),
             "m_HueMode" => typeof(HueMode),
             "m_BlendMode" when node is NormalBlendNode => typeof(NormalBlendMode),
@@ -288,13 +289,14 @@ namespace DCFApixels.WhimShader
         {
             Keys(settings, "surface", "blend", "alphaClip", "castShadows", "receiveShadows", "materialOverride");
             var target = graph.activeTargets.OfType<UniversalTarget>().Single();
+            bool wasClipping = target.alphaClip;
             if (settings["surface"] != null) target.surfaceType = EnumValue<UnityEditor.Rendering.Universal.ShaderGraph.SurfaceType>(settings["surface"]);
             if (settings["blend"] != null) target.alphaMode = EnumValue<UnityEditor.Rendering.Universal.ShaderGraph.AlphaMode>(settings["blend"]);
             if (settings["alphaClip"] != null) target.alphaClip = (bool)settings["alphaClip"];
             if (settings["castShadows"] != null) target.castShadows = (bool)settings["castShadows"];
             if (settings["receiveShadows"] != null) target.receiveShadows = (bool)settings["receiveShadows"];
             if (settings["materialOverride"] != null) target.allowMaterialOverride = (bool)settings["materialOverride"];
-            graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
+            WhimSurfaceSubTarget.SyncOutputs(graph, wasClipping);
         }
         static void Function(AbstractMaterialNode node, JObject function)
         {

@@ -46,16 +46,64 @@ namespace DCFApixels.WhimShader
 
         internal static readonly BlockFieldDescriptor[] InitialBlocks =
         {
-            BlockFields.VertexDescription.Position, BlockFields.VertexDescription.Normal,
-            BlockFields.VertexDescription.Tangent, WhimSurfaceBlocks.Color,
-            BlockFields.SurfaceDescription.Alpha, BlockFields.SurfaceDescription.AlphaClipThreshold,
+            BlockFields.VertexDescription.Position, WhimSurfaceBlocks.Color,
+            BlockFields.SurfaceDescription.Alpha,
         };
 
         static readonly BlockFieldDescriptor[] OptionalBlocks =
         {
+            BlockFields.VertexDescription.Normal, BlockFields.VertexDescription.Tangent,
+            BlockFields.SurfaceDescription.AlphaClipThreshold,
             BlockFields.SurfaceDescription.NormalWS, BlockFields.SurfaceDescription.Smoothness,
             WhimSurfaceBlocks.BakedAlbedo, WhimSurfaceBlocks.BakedEmission,
         };
+
+        internal static readonly BlockFieldDescriptor Motion = UniversalBlockFields.VertexDescription.MotionVector;
+        internal static IEnumerable<BlockFieldDescriptor> SupportedBlocks =>
+            InitialBlocks.Concat(OptionalBlocks).Append(Motion);
+
+        internal static string[] BlockPath(BlockFieldDescriptor block)
+        {
+            if (block == WhimSurfaceBlocks.BakedAlbedo || block == WhimSurfaceBlocks.BakedEmission)
+                return new[] { "Lightmapping", block.displayName };
+            if (block == BlockFields.SurfaceDescription.NormalWS || block == BlockFields.SurfaceDescription.Smoothness)
+                return new[] { "Depth Normals", block.displayName };
+            return new[] { block.displayName };
+        }
+
+        internal static void PrepareBlock(GraphData graph, BlockFieldDescriptor descriptor)
+        {
+            if (descriptor == Motion)
+                graph.activeTargets.OfType<UniversalTarget>().Single().additionalMotionVectorMode = AdditionalMotionVectorMode.Custom;
+        }
+
+        internal static BlockNode EnsureBlock(GraphData graph, BlockFieldDescriptor descriptor)
+        {
+            var context = descriptor.shaderStage == ShaderStage.Vertex ? graph.vertexContext : graph.fragmentContext;
+            var block = context.blocks.Select(b => b.value).FirstOrDefault(b => b.descriptor == descriptor);
+            if (block != null) return block;
+            PrepareBlock(graph, descriptor);
+            block = new BlockNode();
+            block.Init(descriptor);
+            graph.AddBlock(block, context, -1);
+            return block;
+        }
+
+        internal static void SyncOutputs(GraphData graph, bool wasClipping = false)
+        {
+            var urp = graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault();
+            if (urp?.activeSubTarget is not WhimSurfaceSubTarget) return;
+            var threshold = BlockFields.SurfaceDescription.AlphaClipThreshold;
+            if (urp.alphaClip) EnsureBlock(graph, threshold);
+            else if (wasClipping)
+            {
+                var block = graph.fragmentContext.blocks.Select(b => b.value).FirstOrDefault(b => b.descriptor == threshold);
+                var slot = block?.FindInputSlot<MaterialSlot>(0);
+                if (slot?.IsUsingDefaultValue() == true) graph.RemoveNode(block);
+            }
+            if (urp.additionalMotionVectorMode == AdditionalMotionVectorMode.Custom) EnsureBlock(graph, Motion);
+            graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
+        }
 
         public WhimSurfaceSubTarget() { displayName = "Whim Surface"; }
         public override int latestVersion => 1;
@@ -217,11 +265,13 @@ namespace DCFApixels.WhimShader
             context.activeBlocks.Remove(BlockFields.SurfaceDescription.BaseColor);
             context.AddBlock(WhimSurfaceBlocks.Color);
             context.AddBlock(BlockFields.SurfaceDescription.Alpha);
-            context.AddBlock(BlockFields.SurfaceDescription.AlphaClipThreshold);
-            // Do not let native auto-add populate optional blocks in the editor.
-            // During pass generation, still provide virtual defaults for required fields.
+            // URP pre-populates the vertex inputs. Only request their defaults during generation.
             foreach (var optional in OptionalBlocks)
-                context.AddBlock(optional, context.pass.HasValue || context.currentBlocks.Contains(optional));
+            {
+                context.activeBlocks.Remove(optional);
+                context.AddBlock(optional, context.pass.HasValue || context.currentBlocks.Contains(optional) ||
+                    (optional == BlockFields.SurfaceDescription.AlphaClipThreshold && target.alphaClip));
+            }
             context.AddBlock(UniversalBlockFields.VertexDescription.MotionVector,
                 target.additionalMotionVectorMode == AdditionalMotionVectorMode.Custom);
         }

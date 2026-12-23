@@ -284,7 +284,7 @@ namespace DCFApixels.WhimShader
             if (threshold != null)
             {
                 graph.activeTargets.OfType<UniversalTarget>().Single().alphaClip = true;
-                graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
+                WhimSurfaceSubTarget.SyncOutputs(graph);
                 body.Add("WSI_Threshold = " + threshold + ";");
                 stage.Output("WSI_Threshold", 1, Block(BlockFields.SurfaceDescription.AlphaClipThreshold));
                 report.converted.Add("Alpha Clipping · Alpha Clip Threshold");

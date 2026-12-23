@@ -69,6 +69,11 @@ namespace DCFApixels.WhimShader
             CreateGUI();
             await Tick();
             var canvas = editor.graphView;
+            var stacks = canvas.Query<ContextView>().ToList();
+            Verify(stacks.Count == 2 && stacks.All(s => s.Q<Button>("add-whim-output")?.worldBound.width > 0),
+                "Vertex and Fragment add buttons");
+            Verify(nodePalette.Entries().Any(e => e.userData is CatalogChoice { entry: { node: WhimVertexToFragmentNode } }),
+                "Vertex To Fragment in Nodes");
             void Command(VisualElement target, string name, Vector2 at)
             {
                 var menu = new DropdownMenu();
@@ -195,6 +200,18 @@ namespace DCFApixels.WhimShader
             canvas.deleteSelection("Delete", GraphView.AskUser.DontAskUser);
             await Tick();
             Verify(sink.GetInputNodeFromSlot(sinkPort.slot.id) == texture, "delete a chain and restore texture source");
+            var wireBefore = MultiJson.Serialize(graph);
+            Command(Port(0).connections.Single(), "Insert Vertex To Fragment", canvas.contentViewContainer.LocalToWorld(point));
+            await Tick();
+            var bridge = add.GetInputNodeFromSlot(0) as WhimVertexToFragmentNode;
+            Verify(bridge != null && bridge.GetInputNodeFromSlot(0) is WhimShaderRerouteNode &&
+                other.GetInputNodeFromSlot(0) == value && canvas.GetNodeByGuid(bridge.objectId) != null,
+                "Vertex To Fragment splits only the chosen wire");
+            var mode = canvas.GetNodeByGuid(bridge.objectId).Q<EnumField>();
+            Verify(mode?.value is BlockNode.CustomInterpolationType.Linear, "Vertex To Fragment Linear default");
+            mode.value = BlockNode.CustomInterpolationType.NoPerspective;
+            Verify(bridge.Interpolation == BlockNode.CustomInterpolationType.NoPerspective, "native interpolation selector");
+            var wireAfter = MultiJson.Serialize(graph);
             // Use SG's history action on a separate owner. Leave global Undo alone.
             var history = WhimShaderURP.CreateGraph();
             try
@@ -214,8 +231,27 @@ namespace DCFApixels.WhimShader
                 Restore(after, true);
                 Restore(before, false);
                 Restore(after, true);
+                foreach (var json in new[] { wireAfter, wireBefore, wireAfter })
+                {
+                    history.ClearChanges();
+                    var snapshot = new GraphData();
+                    MultiJson.Deserialize(snapshot, json);
+                    history.owner.graphDataStore.Dispatch(new HandleUndoRedoAction { newGraphData = snapshot });
+                    var upstream = history.GetNodes<AddNode>().Single().GetInputNodeFromSlot(0);
+                    Verify(json == wireBefore ? upstream is WhimShaderRerouteNode :
+                        upstream is WhimVertexToFragmentNode restored &&
+                        restored.Interpolation == BlockNode.CustomInterpolationType.NoPerspective &&
+                        restored.GetInputNodeFromSlot(0) is WhimShaderRerouteNode, "Vertex To Fragment Undo/Redo");
+                }
             }
             finally { DestroyImmediate(history.owner); }
+            var fragment = stacks.Single(s => s.contextData == graph.fragmentContext);
+            var emission = AvailableOutputs(fragment.contextData).Single(e =>
+                e.title.SequenceEqual(new[] { "Lightmapping", "Baked Emission" }));
+            Verify(CreateNodeChoice(new CatalogChoice { entry = emission }, Vector2.zero, fragment), "add optional output");
+            await Tick();
+            Verify(graph.fragmentContext.blocks.Any(b => b.value.descriptor == WhimSurfaceBlocks.BakedEmission) &&
+                !AvailableOutputs(fragment.contextData).Any(e => e.title.SequenceEqual(emission.title)), "optional output only once");
             Verify(previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0, "no preview rendering");
             return new { passed = true, checks };
         }

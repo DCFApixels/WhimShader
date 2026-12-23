@@ -36,6 +36,7 @@ namespace DCFApixels.WhimShader
             editor.graphView.AddManipulator(portSnapper);
             editor.graphView.RegisterCallback<MouseDownEvent>(OnWireMouseDown, TrickleDown.TrickleDown);
             BindReroute();
+            BindOutputMenus();
             editor.graphView.RegisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
             editor.graphView.nodeCreationRequest = request => OpenCreateNode(request);
             editor.graphView.RegisterCallback<DragUpdatedEvent>(evt =>
@@ -54,6 +55,38 @@ namespace DCFApixels.WhimShader
             return nodePalette;
         }
 
+        void BindOutputMenus()
+        {
+            if (Graph.isSubGraph) return;
+            foreach (var stack in editor.graphView.Query<ContextView>().ToList())
+            {
+                var header = stack.Q<Label>("headerLabel")?.parent;
+                if (header == null || header.Q("add-whim-output") != null) continue;
+                var add = new Button
+                {
+                    text = "+", name = "add-whim-output", tooltip = "Add " + stack.name + " Output",
+                    style = { position = Position.Absolute, right = 0, alignSelf = Align.Center,
+                        height = EditorGUIUtility.singleLineHeight }
+                };
+                add.clicked += () => OpenCreateNode(new NodeCreationContext {
+                    target = stack, screenMousePosition = position.position + add.worldBound.min + Vector2.up * add.worldBound.height
+                });
+                header.Add(add);
+            }
+        }
+
+        internal static IEnumerable<NodeEntry> AvailableOutputs(ContextData context)
+        {
+            foreach (var descriptor in WhimSurfaceSubTarget.SupportedBlocks)
+            {
+                if (descriptor.shaderStage != context.shaderStage ||
+                    context.blocks.Any(b => b.value.descriptor == descriptor)) continue;
+                var node = new BlockNode();
+                node.Init(descriptor);
+                yield return new NodeEntry { node = node, title = WhimSurfaceSubTarget.BlockPath(descriptor), compatibleSlotId = -1 };
+            }
+        }
+
         List<SearchTreeEntry> CreateNodeSearchTree()
         {
             catalogProvider.connectedPort = null; catalogProvider.target = null;
@@ -63,6 +96,11 @@ namespace DCFApixels.WhimShader
 
         internal static IEnumerable<NodeEntry> CatalogEntries(SearcherProvider provider, GraphData graph)
         {
+            if (provider.target is ContextView stack)
+            {
+                foreach (var entry in AvailableOutputs(stack.contextData)) yield return entry;
+                yield break;
+            }
             foreach (var entry in provider.currentNodeEntries)
             {
                 if (entry.node.GetType() == typeof(CustomFunctionNode)) continue;
@@ -73,9 +111,6 @@ namespace DCFApixels.WhimShader
                     !WhimShaderStages.Compatible(connected, entry.node.FindSlot<MaterialSlot>(entry.compatibleSlotId))) continue;
                 yield return entry;
             }
-
-            if (provider.target is ContextView)
-                yield break;
 
             var connectedSlot = provider.connectedPort?.slot;
             foreach (var item in FunctionEntries(new WhimShaderCustomFunctionNode(), new[] { "HLSL", "Custom Function" }))
@@ -184,7 +219,7 @@ namespace DCFApixels.WhimShader
             {
                 SubGraphNode => "SubGraph",
                 CustomFunctionNode => "CustomFunction",
-                CustomInterpolatorNode => "CustomInterpolator",
+                CustomInterpolatorNode or WhimVertexToFragmentNode => "CustomInterpolator",
                 ColorNode => "ColorWheel",
                 SampleGradient => "SampleGradientAtT",
                 DropdownNode => "Dropdown",
@@ -256,8 +291,10 @@ namespace DCFApixels.WhimShader
                 if (block.isCustomBlock)
                     block.customName = GraphUtil.SanitizeName(context.contextData.blocks.Select(b => b.value.descriptor.displayName), "{0}_{1}", block.descriptor.displayName);
                 else if (context.contextData.blocks.Any(b => b.value.name == block.name)) return true;
+                WhimSurfaceSubTarget.PrepareBlock(Graph, block.descriptor);
                 block.owner = Graph;
                 Graph.AddBlock(block, context.contextData, context.contextData.blocks.Count);
+                if (block.descriptor == WhimSurfaceSubTarget.Motion) RefreshSettingsPanel();
                 return true;
             }
             if (node is WhimShaderRerouteNode route) pendingReroute = route;
@@ -294,7 +331,7 @@ namespace DCFApixels.WhimShader
             }
             else
             {
-                catalogProvider.GenerateNodeEntries();
+                if (request.target is not ContextView) catalogProvider.GenerateNodeEntries();
                 tree = ToSearchTree(CatalogEntries(catalogProvider, Graph));
             }
             if (CurrentInput(connectedPort)) AddInputValueChoice(tree, connectedPort.slot);

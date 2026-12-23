@@ -37,6 +37,28 @@ namespace DCFApixels.WhimShader
             if (!CanReroute(edge)) return;
             var position = editor.graphView.contentViewContainer.WorldToLocal(evt.mousePosition);
             menu.InsertAction(0, "Add Reroute", _ => InsertReroute(edge, position));
+            if (WhimVertexToFragmentNode.CanInsert(edge))
+                menu.InsertAction(1, "Insert Vertex To Fragment", _ =>
+                {
+                    if (!Editable || !Graph.edges.Any(e => ReferenceEquals(e, edge)) ||
+                        !WhimVertexToFragmentNode.CanInsert(edge)) return;
+                    EditGraphStructure("Insert Vertex To Fragment", () => InsertVertexToFragment(Graph, edge, position));
+                });
+        }
+
+        internal static WhimVertexToFragmentNode InsertVertexToFragment(GraphData graph, IEdge edge, Vector2 position)
+        {
+            var node = new WhimVertexToFragmentNode();
+            if (edge.outputSlot.node.group == edge.inputSlot.node.group) node.group = edge.outputSlot.node.group;
+            var draw = node.drawState;
+            draw.position = new Rect(position, Vector2.zero);
+            node.drawState = draw;
+            graph.AddNode(node);
+            if (graph.Connect(edge.outputSlot, node.GetSlotReference(WhimVertexToFragmentNode.Input)) != null &&
+                graph.Connect(node.GetSlotReference(WhimVertexToFragmentNode.Output), edge.inputSlot) != null) return node;
+            graph.RemoveNode(node);
+            if (!graph.GetEdges(edge.inputSlot).Any()) graph.Connect(edge.outputSlot, edge.inputSlot);
+            return null;
         }
 
         static bool CanReroute(IEdge edge) => WhimShaderRerouteNode.Supports(edge.inputSlot.slot) &&

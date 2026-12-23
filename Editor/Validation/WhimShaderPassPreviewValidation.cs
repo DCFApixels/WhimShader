@@ -18,6 +18,10 @@ namespace DCFApixels.WhimShader
         async Task<object> CheckPassImages(string monitor)
         {
             WhimShaderURPValidation.OutlineGraph(Graph);
+            var tint = Graph.GetNodes<Vector3Node>().Single();
+            var colorWire = Graph.GetEdges(tint.GetSlotReference(Vector3Node.OutputSlotId)).Single();
+            var bridge = InsertVertexToFragment(Graph, colorWire, Vector2.zero);
+            if (bridge == null) throw new Exception("Could not interpolate the Outline tint.");
             WhimShaderNodePresentationMetadata.WriteFinal(Graph,
                 new WhimShaderNodePreviewSettings { mode = WhimShaderPreviewMode.ThreeD });
             Graph.ValidateGraph();
@@ -64,7 +68,7 @@ namespace DCFApixels.WhimShader
                     bool Muted(AbstractMaterialNode n) => canvas.GetNodeByGuid(n.objectId)
                         .ClassListContains(WhimShaderPreviewService.InactivePass);
                     active = canvas.Query(className: WhimShaderPreviewService.ActivePass).ToList().Count;
-                    if (Muted(pbr) != (i == 1) || Muted(extra) != (i == 0) || active != (i == 2 ? 4 : 2))
+                    if (Muted(bridge) != (i == 0) || Muted(pbr) != (i == 1) || Muted(extra) != (i == 0) || active != (i == 2 ? 4 : 2))
                         throw new Exception($"Wrong paths for {menu.value}: PBR muted={Muted(pbr)}, offset muted={Muted(extra)}, active={active}.");
                     foreach (var edge in canvas.edges)
                     {
@@ -118,7 +122,7 @@ namespace DCFApixels.WhimShader
                 if (rootVisualElement.Q("preview-pass") != null ||
                     canvas.Q(className: WhimShaderPreviewService.InactivePass) != null)
                     throw new Exception("Removing the last pass left preview controls or muted nodes.");
-                return new { passed = true, imagePath, width, height, forward, solo, combined, stable, active,
+                return new { passed = true, vertexToFragment = true, imagePath, width, height, forward, solo, combined, stable, active,
                     flatRenders, heightPreview = HeightPreviewRenderer.Supported };
             }
             finally { if (pixels != null) DestroyImmediate(pixels); }

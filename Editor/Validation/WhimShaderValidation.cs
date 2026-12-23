@@ -75,6 +75,7 @@ namespace DCFApixels.WhimShader
                 ValidateReroute(graph, root, checks, guard);
                 ValidateRouteTypes(checks, guard);
                 guard?.Check();
+                ValidateVertexToFragment(checks, guard);
                 ValidatePassSwitch(checks, guard);
                 guard?.Check();
                 ValidateLightingSources(guard);
@@ -83,6 +84,68 @@ namespace DCFApixels.WhimShader
                 return new { passed = checks.Count, checks, shaderCharacters = source.Length };
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        static void ValidateVertexToFragment(List<string> checks, ValidationMemoryGuard guard)
+        {
+            var graph = WhimShaderURP.CreateGraph(false);
+            try
+            {
+                var vertex = graph.vertexContext.blocks.Single().value.FindInputSlot<MaterialSlot>(0);
+                var color = graph.GetNodes<BlockNode>().Single(b => b.descriptor == WhimSurfaceBlocks.Color);
+                var bridge = new WhimVertexToFragmentNode();
+                var ddx = new DDXNode();
+                var id = new VertexIDNode();
+                graph.AddNode(bridge);
+                graph.AddNode(ddx);
+                graph.AddNode(id);
+                var input = bridge.FindInputSlot<MaterialSlot>(WhimVertexToFragmentNode.Input);
+                var output = bridge.FindOutputSlot<MaterialSlot>(WhimVertexToFragmentNode.Output);
+                if (WhimShaderStages.Compatible(ddx.GetOutputSlots<MaterialSlot>().Single(), input) ||
+                    WhimShaderStages.Compatible(output, vertex) ||
+                    !WhimShaderStages.Compatible(id.GetOutputSlots<MaterialSlot>().Single(), input))
+                    throw new Exception("Invalid Vertex To Fragment stage constraints.");
+                graph.Connect(output.slotReference, color.GetSlotReference(0));
+                graph.Connect(id.GetSlotReference(0), input.slotReference);
+                graph.ValidateGraph();
+                AssertNoGraphErrors(graph, "Vertex ID via Vertex To Fragment");
+                checks.Add("Vertex ID crosses the stage boundary, DDX and backwards links are rejected");
+
+                int width = 0;
+                foreach (var node in new AbstractMaterialNode[] { id, new Vector2Node(), new Vector3Node(), new Vector4Node() })
+                {
+                    guard?.Check();
+                    if (node != id)
+                    {
+                        graph.AddNode(node);
+                        graph.Connect(node.GetOutputSlots<MaterialSlot>().Single().slotReference, input.slotReference);
+                    }
+                    width++;
+                    if (output.concreteValueType.GetChannelCount() != width)
+                        throw new Exception("Wrong Vertex To Fragment width " + width);
+                    bridge.Interpolation = width switch
+                    {
+                        1 => BlockNode.CustomInterpolationType.NoInterpolation,
+                        2 => BlockNode.CustomInterpolationType.NoPerspective,
+                        _ => BlockNode.CustomInterpolationType.Linear
+                    };
+                    if (width == 4) continue;
+                    var source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
+                        "WhimShader/Interpolation", true).generatedShader;
+                    if (!source.Contains("IN.WhimVarying_") || width == 1 && !source.Contains("nointerpolation") ||
+                        width == 2 && !source.Contains("noperspective"))
+                        throw new Exception("Missing interpolator or qualifier at width " + width);
+                }
+                checks.Add("Vertex To Fragment adapts Float through Vector4 and generates all interpolation modes");
+                var normal = WhimSurfaceSubTarget.EnsureBlock(graph, BlockFields.VertexDescription.Normal);
+                var baked = WhimSurfaceSubTarget.EnsureBlock(graph, WhimSurfaceBlocks.BakedAlbedo);
+                WhimSurfaceSubTarget.SyncOutputs(graph);
+                if (!normal.isActive || !baked.isActive ||
+                    WhimShaderWindow.AvailableOutputs(graph.vertexContext).Any(e => e.title.Last() == "Normal"))
+                    throw new Exception("Optional outputs were lost or duplicated.");
+                checks.Add("Manually added vertex and baking outputs remain active and unique");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(graph.owner); }
         }
 
         static void ValidateReroute(GraphData graph, BlockNode root, List<string> checks, ValidationMemoryGuard guard)

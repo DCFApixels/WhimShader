@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New graphs start with **Position** in Vertex and **Color** and **Alpha** in Fragment. The **+** menus show only supported outputs that are still available. Enabling Alpha Clipping adds its threshold. Disabling it keeps connected or edited thresholds.
+- Added **Utility → Vertex To Fragment** for Float through Vector4. Right-click a compatible wire and choose **Insert Vertex To Fragment** to move the upstream calculation to the vertex stage on that connection. The node supports Linear, No Perspective and No Interpolation. Pass Switch can restrict interpolation to individual passes.
+
 - Merged **Switcher** into **Utility → Reroute**. Dropping either end of a wire on empty canvas puts **Reroute** first in the menu. Existing standalone Switcher nodes have no migration.
 - Drag a compatible wire near a Reroute to see a translucent row on that node. Drop above or below to extend the node in that direction while keeping the existing inputs in place. Drop between inputs to insert a branch. The output stays put until you release the wire.
 - Click a dot to select a branch or drag it to move the node. Disconnecting the active input selects the nearest remaining branch. The selector disappears when only one input remains. **Keep Selected Input** removes the alternatives in one undoable edit.
