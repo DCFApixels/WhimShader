@@ -34,7 +34,7 @@ namespace DCFApixels.WhimShader
             {
                 if (graph.vertexContext.blocks.Count != 1 || graph.fragmentContext.blocks.Count != 2 ||
                     !WhimShaderWindow.AvailableOutputs(graph.vertexContext).Select(e => e.title.Last()).ToHashSet()
-                        .SetEquals(new[] { "Normal", "Tangent", WhimSurfaceSubTarget.Motion.displayName }) ||
+                        .SetEquals(new[] { "Normal", "Tangent", "Geometry", "Custom Interpolator", WhimSurfaceSubTarget.Motion.displayName }) ||
                     WhimShaderWindow.AvailableOutputs(graph.fragmentContext).Count() != 5)
                     throw new Exception("Compact output defaults or available blocks are incorrect.");
                 checks.Add("Compact Vertex and Fragment stacks and supported optional outputs");

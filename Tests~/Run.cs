@@ -7,6 +7,7 @@ public static class WhimShaderChecks
     public static object Graph() => WhimShaderValidation.Run();
     public static object CheckedGraph(string monitor) => WhimShaderValidation.RunChecked(monitor);
     public static object Geometry(string monitor) => WhimShaderApi.ValidateGeometry(monitor);
+    public static Task<object> MasterStack(string monitor) => WhimShaderWindow.CheckMasterStack(monitor);
     public static object GeometryPrimitives(string monitor) => WhimShaderApi.ValidateGeometryPrimitives(monitor);
     public static object PassSwitch(string monitor) => WhimShaderValidation.CheckPassSwitch(monitor);
     public static object PassSwitchScene(string monitor) => WhimShaderURPValidation.PassSwitchScene(monitor);

@@ -52,16 +52,15 @@ The Geometry port type accepts connections only. Use the following structure to 
   "nodes": {
     "center": "Primitive Center",
     "blade": {"type": "Add Ribbon", "in": {"Root": "center.Position", "Width": 0.12, "Direction": [0, 0.6, 0], "Bend": [0.15, 0, 0]}},
-    "stage": {"type": "Geometry Stage", "settings": {"primitive": 0, "stream": 0, "copies": 1}, "in": {"Geometry": "blade"}},
     "uv": "UV",
     "transfer": {"type": "Vertex To Fragment", "in": {"In": "uv"}}
   },
-  "vertex": {"Position": "stage"},
+  "vertex": {"Geometry": {"source": "blade", "primitive": 0, "stream": 0, "copies": 1}},
   "fragment": {"Color": "transfer"}
 }
 ~~~
 
-Primitive values 0–2 select Triangle, Line or Point. Stream values 0–2 select TriangleStrip, LineStrip or Point. Copies accepts 1–8 within the 24-vertex limit. Use the full path **Geometry/Operations/Merge** to combine generators. Only a Geometry Stage on the selected Vertex Position path activates the hardware stage.
+Use `"Geometry": "blade"` for the default settings. Primitive values 0–2 select Triangle, Line or Point. Stream values 0–2 select TriangleStrip, LineStrip or Point. Copies accepts 1–8 within the 24-vertex limit. Use **Geometry/Operations/Merge** to combine generators. The optional Geometry source leaves `vertex.Position` available for per-vertex edits. Old graph files migrate in memory when read.
 
 ## Read and patch economically
 

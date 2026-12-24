@@ -46,7 +46,8 @@ namespace DCFApixels.WhimShader
             }
             var port = InputAt(target) ?? InputAt(rootVisualElement.panel?.Pick(evt.mousePosition));
             var slot = port?.slot;
-            if (slot == null || !slot.isInputSlot || slot.hideConnector || slot is WhimGeometrySlot || slot.owner is WhimShaderRerouteNode) return false;
+            if (slot == null || !slot.isInputSlot || slot.hideConnector || slot.owner is WhimShaderRerouteNode) return false;
+            if (slot is WhimGeometrySlot geometry) return GeometryPortMenu(evt.menu, port, geometry);
             bool passMenu = PassSwitchMenu(evt.menu, port);
             if (slot.isConnected || slot is WhimPassInputSlot) return passMenu;
             var original = DefaultInput(slot);

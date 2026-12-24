@@ -1,5 +1,30 @@
 .whimshader-docked-native { border-width: 0; border-radius: 0; }
 .whimshader-hidden { display: none; }
+.whim-stack-header {
+    flex-direction: row;
+    flex-grow: 1;
+    align-items: center;
+    align-self: stretch;
+    border-left-width: 3px;
+}
+.whim-stack-header > Label { flex-grow: 1; -unity-font-style: bold; }
+.whim-stack-header > Button { padding-left: 4px; padding-right: 4px; margin: 1px; }
+.whim-stack-Geometry { border-left-color: #ad84db; }
+.whim-stack-Vertex { border-left-color: #5790c6; }
+.whim-stack-Fragment { border-left-color: #ca8543; }
+#whim-stage-strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    flex-direction: row;
+}
+#whim-stage-strip > VisualElement { flex-grow: 1; }
+.whim-stage-Geometry { background-color: #ad84db; }
+.whim-stage-Vertex { background-color: #5790c6; }
+.whim-stage-Fragment { background-color: #ca8543; }
+.whim-stage-Unused { background-color: #858585; }
 .whimshader-docked-native > #header { display: none; }
 /* Footer and grip from WhimTexSplitView.uss. Keep the native Foldout toggle. */
 .whimshader-generated-source { flex-shrink: 0; margin: 0; overflow: hidden; }

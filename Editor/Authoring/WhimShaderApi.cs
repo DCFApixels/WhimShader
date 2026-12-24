@@ -264,6 +264,23 @@ namespace DCFApixels.WhimShader
         }
         static void Input(GraphData graph, MaterialSlot port, JToken value)
         {
+            if (port is WhimGeometrySlot { IsSource: true } geometry && value is JObject program)
+            {
+                Keys(program, "source", "primitive", "stream", "copies");
+                T Setting<T>(string name, T fallback) where T : struct, Enum
+                {
+                    if (program[name] == null) return fallback;
+                    Require(program[name].Type == JTokenType.Integer && Enum.IsDefined(typeof(T), (int)program[name]),
+                        "Invalid Geometry " + name);
+                    return (T)Enum.ToObject(typeof(T), (int)program[name]);
+                }
+                geometry.primitive = Setting("primitive", geometry.primitive);
+                geometry.stream = Setting("stream", geometry.stream);
+                geometry.copies = Setting("copies", geometry.copies);
+                geometry.owner.Dirty(ModificationScope.Graph);
+                if (program["source"] == null) return;
+                value = program["source"];
+            }
             if (value.Type == JTokenType.String) { Connect(graph, Endpoint(graph, (string)value, true), port); return; }
             graph.RemoveEdges(graph.edges.Where(e => e.inputSlot.Equals(port.slotReference)).Cast<IEdge>().ToArray());
             if (value.Type != JTokenType.Null) SetValue(port, value);

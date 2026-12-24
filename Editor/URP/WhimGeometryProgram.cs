@@ -10,7 +10,7 @@ namespace DCFApixels.WhimShader
     // Follow the same switches here, without mutating the original wires.
     internal sealed class WhimGeometryProgram
     {
-        static WhimGeometryStageNode Active(GraphData graph, WhimShaderPassSwitchNode.Choice pass)
+        internal static WhimGeometryStageNode Active(GraphData graph, WhimShaderPassSwitchNode.Choice pass)
         {
             if (graph == null) return null;
             var position = graph.vertexContext.blocks.Select(b => b.value)
@@ -71,14 +71,16 @@ namespace DCFApixels.WhimShader
         }
 
         const int MaxVertices = 24;
-        readonly WhimGeometryStageNode stage;
+        readonly WhimPrimitive primitive;
+        readonly WhimStream stream;
         readonly ShaderStringBuilder builder;
         readonly GenerationMode mode;
         int visits;
 
-        WhimGeometryProgram(WhimGeometryStageNode stage, ShaderStringBuilder builder, GenerationMode mode)
+        WhimGeometryProgram(WhimPrimitive primitive, WhimStream stream, ShaderStringBuilder builder, GenerationMode mode)
         {
-            this.stage = stage;
+            this.primitive = primitive;
+            this.stream = stream;
             this.builder = builder;
             this.mode = mode;
         }
@@ -87,20 +89,41 @@ namespace DCFApixels.WhimShader
         {
             int count = stage.Primitive switch { WhimPrimitive.Point => 1, WhimPrimitive.Line => 2, _ => 3 };
             int copies = (int)stage.Copies;
-            if (copies < 1 || copies > 8) throw new InvalidOperationException("Geometry Stage requires 1 to 8 copies.");
             builder?.AppendLine($"#if defined({stage.Define})");
             builder?.AppendLine($"#define WHIM_INPUT {stage.Primitive.ToString().ToLowerInvariant()}");
             builder?.AppendLine($"#define WHIM_COUNT {count}");
             builder?.AppendLine($"#define WHIM_STREAM {stage.Stream.ToString().Replace("Strip", "")}Stream");
             builder?.AppendLine($"#define WHIM_COPIES {copies}");
             builder?.AppendLine("if (whimBuilding) {");
-            int maximum = new WhimGeometryProgram(stage, builder, mode).Emit(stage, 1) * copies;
-            if (maximum == 0) throw new InvalidOperationException("Connect a generator to Geometry Stage.");
-            if (maximum > MaxVertices)
-                throw new InvalidOperationException($"Geometry Stage would emit {maximum} vertices. Limit is {MaxVertices} per primitive including copies.");
+            int maximum = new WhimGeometryProgram(stage.Primitive, stage.Stream, builder, mode).Compile(stage, 1, copies);
             builder?.AppendLine("}");
             builder?.AppendLine($"#define WHIM_MAX_VERTICES {maximum}");
             builder?.AppendLine("#endif");
+        }
+
+        internal static void Validate(WhimGeometrySlot input)
+        {
+            if (input.owner.GetInputNodeFromSlot(input.id) is not WhimCommandNode) return;
+            try
+            {
+                new WhimGeometryProgram(input.primitive, input.stream, null, GenerationMode.ForReals)
+                    .Compile(input.owner, input.id, (int)input.copies);
+            }
+            catch (InvalidOperationException error)
+            {
+                input.owner.owner.AddValidationError(input.owner.objectId, input.displayName + ": " + error.Message,
+                    UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error);
+            }
+        }
+
+        int Compile(AbstractMaterialNode root, int slot, int copies)
+        {
+            if (copies < 1 || copies > 8) throw new InvalidOperationException("Geometry Stage requires 1 to 8 copies.");
+            int maximum = Emit(root, slot) * copies;
+            if (maximum == 0) throw new InvalidOperationException("Connect a generator to Geometry Stage.");
+            if (maximum > MaxVertices)
+                throw new InvalidOperationException($"Geometry Stage would emit {maximum} vertices. Limit is {MaxVertices} per primitive including copies.");
+            return maximum;
         }
 
         // Return the worst-case vertex count even when no code is requested (live validation).
@@ -113,7 +136,7 @@ namespace DCFApixels.WhimShader
             int Input(int id = 1) => Emit(node, id);
             void Require(WhimStream stream)
             {
-                if (stage.Stream != stream) throw new InvalidOperationException($"{node.name} requires {stream} output.");
+                if (this.stream != stream) throw new InvalidOperationException($"{node.name} requires {stream} output.");
             }
             int Add(string function, int vertices, int last)
             {
@@ -168,7 +191,7 @@ namespace DCFApixels.WhimShader
                     }
                     else
                     {
-                        if (stage.Primitive != WhimPrimitive.Triangle)
+                        if (primitive != WhimPrimitive.Triangle)
                             throw new InvalidOperationException($"{node.name} needs a triangle input.");
                         Line("WhimGeoSourceTriangle();");
                     }

@@ -87,10 +87,18 @@ namespace DCFApixels.WhimShader
 
         [SerializeField] List<Row> rows = new();
         [SerializeField] int nextId = 2;
+        [SerializeField] bool geometry;
+        internal bool Geometry => geometry;
+        public override bool hasPreview => !geometry;
+        internal static WhimShaderPassSwitchNode ForGeometry()
+        {
+            var result = new WhimShaderPassSwitchNode { geometry = true };
+            result.UpdateNodeAfterDeserialization();
+            return result;
+        }
         [NonSerialized] int generating;
         internal IReadOnlyList<Row> Rows => rows;
         public override bool allowedInSubGraph => false;
-        public override bool hasPreview => true;
 
         public WhimShaderPassSwitchNode()
         {
@@ -101,6 +109,18 @@ namespace DCFApixels.WhimShader
 
         public override void UpdateNodeAfterDeserialization()
         {
+            if (geometry)
+            {
+                void Ensure(int id, string title)
+                {
+                    if (FindSlot<WhimGeometrySlot>(id) == null)
+                        AddSlot(new WhimGeometrySlot(id, title, id == Output ? SlotType.Output : SlotType.Input), false, false);
+                }
+                Ensure(Default, "Default");
+                foreach (var row in rows) Ensure(row.id, row.Label(owner));
+                Ensure(Output, "Out");
+                return;
+            }
             if (FindSlot<MaterialSlot>(Default) == null)
                 AddSlot(new DynamicVectorMaterialSlot(Default, "Default", "DefaultIn", SlotType.Input, Vector4.zero));
             foreach (var row in rows)
@@ -127,7 +147,11 @@ namespace DCFApixels.WhimShader
             if (flag.custom != null && owner != null) flag.custom.followName = false;
             row.Toggle(flag);
             rows.Add(row);
-            AddSlot(new WhimPassInputSlot(row.id, flag.Label));
+            MaterialSlot input = geometry ? new WhimGeometrySlot(row.id, flag.Label, SlotType.Input)
+                : new WhimPassInputSlot(row.id, flag.Label);
+            if (input is WhimGeometrySlot program) program.CopyProgram(FindInputSlot<WhimGeometrySlot>(Default));
+            input.OverrideObjectId(objectId, "slot-" + row.id);
+            AddSlot(input);
             SetSlotOrder(new[] { Default }.Concat(rows.Select(r => r.id)).Append(Output).ToList());
             Changed();
             return row;
@@ -176,10 +200,17 @@ namespace DCFApixels.WhimShader
             Dirty(ModificationScope.Topological);
         }
 
+        public override void ValidateNode()
+        {
+            base.ValidateNode();
+            if (geometry && owner != null)
+                foreach (var input in this.GetInputSlots<WhimGeometrySlot>()) WhimGeometryProgram.Validate(input);
+        }
+
         public override void Concretize()
         {
             base.Concretize();
-            if (owner == null) return;
+            if (owner == null || geometry) return;
             // Connecting an override must never widen an existing Default path.
             var input = FindInputSlot<DynamicVectorMaterialSlot>(Default);
             if (input == null || !input.isConnected) return;
@@ -193,6 +224,7 @@ namespace DCFApixels.WhimShader
 
         public void GenerateNodeCode(ShaderStringBuilder sb, GenerationMode mode)
         {
+            if (geometry) return;
             var output = FindOutputSlot<MaterialSlot>(Output);
             int port = generating == 0 ? Selected(Flag("UniversalForwardOnly")) : generating;
             sb.AppendLine($"{output.concreteValueType.ToShaderString()} {GetVariableNameForSlot(Output)} = {GetSlotValue(port, mode)};");

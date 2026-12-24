@@ -37,6 +37,7 @@ namespace DCFApixels.WhimShader
             try
             {
                 graph.OnEnable(); WhimShaderStages.Prepare(graph); graph.ValidateGraph();
+                WhimGeometryStack.Lower(graph);
                 WhimVertexToFragmentNode.Lower(graph);
                 WhimLutGraphProperties.BakeForImport(graph, context);
                 var layout = WhimShaderMaterialMetadata.BakeMetadata(graph, context);

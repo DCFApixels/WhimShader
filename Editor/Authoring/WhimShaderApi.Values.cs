@@ -81,16 +81,14 @@ namespace DCFApixels.WhimShader
             token is JObject obj && obj.Count > 0 && obj.Properties().All(p => new[] { "x", "y", "z", "w", "r", "g", "b", "a" }.Contains(p.Name) && p.Value.Type is JTokenType.Float or JTokenType.Integer);
         static JObject Configuration(AbstractMaterialNode node)
         {
-            if (node is PropertyNode or SubGraphNode or CustomFunctionNode or BlockNode) return new JObject();
+            if (node is PropertyNode or SubGraphNode or CustomFunctionNode or BlockNode or WhimShaderPassSwitchNode) return new JObject();
+            if (node is WhimVertexToFragmentNode bridge) return new JObject { ["interpolation"] = (int)bridge.Interpolation };
             return new JObject(JObject.Parse(JsonUtility.ToJson(node)).Properties().Where(p => !BaseFields.Contains(p.Name) && Simple(p.Value)).Select(p => new JProperty(p.Name, p.Value)));
         }
         // JsonUtility represents enum settings as integers. Use the pinned SG types,
         // including fields with different domains on different nodes.
         static Type SettingEnum(AbstractMaterialNode node, string field) => field switch
         {
-            "primitive" when node is WhimGeometryStageNode => typeof(WhimPrimitive),
-            "stream" when node is WhimGeometryStageNode => typeof(WhimStream),
-            "copies" when node is WhimGeometryStageNode => typeof(WhimCopies),
             "interpolation" when node is WhimVertexToFragmentNode => typeof(BlockNode.CustomInterpolationType),
             "m_Space" or "m_InputSpace" or "m_NormalOutputSpace" => typeof(CoordinateSpace),
             "m_HueMode" => typeof(HueMode),
@@ -174,7 +172,11 @@ namespace DCFApixels.WhimShader
                     else
                     {
                         var entry = nodes[stage] as JObject ?? new JObject { ["type"] = block.descriptor.shaderStage.ToString(), ["in"] = new JObject() };
-                        ((JObject)entry["in"])[block.descriptor.displayName] = Value(block.FindInputSlot<MaterialSlot>(0)); nodes[stage] = entry;
+                        var input = block.FindInputSlot<MaterialSlot>(0);
+                        ((JObject)entry["in"])[block.descriptor.displayName] = input is WhimGeometrySlot source ?
+                            new JObject { ["primitive"] = (int)source.primitive, ["stream"] = (int)source.stream,
+                                ["copies"] = (int)source.copies } : Value(input);
+                        nodes[stage] = entry;
                     }
                     continue;
                 }

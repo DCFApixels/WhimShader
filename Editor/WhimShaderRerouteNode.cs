@@ -263,11 +263,12 @@ namespace DCFApixels.WhimShader
             GraphData copy = null;
             try
             {
-                if (root == null && graph.GetNodes<WhimVertexToFragmentNode>().Any(n =>
+                if (root == null && (WhimGeometryStack.Block(graph) != null || graph.GetNodes<WhimVertexToFragmentNode>().Any(n =>
                     n.FindInputSlot<MaterialSlot>(WhimVertexToFragmentNode.Input).isConnected &&
-                    n.FindOutputSlot<MaterialSlot>(WhimVertexToFragmentNode.Output).isConnected))
+                    n.FindOutputSlot<MaterialSlot>(WhimVertexToFragmentNode.Output).isConnected)))
                 {
                     graph = copy = WhimShaderApi.Clone(graph);
+                    WhimGeometryStack.Lower(graph);
                     WhimVertexToFragmentNode.Lower(graph);
                     if (preview.Id != null)
                         preview = new WhimPassPreview(WhimCustomPass.Target(graph).customPasses, preview.Id);

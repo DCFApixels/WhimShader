@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Added the **Lumen Bloom** example graph showing generated petals, Vertex To Fragment and a separate Gold Rim pass.
-- Added **Geometry Stage** to main URP graphs. Connect a geometry program to Vertex Position, or use Pass Switch to select which standard and custom passes generate geometry. Ordinary passes retain their existing vertex path.
+- Added an optional **Geometry** section to the Master Stack. Drop a geometry output on Vertex or choose **Vertex → + → Geometry**. Existing Geometry Stage graphs migrate on load, keeping Position expressions and pass assignments. Folding a section only changes its presentation.
+- **Pass Switch** now routes geometry with per-input topology and copies. Empty overrides inherit Default. **Source Mesh** explicitly bypasses generation in a selected pass.
+- **Expose in Vertex** and **Inline Interpolator** switch between Vertex To Fragment and named custom interpolators. Their readers appear in Nodes and Create Node. The optional **Shader Stage** color mode marks geometry, vertex, fragment and shared branches.
 - Added six primitive inputs, eight generators and strip controls, **Merge**, **Transform Geometry**, **Subdivide**, **Extrude**, **Geometry Branch** and **Iteration**. Each input primitive can emit up to 24 vertices including copies. Geometry requires hardware geometry shader support.
 
 - New graphs start with **Position** in Vertex and **Color** and **Alpha** in Fragment. The **+** menus show only supported outputs that are still available. Enabling Alpha Clipping adds its threshold. Disabling it keeps connected or edited thresholds.

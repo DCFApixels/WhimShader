@@ -25,11 +25,12 @@ namespace DCFApixels.WhimShader
             var target = evt.target as VisualElement;
             RerouteMenu(evt, target);
             RenameConversionCommands(evt.menu);
+            var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
+            if (view is IShaderNodeView item) InterpolatorMenu(evt.menu, item.node);
             if (TryInputMenu(evt, target)) return;
             if (TryNoteMenu(evt, target)) return;
             UseLocalDelete(evt.menu);
             RerouteInputMenu(evt, target);
-            var view = target as Node ?? target?.GetFirstAncestorOfType<Node>();
             var selection = editor.graphView.selection.OfType<IShaderNodeView>().Select(v => v.node).ToArray();
             if (view is IShaderNodeView clicked && !selection.Contains(clicked.node))
                 selection = new[] { clicked.node };

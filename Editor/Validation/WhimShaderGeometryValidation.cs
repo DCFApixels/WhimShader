@@ -40,19 +40,17 @@ namespace DCFApixels.WhimShader
                     'center':'Primitive Center',
                     'blade':{'type':'Add Ribbon','in':{'Root':'center.Position','Width':0.5,
                         'Direction':[0,1.45,0],'Bend':[0.26,0,0]}},
-                    'stage':{'type':'Geometry Stage','in':{'Geometry':'blade'}},
                     'uv':'UV', 'transfer':{'type':'Vertex To Fragment','in':{'In':'uv'}}
                 },
-                'vertex':{'Position':'stage'}, 'fragment':{'Color':'transfer'}
+                'vertex':{'Geometry':'blade'}, 'fragment':{'Color':'transfer'}
             }"), new HashSet<string>());
-            var stage = graph.GetNodes<WhimGeometryStageNode>().Single();
-            var commands = stage.FindInputSlot<MaterialSlot>(1);
+            var commands = WhimGeometryStack.Block(graph).FindInputSlot<WhimGeometrySlot>(0);
             if (!commands.isConnected || commands.IsCompatibleWith(graph.GetNodes<WhimPrimitiveCenterNode>().Single().FindOutputSlot<MaterialSlot>(0)))
                 throw new Exception("Geometry connection types are incorrect.");
             var restored = Clone(graph);
             try
             {
-                if (restored.GetNodes<WhimGeometryStageNode>().Single().GetInputNodeFromSlot(1) is not WhimAddRibbonNode)
+                if (WhimGeometryStack.Block(restored).GetInputNodeFromSlot(0) is not WhimAddRibbonNode)
                     throw new Exception("Lost ribbon on reload.");
             }
             finally { Object.DestroyImmediate(restored.owner); }
@@ -92,11 +90,10 @@ namespace DCFApixels.WhimShader
             }
             Compile(source, true);
             var custom = WhimCustomPass.Add(WhimCustomPass.Target(graph).customPasses);
-            var position = graph.vertexContext.blocks.Select(b => b.value)
-                .Single(b => b.descriptor == BlockFields.VertexDescription.Position).FindInputSlot<MaterialSlot>(0);
-            graph.RemoveEdges(graph.GetEdges(position.slotReference).ToArray());
-            var pass = WhimShaderWindow.InsertPassSwitch(graph, position, custom, Vector2.zero);
-            if (pass == null || graph.Connect(stage.GetSlotReference(0), pass.GetSlotReference(pass.For(custom).id)) == null)
+            graph.RemoveEdges(graph.GetEdges(commands.slotReference).ToArray());
+            var pass = WhimShaderWindow.InsertPassSwitch(graph, commands, custom, Vector2.zero);
+            if (pass == null || graph.Connect(graph.GetNodes<WhimAddRibbonNode>().Single().GetSlotReference(0),
+                pass.GetSlotReference(pass.For(custom).id)) == null)
                 throw new Exception("Could not route the ribbon into a custom pass.");
             string routed = Source("Custom");
             if (!routed.Contains(custom.lightMode) || routed.Split(new[] { pragma }, StringSplitOptions.None).Length != 2 ||
@@ -117,10 +114,9 @@ namespace DCFApixels.WhimShader
                 guard.Check();
                 using var session = new Session(null, true);
                 var graph = session.graph;
-                var json = "{'nodes':{" + nodes + @",
-                    'gs':{'type':'Geometry Stage','in':{'Geometry':'result'},'settings':" + settings +
-                    "}},'vertex':{'Position':'gs'}}";
-                Apply(graph, Parse(json), new HashSet<string>());
+                var request = Parse("{'nodes':{" + nodes + "},'vertex':{'Geometry':" + settings + "}}");
+                request["vertex"]["Geometry"]["source"] = "result";
+                Apply(graph, request, new HashSet<string>());
                 graph.ValidateGraph();
                 string source = WhimShaderRerouteNode.Generate(graph, null,
                     preview ? GenerationMode.Preview : GenerationMode.ForReals,

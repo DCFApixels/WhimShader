@@ -15,6 +15,7 @@ namespace DCFApixels.WhimShader
 
         internal static void Prepare(GraphData graph)
         {
+            WhimGeometryStack.Migrate(graph);
             foreach (var node in graph.GetNodes<RoundedPolygonNode>()) Prepare(node);
         }
 
@@ -22,6 +23,7 @@ namespace DCFApixels.WhimShader
         {
             if (a == null || b == null || a.isInputSlot == b.isInputSlot) return false;
             if ((a is WhimGeometrySlot) != (b is WhimGeometrySlot)) return false;
+            if (a is WhimGeometrySlot geometry) return geometry.HasExplicitCompatibility(b);
             var source = a.isOutputSlot ? a : b;
             var input = a.isInputSlot ? a : b;
             // Follow inputs of the producer and consumers of the destination only.

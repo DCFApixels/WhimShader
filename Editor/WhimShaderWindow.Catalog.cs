@@ -54,34 +54,19 @@ namespace DCFApixels.WhimShader
             });
             return nodePalette;
         }
-
-        void BindOutputMenus()
-        {
-            if (Graph.isSubGraph) return;
-            foreach (var stack in editor.graphView.Query<ContextView>().ToList())
-            {
-                var header = stack.Q<Label>("headerLabel")?.parent;
-                if (header == null || header.Q("add-whim-output") != null) continue;
-                var add = new Button
-                {
-                    text = "+", name = "add-whim-output", tooltip = "Add " + stack.name + " Output",
-                    style = { position = Position.Absolute, right = 0, alignSelf = Align.Center,
-                        height = EditorGUIUtility.singleLineHeight }
-                };
-                add.clicked += () => OpenCreateNode(new NodeCreationContext {
-                    target = stack, screenMousePosition = position.position + add.worldBound.min + Vector2.up * add.worldBound.height
-                });
-                header.Add(add);
-            }
-        }
-
         internal static IEnumerable<NodeEntry> AvailableOutputs(ContextData context)
         {
+            if (context.shaderStage == ShaderStage.Vertex)
+            {
+                var varying = new BlockNode();
+                varying.InitCustomDefault();
+                yield return new NodeEntry { node = varying, title = new[] { "Custom Interpolator" }, compatibleSlotId = -1 };
+            }
             foreach (var descriptor in WhimSurfaceSubTarget.SupportedBlocks)
             {
                 if (descriptor.shaderStage != context.shaderStage ||
                     context.blocks.Any(b => b.value.descriptor == descriptor)) continue;
-                var node = new BlockNode();
+                BlockNode node = descriptor == WhimSurfaceBlocks.Geometry ? new WhimGeometryBlock() : new BlockNode();
                 node.Init(descriptor);
                 yield return new NodeEntry { node = node, title = WhimSurfaceSubTarget.BlockPath(descriptor), compatibleSlotId = -1 };
             }
@@ -113,6 +98,12 @@ namespace DCFApixels.WhimShader
             }
 
             var connectedSlot = provider.connectedPort?.slot;
+            if (!graph.isSubGraph && connectedSlot is WhimGeometrySlot geometry && (geometry.IsSource || geometry.isOutputSlot))
+            {
+                var route = WhimShaderPassSwitchNode.ForGeometry();
+                yield return new NodeEntry { node = route, title = new[] { "Utility", "Pass Switch" },
+                    compatibleSlotId = geometry.isInputSlot ? WhimShaderPassSwitchNode.Output : WhimShaderPassSwitchNode.Default };
+            }
             foreach (var item in FunctionEntries(new WhimShaderCustomFunctionNode(), new[] { "HLSL", "Custom Function" }))
                 yield return item;
             foreach (var entry in WhimShaderFunctionCatalog.Entries)
@@ -136,6 +127,7 @@ namespace DCFApixels.WhimShader
 
         internal static AbstractMaterialNode CopyCatalogNode(SearcherProvider provider, AbstractMaterialNode template)
         {
+            if (template is WhimShaderPassSwitchNode { Geometry: true }) return WhimShaderPassSwitchNode.ForGeometry();
             var copy = provider.CopyNodeForGraph(template);
             if (template is WhimShaderCustomFunctionNode source && !string.IsNullOrEmpty(source.appliedInclude))
             {
@@ -288,12 +280,16 @@ namespace DCFApixels.WhimShader
             if (node is BlockNode block)
             {
                 if (context == null) return false;
+                if (block.descriptor == WhimSurfaceBlocks.Geometry) geometryFolded = false;
+                else if (context.contextData.shaderStage == ShaderStage.Vertex) vertexFolded = false;
+                else fragmentFolded = false;
                 if (block.isCustomBlock)
                     block.customName = GraphUtil.SanitizeName(context.contextData.blocks.Select(b => b.value.descriptor.displayName), "{0}_{1}", block.descriptor.displayName);
                 else if (context.contextData.blocks.Any(b => b.value.name == block.name)) return true;
                 WhimSurfaceSubTarget.PrepareBlock(Graph, block.descriptor);
                 block.owner = Graph;
-                Graph.AddBlock(block, context.contextData, context.contextData.blocks.Count);
+                WhimGeometryStack.AddBlock(Graph, block, context.contextData);
+                nextUpdate = 0;
                 if (block.descriptor == WhimSurfaceSubTarget.Motion) RefreshSettingsPanel();
                 return true;
             }
@@ -313,6 +309,11 @@ namespace DCFApixels.WhimShader
         void OpenCreateNode(NodeCreationContext request, ShaderPort connectedPort = null)
         {
             if (!Editable) return;
+            if (request.target == null && connectedPort == null && !Graph.isSubGraph)
+            {
+                var hit = rootVisualElement.panel?.Pick(request.screenMousePosition - position.position);
+                request.target = hit as ContextView ?? hit?.GetFirstAncestorOfType<ContextView>();
+            }
             var root = PrepareCreateNode(request, connectedPort);
             ShowCreateNode(request, connectedPort, root);
         }
@@ -448,6 +449,7 @@ namespace DCFApixels.WhimShader
                 var dragged = edge.output?.edgeConnector?.edgeDragHelper.draggedPort ?? edge.input?.edgeConnector?.edgeDragHelper.draggedPort;
                 var source = dragged as ShaderPort ?? edge.output as ShaderPort ?? window.rerouteDrag;
                 if (source?.direction == Direction.Output && window.DropReroute(source, position)) return;
+                if (window.DropGeometry(source, position)) return;
                 if (dragged is not ShaderPort port || port.slot == null || window.editor == null) return;
                 // SG 17.7 can classify a valid second use of a shared branch as an
                 // outside drop because its port highlighter intersects both directions.

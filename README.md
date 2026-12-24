@@ -123,18 +123,24 @@ For example, connect **UV → Tiling And Offset → Vertex To Fragment → Sampl
 
 The target is forward-only, including when used in a deferred renderer. It emits shadow, depth, depth-normal, motion-vector, meta, scene-selection and picking passes where applicable. Optional **Baked Albedo / Baked Emission** inputs describe lightmapping separately from the final lit Color; **Normal (World) / Smoothness** describe the depth-normal output. A PBR result is not treated as an albedo for baking.
 
-### Geometry Stage
+Choose **Vertex → + → Custom Interpolator** to create a named output. Set its name, type and interpolation in Inspector, then find the reader by name in Nodes or Create Node. Right-click a Vertex To Fragment node to **Expose in Vertex**. **Inline Interpolator** on the block or any reader combines all its readers into one node, keeping their connections and the declared type.
+
+Choose **Color Mode → Shader Stage** to trace geometry (purple), vertex (blue) and fragment (orange) work. Shared nodes have a split strip. Unused nodes are gray. Folding a stack section leaves its shader code active.
+
+### Geometry
 
 Copy [Lumen Bloom.whimshader](Documentation~/Examples/Lumen%20Bloom.whimshader) into your project's Assets folder. Apply it to a triangulated sphere with smooth normals. Each triangle grows one curved petal. Vertex To Fragment carries UV coordinates for the petal gradient and the gold edge mask. To draw the **Gold Rim** pass in URP, add a Render Objects feature after opaque rendering, set Pass Names to `WhimGoldRim` and leave material override off.
 
-To grow one blade of grass per triangle, connect **Primitive Center.Position** to **Add Ribbon.Root**, then **Add Ribbon.Out** to **Geometry Stage.Geometry** and **Geometry Stage.Position** to **Vertex.Position**. Leave the stage's Position input at its object-space default. Render both faces to see the ribbon from either side. Use the final 3D preview to inspect the generated shape.
+To grow one blade of grass per triangle, connect **Primitive Center.Position** to **Add Ribbon.Root**, then drop **Add Ribbon.Out** on the **Vertex** header. You can also choose **Vertex → + → Geometry** and connect the generator to **Source**. Use the Geometry header menu to set Input, Output and Copies. **Vertex.Position** remains available for deformation. Render both faces to see the ribbon from either side. Use the final 3D preview to inspect the generated shape.
+
+Existing Geometry Stage files migrate when opened. Save the graph to keep the new representation on disk. Ordinary graphs only show Vertex and Fragment.
 
 - **Direction** is the full root-to-tip vector before bending. **Side** sets the width axis. **Width** and **TipWidth** are full widths in object space. The ribbon has four pairs of vertices. At height fraction *t* the center is *Root + Direction × t + Bend × t²*. Animate Bend with a sine of Time plus a position-dependent phase. UV0 runs across the width and from root to tip.
 - **Primitive Vertex** reads original corners by zero-based index. **Primitive Center** and **Primitive Sample** interpolate position, normal, UV0.xy and color. Sample normalizes barycentric weights. **Primitive ID**, **Primitive Area** and **Primitive Normal** describe the source primitive in object space.
 - **Add Vertex** appends one vertex with explicit position, normal, UV and color. **Restart Strip** separates strips. **Add Triangle**, **Add Quad**, **Add Ribbon**, **Add Billboard**, **Add Box** and **Add Line** make independent strips. Quad takes strip order A, B, C, D. **Merge** keeps two streams separate. Use Line Strip output for Add Line.
 - **Transform Geometry** applies component scale, XYZ rotation in degrees and translation. **Subdivide** splits a triangle into four, interpolating its attributes. **Extrude** creates a closed triangular prism. Both take a single triangle and use the source triangle when their input is empty.
 - **Copies** repeats the program for each input primitive. **Utility → Iteration** gives the zero-based copy index. Use it to vary a sample position or direction. **Utility → Geometry Branch** selects True for a positive Predicate. An empty branch emits nothing. The vertex budget uses the larger branch multiplied by Copies.
-- Geometry wires connect only to other **geo** sockets. To isolate a pass, insert **Pass Switch** on Vertex Position, keep the regular position on Default and feed the stage output into a chosen override. One stage may drive Position per pass. Use Merge for multiple generators in one pass.
+- Geometry wires connect only to other **geo** sockets. Right-click **Source → Insert Pass Switch** to choose a generator per pass. An empty override inherits Default. Choose **Use Source Mesh** on a pass input to bypass generation. Right-click each generator input for **Geometry Settings**. Use Merge for multiple generators in one pass.
 
 The input topology must match the draw. The default is triangle input and triangle strip output. A geometry-enabled pass requires a graphics API with geometry shader support. WhimShader limits each source primitive to 24 output vertices including all copies, with up to 128 expanded commands. Large interpolator payloads may hit a device limit sooner.
 

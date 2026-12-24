@@ -15,6 +15,9 @@ namespace DCFApixels.WhimShader
     [GenerateBlocks("WhimShader")]
     internal struct WhimSurfaceBlocks
     {
+        public static readonly BlockFieldDescriptor Geometry = new BlockFieldDescriptor(
+            "VertexDescription", "WhimGeometry", "Geometry", "VERTEXDESCRIPTION_WHIMGEOMETRY",
+            new FloatControl(0), ShaderStage.Vertex);
         public static readonly BlockFieldDescriptor Color = new BlockFieldDescriptor(
             "SurfaceDescription", "WhimColor", "Color", "SURFACEDESCRIPTION_WHIMCOLOR",
             new ColorControl(UnityEngine.Color.grey, true), ShaderStage.Fragment);
@@ -60,7 +63,7 @@ namespace DCFApixels.WhimShader
 
         internal static readonly BlockFieldDescriptor Motion = UniversalBlockFields.VertexDescription.MotionVector;
         internal static IEnumerable<BlockFieldDescriptor> SupportedBlocks =>
-            InitialBlocks.Concat(OptionalBlocks).Append(Motion);
+            InitialBlocks.Concat(OptionalBlocks).Append(Motion).Append(WhimSurfaceBlocks.Geometry);
 
         internal static string[] BlockPath(BlockFieldDescriptor block)
         {
@@ -77,15 +80,15 @@ namespace DCFApixels.WhimShader
                 graph.activeTargets.OfType<UniversalTarget>().Single().additionalMotionVectorMode = AdditionalMotionVectorMode.Custom;
         }
 
-        internal static BlockNode EnsureBlock(GraphData graph, BlockFieldDescriptor descriptor)
+        internal static BlockNode EnsureBlock(GraphData graph, BlockFieldDescriptor descriptor, string migrationId = null)
         {
             var context = descriptor.shaderStage == ShaderStage.Vertex ? graph.vertexContext : graph.fragmentContext;
             var block = context.blocks.Select(b => b.value).FirstOrDefault(b => b.descriptor == descriptor);
             if (block != null) return block;
             PrepareBlock(graph, descriptor);
-            block = new BlockNode();
+            block = descriptor == WhimSurfaceBlocks.Geometry ? new WhimGeometryBlock() : new BlockNode();
             block.Init(descriptor);
-            graph.AddBlock(block, context, -1);
+            WhimGeometryStack.AddBlock(graph, block, context, migrationId);
             return block;
         }
 
@@ -269,6 +272,7 @@ namespace DCFApixels.WhimShader
             if (context.pass.HasValue) passSwitches?.Select(context.pass.Value.lightMode);
             // UniversalTarget inserts BaseColor before invoking the subtarget.
             context.activeBlocks.Remove(BlockFields.SurfaceDescription.BaseColor);
+            context.AddBlock(WhimSurfaceBlocks.Geometry, !context.pass.HasValue && context.currentBlocks.Contains(WhimSurfaceBlocks.Geometry));
             context.AddBlock(WhimSurfaceBlocks.Color);
             context.AddBlock(BlockFields.SurfaceDescription.Alpha);
             // URP pre-populates the vertex inputs. Only request their defaults during generation.

@@ -14,10 +14,26 @@ namespace DCFApixels.WhimShader
     [Serializable]
     internal sealed class WhimGeometrySlot : Vector1MaterialSlot, INeedsExplicitCompatibilityTest
     {
+        [SerializeField] internal WhimPrimitive primitive;
+        [SerializeField] internal WhimStream stream;
+        [SerializeField] internal WhimCopies copies = WhimCopies.One;
+        internal void CopyProgram(WhimGeometrySlot other)
+        {
+            primitive = other.primitive;
+            stream = other.stream;
+            copies = other.copies;
+        }
+        internal bool IsSource => isInputSlot && owner is (BlockNode or WhimShaderPassSwitchNode);
         public WhimGeometrySlot() { }
         internal WhimGeometrySlot(int id, string label, SlotType direction)
             : base(id, label, label, direction, 0, ShaderStageCapability.Vertex) { }
-        public bool HasExplicitCompatibility(MaterialSlot other) => other is WhimGeometrySlot;
+        public bool HasExplicitCompatibility(MaterialSlot other)
+        {
+            if (other is not WhimGeometrySlot slot) return false;
+            var input = isInputSlot ? this : slot;
+            var output = isInputSlot ? slot : this;
+            return input.IsSource || output.owner is not (WhimSourceMeshNode or WhimShaderPassSwitchNode);
+        }
         public override VisualElement InstantiateControl() => null;
     }
 
@@ -50,7 +66,17 @@ namespace DCFApixels.WhimShader
     internal enum WhimStream { TriangleStrip, LineStrip, Point }
     internal enum WhimCopies { One = 1, Two, Three, Four, Five, Six, Seven, Eight }
 
-    [Serializable, Title("Geometry", "Geometry Stage")]
+    [Serializable, Title("Geometry", "Input", "Source Mesh")]
+    internal sealed class WhimSourceMeshNode : WhimGeometryNode
+    {
+        public WhimSourceMeshNode() : base("Source Mesh") { }
+        public override void UpdateNodeAfterDeserialization() =>
+            AddSlot(new WhimGeometrySlot(0, "Mesh", SlotType.Output));
+        public override void GenerateNodeCode(ShaderStringBuilder builder, GenerationMode mode) { }
+    }
+
+    // Legacy file reader and private codegen adapter. Never offered in either node catalog.
+    [Serializable]
     internal sealed class WhimGeometryStageNode : WhimGeometryNode
     {
         [SerializeField] WhimPrimitive primitive;

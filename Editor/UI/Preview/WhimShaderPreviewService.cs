@@ -73,6 +73,7 @@ namespace DCFApixels.WhimShader
         internal int PresentationPreviewCount => presentation.Previews.Count();
         internal string FinalError => final.error;
         internal bool HasNodeChanges { get; private set; }
+        internal bool InterpolatorEdited { get; private set; }
         internal int EditVersion { get; private set; }
         internal bool ValuesOnly => HasNodeChanges && dirtyDependencies.Count == 0 && !topologyDirty && !settingsDirty && !reconcile && propertiesValid;
         internal void InvalidateFinal()
@@ -238,7 +239,7 @@ namespace DCFApixels.WhimShader
                 if (!watched.Add(node)) return;
                 if (node is WhimShaderRerouteNode sw) reroutes.Add(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
-                if (node is WhimVertexToFragmentNode or WhimGeometryStageNode) specialVertexNodes++;
+                if (WhimGeometryStack.NeedsGenerationCopy(node)) specialVertexNodes++;
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
             }
@@ -249,7 +250,7 @@ namespace DCFApixels.WhimShader
                 directNodes.Remove(node);
                 if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
-                if (node is WhimVertexToFragmentNode or WhimGeometryStageNode) specialVertexNodes--;
+                if (WhimGeometryStack.NeedsGenerationCopy(node)) specialVertexNodes--;
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
                 StructureChanged(node);
@@ -422,8 +423,9 @@ namespace DCFApixels.WhimShader
             if (!code && node is PropertyNode { property: { } property })
                 changedProperties.Add(property);
             else propertiesDirty = true;
-            if (code && node is BlockNode { isCustomBlock: true })
+            if (node is BlockNode { isCustomBlock: true })
             {
+                InterpolatorEdited = true;
                 topologyDirty = true;
                 InvalidateAll(true);
                 return;
@@ -560,7 +562,7 @@ namespace DCFApixels.WhimShader
                 UpdatePassMarks(structure);
                 if (validationGuard?.SuspendDraws != true) Schedule();
             }
-            finally { edits.Clear(); HasNodeChanges = HasPresentationChanges = false; updating = false; }
+            finally { edits.Clear(); InterpolatorEdited = HasNodeChanges = HasPresentationChanges = false; updating = false; }
         }
 
         readonly HashSet<AbstractMaterialNode> edits = new();

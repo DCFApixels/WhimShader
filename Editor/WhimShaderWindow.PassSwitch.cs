@@ -63,10 +63,10 @@ namespace DCFApixels.WhimShader
             bool Current() => Editable && !Graph.isSubGraph && port.enabledInHierarchy && input.owner != null &&
                 ReferenceEquals(Graph.GetNodeFromId(input.owner.objectId), input.owner) &&
                 ReferenceEquals(input.owner.FindInputSlot<MaterialSlot>(input.id), input);
-            if (!Current() || !Numeric(input) || input is IMaterialSlotSupportsLiteralMode { LiteralMode: true } ||
+            if (!Current() || !(Numeric(input) || input is WhimGeometrySlot { IsSource: true }) || input is IMaterialSlotSupportsLiteralMode { LiteralMode: true } ||
                 input.owner is WhimShaderRerouteNode) return false;
 
-            if (input is WhimPassInputSlot && input.owner is WhimShaderPassSwitchNode node)
+            if (input.id != WhimShaderPassSwitchNode.Default && input.owner is WhimShaderPassSwitchNode node)
             {
                 var row = node.Rows.FirstOrDefault(r => r.id == input.id);
                 if (row == null) return false;
@@ -134,7 +134,7 @@ namespace DCFApixels.WhimShader
                     menu.InsertAction(index++, "Insert Pass Switch/" + NewPassMenu + option.label, _ => create(option.value));
         }
 
-        static bool CanInsertPassSwitch(MaterialSlot input) => input.isConnected
+        static bool CanInsertPassSwitch(MaterialSlot input) => input is WhimGeometrySlot geometry ? geometry.IsSource : input.isConnected
             ? Numeric(input.owner.owner.GetEdges(input.slotReference).FirstOrDefault()?.outputSlot.slot)
             : input is UVMaterialSlot or PositionMaterialSlot or NormalMaterialSlot or TangentMaterialSlot
                 or BitangentMaterialSlot or ViewDirectionMaterialSlot or ScreenPositionMaterialSlot or VertexColorMaterialSlot ||
@@ -169,11 +169,13 @@ namespace DCFApixels.WhimShader
         {
             var dest = input.slotReference;
             var old = graph.GetEdges(dest).FirstOrDefault();
-            var node = new WhimShaderPassSwitchNode();
+            var geometry = input as WhimGeometrySlot;
+            var node = geometry != null ? WhimShaderPassSwitchNode.ForGeometry() : new WhimShaderPassSwitchNode();
+            if (geometry != null) node.FindInputSlot<WhimGeometrySlot>(WhimShaderPassSwitchNode.Default).CopyProgram(geometry);
             if (node.AddPass(flag) == null) return null;
-            var binding = old == null ? PassDefault(input) : null;
+            var binding = old == null && geometry == null ? PassDefault(input) : null;
             var source = old?.outputSlot.slot ?? binding?.GetOutputSlots<MaterialSlot>().FirstOrDefault();
-            if (!Numeric(source)) return null;
+            if (geometry == null && !Numeric(source)) return null;
 
             void Place(AbstractMaterialNode item, float offset)
             {
@@ -187,7 +189,7 @@ namespace DCFApixels.WhimShader
 
             if (binding != null) Place(binding, 510);
             Place(node, 260);
-            if (graph.Connect(source.slotReference, node.GetSlotReference(WhimShaderPassSwitchNode.Default)) != null &&
+            if ((source == null || graph.Connect(source.slotReference, node.GetSlotReference(WhimShaderPassSwitchNode.Default)) != null) &&
                 graph.Connect(node.GetSlotReference(WhimShaderPassSwitchNode.Output), dest) != null)
             {
                 if (flag.custom != null) flag.custom.followName = false;

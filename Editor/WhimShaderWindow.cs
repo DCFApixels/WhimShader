@@ -301,6 +301,7 @@ namespace DCFApixels.WhimShader
             const string preference = "WhimShader.GraphColorMode";
             var manager = editor.colorManager;
             var names = manager.providerNames.ToList();
+            if (!Graph.isSubGraph) names.Add(StageMode);
             var field = new VisualElement();
             field.AddToClassList("whimshader-shader-graph-color-mode-field");
             field.Add(new Label("Color Mode"));
@@ -313,11 +314,15 @@ namespace DCFApixels.WhimShader
             {
                 // UserViewSettingsChangeCheck would also reopen Unity's native
                 // panels and write WhimShader's dock state into Shader Graph.
-                if (index != manager.activeIndex)
-                    manager.SetActiveProvider(index, editor.graphView.Query<MaterialNodeView>().ToList());
-                var mode = manager.activeProviderName;
+                bool wasStage = stageColors;
+                stageColors = index >= 0 && names[index] == StageMode;
+                int native = stageColors ? names.IndexOf(NoColors.Title) : index;
+                if (native != manager.activeIndex)
+                    manager.SetActiveProvider(native, editor.graphView.Query<MaterialNodeView>().ToList());
+                var mode = stageColors ? StageMode : manager.activeProviderName;
+                if (wasStage || stageColors) RefreshStageColors();
                 menu.text = mode;
-                editor.graphView.EnableInClassList("whimshader-node-colors", mode != NoColors.Title);
+                editor.graphView.EnableInClassList("whimshader-node-colors", !stageColors && mode != NoColors.Title);
                 editor.graphView.EnableInClassList("whimshader-category-colors", mode == "Category");
                 if (remember && !validationWindow) EditorPrefs.SetString(preference, mode);
             }
@@ -325,7 +330,7 @@ namespace DCFApixels.WhimShader
             for (int i = 0; i < names.Count; i++)
             {
                 int index = i;
-                menu.menu.AppendAction(names[i], _ => Select(index, true), _ => manager.activeIndex == index
+                menu.menu.AppendAction(names[i], _ => Select(index, true), _ => menu.text == names[index]
                     ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             }
             int saved = names.IndexOf(EditorPrefs.GetString(preference, manager.activeProviderName));
@@ -604,6 +609,9 @@ namespace DCFApixels.WhimShader
                 if (!undo) foreach (var added in Graph.addedNodes) WhimShaderStages.Prepare(added);
                 bool changedMessages = messages.nodeMessagesChanged;
                 editor.HandleGraphChanges(undo);
+                if (stageColors && structure) RefreshStageColors();
+                if (undo || Graph.addedNodes.Concat(Graph.removedNodes).Any(n => n is BlockNode))
+                    BindOutputMenus();
                 if (pendingReroute != null) SelectNewReroute();
                 if (changedMessages || nodes || undo) graphDiagnosticsDirty = true;
                 if (undo && moveHistory != null)
@@ -634,6 +642,7 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.HandleGraphChanges();
             }
             if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
+            if (previewService?.InterpolatorEdited == true) nodePalette?.Invalidate();
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();
             UpdatePreviews();

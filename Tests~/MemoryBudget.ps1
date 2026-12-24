@@ -1,6 +1,6 @@
 # Windows / NVIDIA counters for local editor checks. No Unity calls.
 function Get-WhimShaderMemoryLimits {
-    param([ValidateSet('Graph', 'Geometry', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI', 'PassPreview', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'Colors', 'Lighting', 'Light', 'History', 'Budget')][Parameter(Mandatory)][string]$Check,
+    param([ValidateSet('Graph', 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI', 'PassPreview', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'Colors', 'Lighting', 'Light', 'History', 'Budget')][Parameter(Mandatory)][string]$Check,
         [switch]$MonitorOnly)
     if ($MonitorOnly) { return @{ MonitorOnly = $true } }
     if ($Check -eq 'History') { return @{ Ram = 5120; Commit = 6144; Gpu = 3072; Strict = $true } }
