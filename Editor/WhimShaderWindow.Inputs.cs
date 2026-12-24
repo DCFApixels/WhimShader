@@ -46,7 +46,7 @@ namespace DCFApixels.WhimShader
             }
             var port = InputAt(target) ?? InputAt(rootVisualElement.panel?.Pick(evt.mousePosition));
             var slot = port?.slot;
-            if (slot == null || !slot.isInputSlot || slot.hideConnector || slot.owner is WhimShaderRerouteNode) return false;
+            if (slot == null || !slot.isInputSlot || slot.hideConnector || slot is WhimGeometrySlot || slot.owner is WhimShaderRerouteNode) return false;
             bool passMenu = PassSwitchMenu(evt.menu, port);
             if (slot.isConnected || slot is WhimPassInputSlot) return passMenu;
             var original = DefaultInput(slot);
@@ -70,7 +70,7 @@ namespace DCFApixels.WhimShader
         {
             switch (input)
             {
-                case UVMaterialSlot or SpaceMaterialSlot or ScreenPositionMaterialSlot or VertexColorMaterialSlot
+                case WhimGeometrySlot or UVMaterialSlot or SpaceMaterialSlot or ScreenPositionMaterialSlot or VertexColorMaterialSlot
                     or DefaultVector2MaterialSlot or DefaultVector4MaterialSlot:
                     return null;
                 case ColorRGBMaterialSlot rgb:

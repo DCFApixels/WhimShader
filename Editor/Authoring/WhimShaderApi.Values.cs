@@ -43,6 +43,7 @@ namespace DCFApixels.WhimShader
         {
             switch (slot)
             {
+                case WhimGeometrySlot: throw new ArgumentException("Geometry ports require a connection.");
                 case BooleanMaterialSlot s: Require(value.Type == JTokenType.Boolean, "Expected true or false."); s.value = (bool)value; break;
                 case Vector1MaterialSlot s: s.value = Numbers(value, 1)[0]; break;
                 case Vector2MaterialSlot s: s.value = Vector(value, 2); break;
@@ -64,6 +65,7 @@ namespace DCFApixels.WhimShader
         }
         static JToken Value(MaterialSlot slot) => slot switch
         {
+            WhimGeometrySlot => JValue.CreateNull(),
             IMaterialSlotHasValue<bool> s => new JValue(s.value), IMaterialSlotHasValue<float> s => new JValue(s.value),
             IMaterialSlotHasValue<Vector2> s => new JArray(s.value.x, s.value.y),
             IMaterialSlotHasValue<Vector3> s => new JArray(s.value.x, s.value.y, s.value.z),
@@ -86,6 +88,9 @@ namespace DCFApixels.WhimShader
         // including fields with different domains on different nodes.
         static Type SettingEnum(AbstractMaterialNode node, string field) => field switch
         {
+            "primitive" when node is WhimGeometryStageNode => typeof(WhimPrimitive),
+            "stream" when node is WhimGeometryStageNode => typeof(WhimStream),
+            "copies" when node is WhimGeometryStageNode => typeof(WhimCopies),
             "interpolation" when node is WhimVertexToFragmentNode => typeof(BlockNode.CustomInterpolationType),
             "m_Space" or "m_InputSpace" or "m_NormalOutputSpace" => typeof(CoordinateSpace),
             "m_HueMode" => typeof(HueMode),
@@ -150,7 +155,7 @@ namespace DCFApixels.WhimShader
         static JObject Describe(AbstractMaterialNode node)
         {
             JObject Slots(bool output) => new((output ? node.GetOutputSlots<MaterialSlot>() : node.GetInputSlots<MaterialSlot>()).Where(s => !s.hidden).Select(s =>
-                new JProperty(s.RawDisplayName(), new JObject { ["id"] = s.id, ["type"] = s.valueType.ToString(), ["stage"] = s.stageCapability.ToString(), ["default"] = output ? null : Value(s) })));
+                new JProperty(s.RawDisplayName(), new JObject { ["id"] = s.id, ["type"] = s is WhimGeometrySlot ? "Geometry" : s.valueType.ToString(), ["stage"] = s.stageCapability.ToString(), ["default"] = output ? null : Value(s) })));
             return new JObject { ["type"] = node.name, ["in"] = Slots(false), ["out"] = Slots(true),
                 ["settings"] = new JObject(Configuration(node).Properties().Select(p => new JProperty(p.Name.StartsWith("m_") ? p.Name.Substring(2) : p.Name, p.Value))) };
         }

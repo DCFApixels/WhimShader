@@ -164,7 +164,7 @@ namespace DCFApixels.WhimShader
                 if (ReferenceEquals(Graph.GetNodeFromId(node.objectId), node)) node.Compact();
         }
 
-        static bool Numeric(MaterialSlot slot) => slot?.concreteValueType is ConcreteSlotValueType.Vector1
+        static bool Numeric(MaterialSlot slot) => slot is not WhimGeometrySlot && slot?.concreteValueType is ConcreteSlotValueType.Vector1
             or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4;
 
         void RerouteInputMenu(ContextualMenuPopulateEvent evt, VisualElement target)

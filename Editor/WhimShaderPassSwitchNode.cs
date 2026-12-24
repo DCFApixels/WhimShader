@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor.Graphing;
-using UnityEditor.Rendering.Universal.ShaderGraph;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Internal;
 using UnityEngine;
@@ -206,25 +205,28 @@ namespace DCFApixels.WhimShader
         {
             readonly WhimSurfaceSubTarget target;
             internal readonly WhimPassPreview preview;
+            internal readonly GraphData geometryGraph;
             readonly List<(WhimShaderPassSwitchNode node, MaterialSlot[] inputs)> switches = new();
 
             internal Generation(IEnumerable<WhimShaderPassSwitchNode> nodes, WhimSurfaceSubTarget target = null,
-                WhimPassPreview preview = default)
+                WhimPassPreview preview = default, GraphData geometryGraph = null)
             {
                 this.target = target;
                 this.preview = preview;
+                this.geometryGraph = geometryGraph;
                 foreach (var node in nodes)
                     switches.Add((node, node.GetInputSlots<MaterialSlot>().ToArray()));
                 if (target != null) target.passSwitches = this;
                 else Select("UniversalForwardOnly");
             }
 
-            internal static Generation Begin(GraphData graph, GenerationMode mode)
+            internal static Generation Begin(GraphData graph, GenerationMode mode, WhimPassPreview preview = default, bool final = false)
             {
                 var nodes = graph.GetNodes<WhimShaderPassSwitchNode>().ToArray();
-                if (nodes.Length == 0) return null;
-                return new Generation(nodes, mode.IsPreview() ? null :
-                    graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault()?.activeSubTarget as WhimSurfaceSubTarget);
+                var geometry = (final || !mode.IsPreview()) && graph.GetNodes<WhimGeometryStageNode>().Any() ? graph : null;
+                if (nodes.Length == 0 && geometry == null && preview.Id == null) return null;
+                bool perPass = !mode.IsPreview() || preview.Id != null || geometry != null;
+                return new Generation(nodes, perPass ? WhimCustomPass.Target(graph) : null, preview, geometry);
             }
 
             internal void Select(string lightMode)

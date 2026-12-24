@@ -181,12 +181,17 @@ namespace DCFApixels.WhimShader
                             type = KeywordType.Boolean, definition = KeywordDefinition.Predefined }, 1);
                     pass.includes = BuildIncludes(pass.includes, forward.includes);
                     if (isForward) customTemplate = pass;
-                    if (preview.solo == null) subShader.passes.Add(pass, item.fieldConditions);
+                    if (preview.solo == null)
+                    {
+                        WhimGeometryProgram.Configure(ref pass, passSwitches?.geometryGraph, WhimShaderPassSwitchNode.Flag(pass.lightMode));
+                        subShader.passes.Add(pass, item.fieldConditions);
+                    }
                 }
                 foreach (var definition in customPasses)
                 {
                     if (preview.solo != null && definition != preview.solo) continue;
                     var pass = definition.Build(customTemplate);
+                    WhimGeometryProgram.Configure(ref pass, passSwitches?.geometryGraph, definition);
                     // A solo preview draws just this descriptor on the preview camera's
                     // normal forward route. Its states and branch still belong to the custom pass.
                     if (preview.solo != null) pass.lightMode = customTemplate.lightMode;
@@ -196,13 +201,14 @@ namespace DCFApixels.WhimShader
                 context.AddSubShader(subShader);
             }
             foreach (string file in new[] { "WhimLightingContext.hlsl", "WhimLighting.hlsl",
-                "WhimContextFromVaryings.hlsl", "WhimVaryings.hlsl", "WhimForwardPass.hlsl", "WhimMetaPass.hlsl" })
+                "WhimContextFromVaryings.hlsl", "WhimVaryings.hlsl", "WhimForwardPass.hlsl", "WhimMetaPass.hlsl",
+                "WhimGeometryContext.hlsl", "WhimGeometry.hlsl" })
             {
                 string guid = AssetDatabase.AssetPathToGUID(ShaderRoot + file);
                 if (!string.IsNullOrEmpty(guid))
                     context.AddAssetDependency(new GUID(guid), AssetCollection.Flags.SourceDependency);
             }
-            foreach (string file in new[] { "WhimSurfaceSubTarget.cs", "WhimCustomPass.cs" })
+            foreach (string file in new[] { "WhimSurfaceSubTarget.cs", "WhimCustomPass.cs", "WhimGeometryProgram.cs" })
             {
                 string scriptGuid = AssetDatabase.AssetPathToGUID(PackageRoot + "Editor/URP/" + file);
                 if (!string.IsNullOrEmpty(scriptGuid))
@@ -210,7 +216,7 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        static FieldCollection MergeFields(FieldCollection first, FieldCollection second)
+        internal static FieldCollection MergeFields(FieldCollection first, FieldCollection second)
         {
             var result = new FieldCollection();
             var seen = new HashSet<FieldDescriptor>();

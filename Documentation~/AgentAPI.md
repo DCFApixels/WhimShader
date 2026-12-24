@@ -43,6 +43,26 @@ Connections use `"alias.Port"`; `"alias"` suffices for a single-output node. Inp
 
 Alternatively: `"edges":[["uv.Out","noise.UV"],["colored.Out","fragment.Color"]]`. `vertex.Position`, `vertex.Normal`, `vertex.Tangent` and fragment blocks address output contexts. Assigning a supported optional output creates it on demand. Inspection uses the same endpoint names.
 
+## Geometry programs
+
+The Geometry port type accepts connections only. Use the following structure to generate a ribbon per mesh triangle. The two UV components visualize width and height in the fragment output.
+
+~~~json
+{
+  "nodes": {
+    "center": "Primitive Center",
+    "blade": {"type": "Add Ribbon", "in": {"Root": "center.Position", "Width": 0.12, "Direction": [0, 0.6, 0], "Bend": [0.15, 0, 0]}},
+    "stage": {"type": "Geometry Stage", "settings": {"primitive": 0, "stream": 0, "copies": 1}, "in": {"Geometry": "blade"}},
+    "uv": "UV",
+    "transfer": {"type": "Vertex To Fragment", "in": {"In": "uv"}}
+  },
+  "vertex": {"Position": "stage"},
+  "fragment": {"Color": "transfer"}
+}
+~~~
+
+Primitive values 0–2 select Triangle, Line or Point. Stream values 0–2 select TriangleStrip, LineStrip or Point. Copies accepts 1–8 within the 24-vertex limit. Use the full path **Geometry/Operations/Merge** to combine generators. Only a Geometry Stage on the selected Vertex Position path activates the hardware stage.
+
 ## Read and patch economically
 
 Default inspection returns `path`, `revision`, `nodes` (alias/ID → type), `edges`, `success`. It omits coordinates, hidden metadata, preview state and native serialization. Request details for a subset:

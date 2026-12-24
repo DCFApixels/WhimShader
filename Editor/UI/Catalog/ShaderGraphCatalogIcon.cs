@@ -25,17 +25,20 @@ namespace DCFApixels.WhimShader {
                 "Exponential" => WhimShaderIcons.Kind.Exponential, "Log" => WhimShaderIcons.Kind.Logarithm,
                 "And" => WhimShaderIcons.Kind.And, "Or" => WhimShaderIcons.Kind.Or, "Not" => WhimShaderIcons.Kind.Not,
                 "Compare" => WhimShaderIcons.Kind.Compare, "Reciprocal" => WhimShaderIcons.Kind.Reciprocal,
+                "GeometryBranch" => WhimShaderIcons.Kind.Logic, "Iteration" => WhimShaderIcons.Kind.Loop,
                 "Time" => WhimShaderIcons.Kind.Time, "Split" => WhimShaderIcons.Kind.Split,
                 "Combine" or "Append" => WhimShaderIcons.Kind.Combine, "Expression" or "CustomFunction" => WhimShaderIcons.Kind.Code,
                 _ => CategoryIcon(path)
             };
             return new(path, WhimShaderIcons.Get(symbol), false, kind);
         }
+        internal static readonly Color32 GeometryColor = new(92, 217, 173, 255);
         internal static Color32 CategoryColor(string path) {
             string root = path.Split('/')[0];
             return root switch {
                 "Color" or "Artistic" or "Filter" or "Normal" => new Color32(219,119,59,255),
                 "Channel" => new Color32(151,209,61,255),
+                "Geometry" => GeometryColor,
                 "Input" or "Sampling" or "Parameters" or "Properties" => new Color32(203,48,34,255),
                 "Math" => new Color32(75,146,243,255), "Procedural" => new Color32(156,79,255,255),
                 "UV" => new Color32(8,215,139,255), _ => new Color32(174,174,174,255)
@@ -43,6 +46,12 @@ namespace DCFApixels.WhimShader {
         }
         private static WhimShaderIcons.Kind CategoryIcon(string path)
         {
+            if (path == "Geometry" || path.StartsWith("Geometry/", StringComparison.Ordinal))
+                return path switch {
+                    "Geometry/Input" => WhimShaderIcons.Kind.Input,
+                    "Geometry/Operations" => WhimShaderIcons.Kind.Combine,
+                    _ => WhimShaderIcons.Kind.Shape
+                };
             if (path.StartsWith("HLSL", StringComparison.Ordinal)) return WhimShaderIcons.Kind.Code;
             if (path.StartsWith("Sub Graph", StringComparison.Ordinal)) return WhimShaderIcons.Kind.Graph;
             int separator = path.LastIndexOf('/');

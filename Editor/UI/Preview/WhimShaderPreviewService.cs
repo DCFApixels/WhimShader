@@ -21,7 +21,7 @@ namespace DCFApixels.WhimShader
         internal ValidationMemoryGuard validationGuard;
         readonly HashSet<WhimShaderRerouteNode> reroutes = new();
         readonly HashSet<WhimShaderPassSwitchNode> passSwitches = new();
-        int vertexTransfers;
+        int specialVertexNodes;
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
         readonly GraphData graph;
@@ -238,7 +238,7 @@ namespace DCFApixels.WhimShader
                 if (!watched.Add(node)) return;
                 if (node is WhimShaderRerouteNode sw) reroutes.Add(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
-                if (node is WhimVertexToFragmentNode) vertexTransfers++;
+                if (node is WhimVertexToFragmentNode or WhimGeometryStageNode) specialVertexNodes++;
                 node.RegisterCallback(OnModified);
                 StructureChanged(node);
             }
@@ -249,7 +249,7 @@ namespace DCFApixels.WhimShader
                 directNodes.Remove(node);
                 if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
-                if (node is WhimVertexToFragmentNode) vertexTransfers--;
+                if (node is WhimVertexToFragmentNode or WhimGeometryStageNode) specialVertexNodes--;
                 node.UnregisterCallback(OnModified);
                 if (entries.Remove(node, out var entry)) ReleaseEntry(entry);
                 StructureChanged(node);
@@ -812,7 +812,7 @@ namespace DCFApixels.WhimShader
             {
                 var name = "Hidden/WhimShader/Presentation/" + (root?.objectId ?? "Final");
                 Generator generated;
-                if (root == null && vertexTransfers > 0)
+                if (root == null && specialVertexNodes > 0)
                     generated = WhimShaderRerouteNode.Generate(graph, null, GenerationMode.Preview, name, adapt, passPreview);
                 else
                 {
@@ -920,7 +920,7 @@ namespace DCFApixels.WhimShader
             watched.Clear();
             reroutes.Clear();
             passSwitches.Clear();
-            vertexTransfers = 0;
+            specialVertexNodes = 0;
             if (presentation != null)
             {
                 presentation.PresentPreview = null;

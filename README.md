@@ -123,6 +123,23 @@ For example, connect **UV → Tiling And Offset → Vertex To Fragment → Sampl
 
 The target is forward-only, including when used in a deferred renderer. It emits shadow, depth, depth-normal, motion-vector, meta, scene-selection and picking passes where applicable. Optional **Baked Albedo / Baked Emission** inputs describe lightmapping separately from the final lit Color; **Normal (World) / Smoothness** describe the depth-normal output. A PBR result is not treated as an albedo for baking.
 
+### Geometry Stage
+
+Copy [Lumen Bloom.whimshader](Documentation~/Examples/Lumen%20Bloom.whimshader) into your project's Assets folder. Apply it to a triangulated sphere with smooth normals. Each triangle grows one curved petal. Vertex To Fragment carries UV coordinates for the petal gradient and the gold edge mask. To draw the **Gold Rim** pass in URP, add a Render Objects feature after opaque rendering, set Pass Names to `WhimGoldRim` and leave material override off.
+
+To grow one blade of grass per triangle, connect **Primitive Center.Position** to **Add Ribbon.Root**, then **Add Ribbon.Out** to **Geometry Stage.Geometry** and **Geometry Stage.Position** to **Vertex.Position**. Leave the stage's Position input at its object-space default. Render both faces to see the ribbon from either side. Use the final 3D preview to inspect the generated shape.
+
+- **Direction** is the full root-to-tip vector before bending. **Side** sets the width axis. **Width** and **TipWidth** are full widths in object space. The ribbon has four pairs of vertices. At height fraction *t* the center is *Root + Direction × t + Bend × t²*. Animate Bend with a sine of Time plus a position-dependent phase. UV0 runs across the width and from root to tip.
+- **Primitive Vertex** reads original corners by zero-based index. **Primitive Center** and **Primitive Sample** interpolate position, normal, UV0.xy and color. Sample normalizes barycentric weights. **Primitive ID**, **Primitive Area** and **Primitive Normal** describe the source primitive in object space.
+- **Add Vertex** appends one vertex with explicit position, normal, UV and color. **Restart Strip** separates strips. **Add Triangle**, **Add Quad**, **Add Ribbon**, **Add Billboard**, **Add Box** and **Add Line** make independent strips. Quad takes strip order A, B, C, D. **Merge** keeps two streams separate. Use Line Strip output for Add Line.
+- **Transform Geometry** applies component scale, XYZ rotation in degrees and translation. **Subdivide** splits a triangle into four, interpolating its attributes. **Extrude** creates a closed triangular prism. Both take a single triangle and use the source triangle when their input is empty.
+- **Copies** repeats the program for each input primitive. **Utility → Iteration** gives the zero-based copy index. Use it to vary a sample position or direction. **Utility → Geometry Branch** selects True for a positive Predicate. An empty branch emits nothing. The vertex budget uses the larger branch multiplied by Copies.
+- Geometry wires connect only to other **geo** sockets. To isolate a pass, insert **Pass Switch** on Vertex Position, keep the regular position on Default and feed the stage output into a chosen override. One stage may drive Position per pass. Use Merge for multiple generators in one pass.
+
+The input topology must match the draw. The default is triangle input and triangle strip output. A geometry-enabled pass requires a graphics API with geometry shader support. WhimShader limits each source primitive to 24 output vertices including all copies, with up to 128 expanded commands. Large interpolator payloads may hit a device limit sooner.
+
+The geometry shader reads the original mesh attributes, evaluates generation inputs using the first corner as the base and runs the usual vertex blocks on each emitted vertex. Vertex To Fragment interpolates the results. Additional UV channels and source vertex ID come from the first corner. Motion Vectors reuse the current generated shape for the previous frame, so changes to generation parameters alone do not provide accurate deformation velocity. Expand renderer bounds to cover geometry growing outside the original mesh.
+
 ## Gradients and curves
 
 Native compile-time Gradient inputs remain available. Editable **Gradient LUT** and **Curve LUT** parameters store their authored keys and bake a linear floating-point one-dimensional texture. The matching sample node accepts normalized `T`; values outside `[0,1]` clamp to the endpoints. Sampling is a finite-resolution approximation, including for fixed gradients and sharp curve transitions.
@@ -215,6 +232,8 @@ WhimShader does not patch Unity package files or use reflection to access their 
 The serialized graph uses Unity's native MultiJson format and node versions. WhimShader-only presentation and parameter-layout nodes carry no shader code. WhimShader-authored `.shadersubgraph` files remain native Sub Graph assets and reopen in WhimShader.
 
 ## Validation
+
+Use **-Check Geometry** for the offscreen ribbon, custom pass routing, vertex interpolation and graph reload checks. Use **-Check GeometryPrimitives** for generator, topology, preview and invalid-program checks. Both use in-memory graphs and temporary rendering resources.
 
 On Windows, run `./Tests~/Invoke-GuardedCheck.ps1 -Check CustomPasses` to check presets, input insertion, branch selection, duplication, deletion, serialization, Undo/Redo and compilation. **CustomPassUI** checks the narrow settings dock. **PassPreview** compares Forward, Outline and Combined in the final preview and checks branch highlighting. **Outline** draws the same mesh and material with and without a temporary Render Objects feature. Both rendering checks write comparison PNGs under `Temp/WhimShader/Previews`. They leave Renderer Data assets unchanged.
 

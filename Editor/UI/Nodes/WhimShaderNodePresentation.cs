@@ -215,7 +215,7 @@ namespace DCFApixels.WhimShader
         internal static bool SupportsPreview(AbstractMaterialNode node) => node != null && node.hasPreview &&
             node is not (BlockNode or PropertyNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
         internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
-            !slot.hidden && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
+            !slot.hidden && slot is not WhimGeometrySlot && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
 
         internal WhimShaderNodePreviewContext ContextFor(AbstractMaterialNode model) =>
             model != null && byModel.TryGetValue(model, out var binding) ? binding.Preview : null;
@@ -536,14 +536,15 @@ namespace DCFApixels.WhimShader
                 branch?.Refresh();
                 var type = port.slot.concreteValueType;
                 bool boolean = type is ConcreteSlotValueType.Boolean or ConcreteSlotValueType.PropertyConnectionState;
-                bool numeric = type is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4;
+                bool geometry = port.slot is WhimGeometrySlot;
+                bool numeric = !geometry && type is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4;
                 port.EnableInClassList("whimshader-shader-graph-port--boolean", boolean);
                 port.EnableInClassList("whimshader-shader-graph-port--resource", !boolean && !numeric);
-                port.portColor = WhimShaderNodeDrawing.PortColor(type);
+                port.portColor = geometry ? (Color)ShaderGraphCatalogIcon.GeometryColor : WhimShaderNodeDrawing.PortColor(type);
                 if (label != null && !redirect)
                 {
                     label.text = port.slot.RawDisplayName();
-                    badge.text = port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot || port.slot.owner is ColorNode ||
+                    badge.text = geometry ? "geo" : port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot || port.slot.owner is ColorNode ||
                         port.slot.owner is PropertyNode property && property.property is ColorShaderProperty ? "col" : WhimShaderNodeDrawing.PortTypeLabel(type);
                 }
                 connector?.MarkDirtyRepaint();

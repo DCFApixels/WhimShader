@@ -21,6 +21,7 @@ namespace DCFApixels.WhimShader
         internal static bool Compatible(MaterialSlot a, MaterialSlot b)
         {
             if (a == null || b == null || a.isInputSlot == b.isInputSlot) return false;
+            if ((a is WhimGeometrySlot) != (b is WhimGeometrySlot)) return false;
             var source = a.isOutputSlot ? a : b;
             var input = a.isInputSlot ? a : b;
             // Follow inputs of the producer and consumers of the destination only.

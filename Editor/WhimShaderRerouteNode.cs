@@ -31,7 +31,7 @@ namespace DCFApixels.WhimShader
             if (FindOutputSlot<MaterialSlot>(Output) == null) Configure(null);
         }
 
-        internal static bool Supports(MaterialSlot slot) => slot != null &&
+        internal static bool Supports(MaterialSlot slot) => slot != null && slot is not WhimGeometrySlot &&
             slot.concreteValueType != ConcreteSlotValueType.PropertyConnectionState &&
             (slot.concreteValueType != ConcreteSlotValueType.External || slot is ExternalMaterialSlot);
 
@@ -273,9 +273,7 @@ namespace DCFApixels.WhimShader
                         preview = new WhimPassPreview(WhimCustomPass.Target(graph).customPasses, preview.Id);
                 }
                 using var scope = new ActiveInputs(graph);
-                using var passes = preview.Id == null ? WhimShaderPassSwitchNode.Generation.Begin(graph, mode) :
-                    new WhimShaderPassSwitchNode.Generation(graph.GetNodes<WhimShaderPassSwitchNode>(),
-                        WhimCustomPass.Target(graph), preview);
+                using var passes = WhimShaderPassSwitchNode.Generation.Begin(graph, mode, preview, final: root == null);
                 return new Generator(graph, root, mode, name, humanReadable: humanReadable);
             }
             finally
