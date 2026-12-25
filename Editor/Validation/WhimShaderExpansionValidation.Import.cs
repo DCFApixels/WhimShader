@@ -115,6 +115,68 @@ namespace DCFApixels.WhimShader
             Reject(Waves.Replace("#pragma vertex", "#pragma shader_feature _FOO\n#pragma vertex"), "shader_feature");
             Reject(Waves.Replace("TransformObjectToHClip(p)", "float4(p, 1)"), "TransformObjectToHClip");
             CheckUnlitFeatures(Pulse, check);
+            CheckMultiplePasses(Pulse, check);
+        }
+
+        internal static string MultiplePasses()
+        {
+            int start = Waves.IndexOf("Pass {", StringComparison.Ordinal);
+            var program = Waves.Substring(start, Waves.IndexOf("ENDHLSL", StringComparison.Ordinal) + 7 - start) + "\n }";
+            string Custom(string name, string states, string body) => program
+                .Replace("Pass {", "Pass { Name \"" + name + "\" Tags { \"LightMode\"=\"Demo" + name + "\" }")
+                .Replace("Cull Off ZWrite Off ZTest LEqual Blend SrcAlpha OneMinusSrcAlpha", states)
+                .Replace("return color * _Tint * _Gain;", body)
+                .Replace("TRANSFORM_TEX(v.uv, _MainTex)", name == "Rim" ? "v.uv.yx" : "v.uv * 0.5")
+                .Replace("p.y +=", "p.x +=");
+            return Waves.Substring(0, start) +
+                program.Replace("Pass {", "Pass { Name \"Forward\" Tags { \"LightMode\"=\"UniversalForward\" }") + "\n" +
+                Custom("Rim", "Cull Front ZWrite Off ZTest Equal Blend SrcAlpha OneMinusSrcAlpha ColorMask RGB",
+                    "clip(color.a - 0.23); return color * _Tint;") + "\n" +
+                Custom("Mask", "ZWrite On ColorMask R Stencil { Ref 7 Comp Always Pass Replace }",
+                    "return color * _Gain;") + "\n }\n}";
+        }
+
+        static void CheckMultiplePasses(Action pulse, Action<bool, string> check)
+        {
+            var source = MultiplePasses();
+            var report = WhimShaderLabImport.Convert(source, pulse);
+            if (!report.Ready) throw new Exception(report.Summary());
+            var graph = WhimShaderApi.Clone(null, report.json);
+            try
+            {
+                var passes = WhimCustomPass.Target(graph).customPasses;
+                check(passes.Count == 2 && passes[0].lightMode == "DemoRim" && passes[1].lightMode == "DemoMask" &&
+                    passes[0].faces == WhimCustomPass.Faces.Back && passes[0].zTest == WhimCustomPass.Comparison.Equal &&
+                    passes[0].blend == WhimCustomPass.Blending.StraightAlpha && (int)passes[0].colorMask == 7 &&
+                    passes[1].stencil && passes[1].reference == 7 && passes[1].pass == UnityEngine.Rendering.StencilOp.Replace,
+                    "Custom pass names, tags, render states and stencil survive reopening");
+                var switches = graph.GetNodes<WhimShaderPassSwitchNode>().ToList();
+                check(switches.Count == 4 && switches.Count(n => n.For(passes[1]) != null) == 3 &&
+                    switches.All(n => n.For(passes[0]) != null && n.FindInputSlot<MaterialSlot>(1).isConnected),
+                    "Position, Color, Alpha and isolated Alpha Clip Threshold switches");
+                check(graph.properties.Count() == 4 && graph.GetNodes<BlockNode>().Count(b => b.isCustomBlock) == 3 &&
+                    graph.GetNodes<CustomInterpolatorNode>().All(n => n.e_targetBlockNode != null),
+                    "Shared parameters and pass-local TEXCOORD0");
+            }
+            finally { Object.DestroyImmediate(graph.owner); }
+            var untagged = WhimShaderLabImport.Convert(source
+                .Replace(" Tags { \"LightMode\"=\"UniversalForward\" }", "")
+                .Replace(" Tags { \"LightMode\"=\"DemoRim\" }", "")
+                .Replace("DemoMask", "Rim"), pulse);
+            if (!untagged.Ready) throw new Exception(untagged.Summary());
+            graph = WhimShaderApi.Clone(null, untagged.json);
+            try
+            {
+                var passes = WhimCustomPass.Target(graph).customPasses;
+                check(passes.Count == 2 && passes[0].lightMode == "Rim2" && passes[1].lightMode == "Rim",
+                    "Untagged passes use source order and preserve later explicit LightModes");
+            }
+            finally { Object.DestroyImmediate(graph.owner); }
+            var duplicate = WhimShaderLabImport.Convert(source.Replace("DemoMask", "DemoRim"), pulse);
+            check(!duplicate.Ready && duplicate.error.Contains("unique"), "Duplicate custom LightMode rejected");
+            var unsupported = WhimShaderLabImport.Convert(source.Replace("Cull Front", "Cull [_Face]"), pulse);
+            check(!unsupported.Ready && unsupported.error.Contains("Rim") && unsupported.error.Contains("Cull"),
+                "Unsupported state identifies the failing pass without partial import");
         }
     }
 }

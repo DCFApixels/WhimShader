@@ -18,7 +18,11 @@ WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons 
 
 Select one `.shader` in the Project window and choose **Assets → Convert to WhimShader**. The report lists converted settings and parameters, calculations kept in editable Custom Functions and items to review. Use **Copy Report** to keep the text. **Create Graph** saves a new `.whimshader` and opens it. The original shader and existing materials stay untouched. A changed source file triggers a fresh review before saving.
 
-The importer reads one SubShader and converts one Unlit vertex/fragment pass in HLSLPROGRAM or CGPROGRAM. It prefers a unique UniversalForward or UniversalForwardOnly pass, followed by an untagged, Always or SRPDefaultUnlit pass. The report lists skipped passes. Resolve ties, UsePass and GrabPass before importing.
+The importer reads one SubShader with Unlit vertex/fragment programs in HLSLPROGRAM or CGPROGRAM. It chooses a unique UniversalForward or UniversalForwardOnly pass as Forward. Otherwise it looks for an untagged, Always or SRPDefaultUnlit pass. When several untagged passes tie for first place, the first one wins. Resolve ambiguous tagged color passes, UsePass and GrabPass before importing.
+
+Additional supported color passes become **Custom Passes**. **Pass Switch** routes Position, Color, Alpha and Alpha Clip Threshold where they differ. All passes share material properties. Each program keeps its own vertex calculations and interpolators, even when multiple passes use TEXCOORD0. Custom passes retain their explicit custom LightMode tags or get a new tag when necessary. Use the tags in the conversion report to configure **Render Objects** in your URP renderer. The importer leaves Renderer Data unchanged.
+
+Custom passes support constant Cull, ZWrite, ZTest, ColorMask, common blend factors and single-sided stencil settings. The report flags built-in auxiliary passes such as DepthOnly for review because WhimShader generates its own URP passes. Unsupported custom programs and render states stop conversion and identify the affected pass. Importing Lit shaders or geometry shader programs requires manual work.
 
 The importer maps Float, Range, integer, Vector, Color and 2D texture properties, constant Cull, ZWrite and ZTest states and common URP blend modes. It reads HDR uniforms directly, preserves half return conversions and connects time, UVs, texture scale and offset, `tex2D` and `SAMPLE_TEXTURE2D`. Vertex calculations run in object space. Use `TransformObjectToHClip` or `UnityObjectToClipPos` for final projection. Interpolators carry values between stages.
 
@@ -156,6 +160,18 @@ The same LUT can be sampled in Vertex and Fragment with explicit LOD. Imported g
 
 Node and final previews have **Image**, **Height** and **3D** presentation and **RGBA / R / G / B / A** channel selection. Nodes with multiple outputs can select the displayed output. Presentation settings are stored in the graph. Height reuses WhimTex's horizon renderer, height-channel/scale/texture/range settings and preview controls; it does not change the generated shader. Final RGBA buttons support independent channel combinations and drag toggling. 3D evaluates the actual shader on a mesh.
 
+Open **3D → ⋮** in the final preview to choose a **Mesh** asset. Save the graph to keep the choice for both node and final 3D previews. Clear the field to restore the sphere. Each submesh uses the same preview material.
+
+In a main graph, **Stage** changes only the final 3D preview. Select a pass or **Combined** independently. The diagnostic views retain pass depth, culling and color-write settings and bypass fragment shading and alpha clipping.
+
+| Stage | What the preview shows |
+| --- | --- |
+| Geometry | Generated faces colored by face normal before Vertex runs. Available when the stack includes Geometry. |
+| Vertex | Deformed mesh colored by interpolated world-space normals. |
+| Fragment | The final shaded surface, including clipping. This is the default. |
+
+Changing Stage leaves the graph and exported shader unchanged. Switching to Image or Height resets Stage to Fragment.
+
 ## Custom Function
 
 Create **HLSL → Custom Function** to start with `Out = In;`. Edit the code directly on the node, configure inputs/outputs under **Ports**, then press **Compile** (or Ctrl/Command+Enter). The CodeArea includes syntax coloring, line numbers, search, selection indentation, automatic indentation and Undo/Redo. Drag its lower-right handle to resize it.
@@ -242,6 +258,8 @@ The serialized graph uses Unity's native MultiJson format and node versions. Whi
 Use **-Check Geometry** for the offscreen ribbon, custom pass routing, vertex interpolation and graph reload checks. Use **-Check GeometryPrimitives** for generator, topology, preview and invalid-program checks. Both use in-memory graphs and temporary rendering resources.
 
 On Windows, run `./Tests~/Invoke-GuardedCheck.ps1 -Check CustomPasses` to check presets, input insertion, branch selection, duplication, deletion, serialization, Undo/Redo and compilation. **CustomPassUI** checks the narrow settings dock. **PassPreview** compares Forward, Outline and Combined in the final preview and checks branch highlighting. **Outline** draws the same mesh and material with and without a temporary Render Objects feature. Both rendering checks write comparison PNGs under `Temp/WhimShader/Previews`. They leave Renderer Data assets unchanged.
+
+**PassPreview** also checks narrow 3D controls, mesh persistence and shader reuse. **MasterStack** checks migration, stage rendering on Lumen Bloom, pass compilation and an imported three-pass Unlit graph. It saves Geometry, Vertex and Fragment side by side under `Temp/WhimShader/Previews`.
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check PassSwitch` to check vertex overrides, a separate shadow alpha mask, and graph history. It compiles all eight standard URP passes of one in-memory shader for the current graphics API and material keywords. It does not save assets or render a scene.
 

@@ -56,7 +56,8 @@ namespace DCFApixels.WhimShader
                     pragma = Pragma.Target(ShaderModel.Target45);
                 pragmas.Add(pragma, item.fieldConditions);
             }
-            pass.pragmas = pragmas.Add(Pragma.Geometry("WhimGeometryMain"));
+            pass.pragmas = pragmas.Add(new PragmaDescriptor { value = "require geometry" })
+                .Add(Pragma.Geometry("WhimGeometryMain"));
             pass.requiredFields = WhimSurfaceSubTarget.MergeFields(pass.requiredFields, new FieldCollection {
                 StructFields.Attributes.normalOS, StructFields.Attributes.tangentOS, StructFields.Attributes.uv0,
                 StructFields.Attributes.color

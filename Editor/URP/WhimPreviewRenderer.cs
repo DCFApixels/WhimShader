@@ -26,6 +26,7 @@ namespace DCFApixels.WhimShader
         MeshFilter meshFilter;
         MeshRenderer meshRenderer;
         Mesh sphere, quad;
+        readonly System.Collections.Generic.List<Material> subMeshMaterials = new();
         internal int HeightDispatches { get; private set; }
         readonly Dictionary<RenderTexture, HeightPreviewRenderer> heightRenderers = new();
         readonly List<RenderTexture> staleHeightTargets = new();
@@ -86,14 +87,15 @@ namespace DCFApixels.WhimShader
 
         /// <summary>
         /// Render the actual shader into an RGBA target with transparent clear, without checkerboard
-        /// or BlitNoAlpha. ThreeD uses a sphere; Flat and Height use a full-frame quad.
+        /// or BlitNoAlpha. ThreeD uses the selected mesh or sphere. Flat and Height use a full-frame quad.
         /// The caller supplies native preview properties (including its selected output) and chooses
         /// useSRP=true for the final shader, false for a native per-node preview shader.
         /// Height here is only the raw flat input; call Render(..., Height, ...) afterwards.
         /// Alpha is the shader's rendered framebuffer alpha, including its own blending/clip rules.
         /// </summary>
         internal void RenderMaterial(Material material, MaterialPropertyBlock properties,
-            WhimShaderPreviewMode mode, RenderTexture target, bool useSRP, Overlays overlays = null)
+            WhimShaderPreviewMode mode, RenderTexture target, bool useSRP, Overlays overlays = null, Mesh mesh = null,
+            bool generatedGeometry = false)
         {
             CheckMode(mode);
             if (material == null) throw new ArgumentNullException(nameof(material));
@@ -105,10 +107,17 @@ namespace DCFApixels.WhimShader
             {
                 EnsureResources(true);
                 if (mode == WhimShaderPreviewMode.ThreeD)
-                    ConfigureSphere(target);
+                    ConfigureMesh(target, mesh, generatedGeometry);
                 else
                     ConfigureQuad(target);
-                meshRenderer.sharedMaterial = material;
+                int count = meshFilter.sharedMesh.subMeshCount;
+                if (count <= 1) meshRenderer.sharedMaterial = material;
+                else
+                {
+                    for (int i = 0; i < count; ++i) subMeshMaterials.Add(material);
+                    meshRenderer.SetSharedMaterials(subMeshMaterials);
+                    subMeshMaterials.Clear();
+                }
                 meshRenderer.SetPropertyBlock(properties);
                 EditorUtility.SetCameraAnimateMaterialsTime(preview.camera,
                     properties != null ? properties.GetVector("_TimeParameters").x : Time.realtimeSinceStartup);
@@ -313,11 +322,18 @@ namespace DCFApixels.WhimShader
             camera.transform.SetPositionAndRotation(new Vector3(0, 0, -3), Quaternion.identity);
         }
 
-        void ConfigureSphere(RenderTexture target)
+        void ConfigureMesh(RenderTexture target, Mesh mesh, bool generatedGeometry)
         {
-            var bounds = sphere.bounds;
-            float scale = 1f / Mathf.Max(bounds.extents.x, bounds.extents.y, bounds.extents.z);
-            meshFilter.sharedMesh = sphere;
+            bool custom = mesh != null && mesh.vertexCount > 0 && mesh.subMeshCount > 0;
+            if (!custom) mesh = sphere;
+            var bounds = mesh.bounds;
+            // Frame the full bounding box to leave room for emitted vertices. Only a
+            // plain preview sphere is known to fit tightly inside its largest extent.
+            float radius = custom || generatedGeometry ? bounds.extents.magnitude :
+                Mathf.Max(bounds.extents.x, bounds.extents.y, bounds.extents.z);
+            if (!float.IsFinite(radius) || radius < 1e-7f) radius = 1;
+            float scale = 1f / radius;
+            meshFilter.sharedMesh = mesh;
             previewObject.transform.SetPositionAndRotation(-bounds.center * scale, Quaternion.identity);
             previewObject.transform.localScale = Vector3.one * scale;
             var camera = preview.camera;
@@ -454,7 +470,9 @@ namespace DCFApixels.WhimShader
             {
                 meshRenderer.enabled = false;
                 meshRenderer.SetPropertyBlock(null);
-                meshRenderer.sharedMaterial = null;
+                subMeshMaterials.Clear();
+                meshRenderer.SetSharedMaterials(subMeshMaterials);
+                meshFilter.sharedMesh = null;
             }
             if (displayMaterial != null) displayMaterial.SetTexture(MainTexId, null);
             rendering = false;

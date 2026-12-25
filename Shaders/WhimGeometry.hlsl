@@ -139,7 +139,11 @@ void WhimGeometryMain(WHIM_INPUT WhimGeometryInput src[WHIM_COUNT],
         whimSource[i].restart = 0;
     }
 
+#if WHIM_COPIES > 1
     [loop] for (uint copyIndex = 0; copyIndex < WHIM_COPIES; ++copyIndex)
+#else
+    const uint copyIndex = 0;
+#endif
     {
         // Evaluate each primitive program once per copy. The subsequent normal
         // vertex calls only evaluate the position, vertex blocks and interpolators.

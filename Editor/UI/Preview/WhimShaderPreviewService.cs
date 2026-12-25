@@ -28,6 +28,7 @@ namespace DCFApixels.WhimShader
         readonly GraphEditorView editor;
         readonly WhimShaderNodePresentation presentation;
         readonly WhimShaderFinalPreviewPanel finalPanel;
+        bool hasGeometryStage;
         readonly WhimPreviewRenderer renderer = new();
         readonly WhimShaderPreviewProperties properties = new();
         readonly Dictionary<AbstractMaterialNode, Entry> entries = new();
@@ -124,6 +125,9 @@ namespace DCFApixels.WhimShader
             finalPanel = new WhimShaderFinalPreviewPanel(placement, graph.isSubGraph, SetFinalSettings, savePlacement);
             final = new Entry(this, graph.outputNode, true, finalPanel.Surface, finalPanel.Image);
             finalPanel.PassChanged = SelectPreviewPass;
+            finalPanel.MeshChanged = SelectMesh;
+            finalPanel.StageChanged = SelectStage;
+            finalPanel.SetMesh(graph.previewData.serializedMesh.mesh);
             RefreshPasses();
             nativeMaster = editor.Q<MasterPreviewView>("masterPreview");
             if (nativeMaster != null) { nativeDisplay = nativeMaster.style.display; nativeMaster.style.display = DisplayStyle.None; }
@@ -140,6 +144,31 @@ namespace DCFApixels.WhimShader
             RefreshSettings();
             }
             catch { Dispose(); throw; }
+        }
+
+        internal void SelectMesh(Mesh mesh)
+        {
+            if (mesh == graph.previewData.serializedMesh.mesh) return;
+            graph.previewData.serializedMesh.mesh = mesh;
+            finalPanel.SetMesh(mesh);
+            if (final.settings.mode == WhimShaderPreviewMode.ThreeD) final.Invalidate(false);
+            foreach (var entry in entries.Values)
+                if (entry.settings.mode == WhimShaderPreviewMode.ThreeD) entry.Invalidate(false);
+            HasPresentationChanges = true;
+            NextDelay = 0;
+            changed?.Invoke();
+        }
+
+        internal void SelectStage(WhimPreviewStage stage)
+        {
+            hasGeometryStage = !graph.isSubGraph && WhimGeometryStack.Block(graph) != null;
+            if (graph.isSubGraph || final.settings.mode != WhimShaderPreviewMode.ThreeD ||
+                (stage == WhimPreviewStage.Geometry && !hasGeometryStage)) stage = WhimPreviewStage.Fragment;
+            finalPanel.SetStage(stage, hasGeometryStage);
+            if (stage == passPreview.stage) return;
+            passPreview = new WhimPassPreview(customPasses, passPreview.Id, stage);
+            final.Invalidate(true);
+            NextDelay = 0;
         }
 
         void SetFinalSettings(WhimShaderNodePreviewSettings value)
@@ -217,6 +246,9 @@ namespace DCFApixels.WhimShader
                 foreach (var node in graph.removedNodes) Forget(node);
                 foreach (var node in graph.addedNodes) Watch(node);
             }
+
+            if (full || graph.addedNodes.Any(n => n is BlockNode) || graph.removedNodes.Any(n => n is BlockNode))
+                SelectStage(passPreview.stage);
 
             if (graph.addedInputs.Any() || graph.removedInputs.Any())
             {
@@ -507,6 +539,7 @@ namespace DCFApixels.WhimShader
             if (!hasSavedFinal && finalSlots.Count > 0) state.outputSlotId = finalSlots[0].id;
             final.SetSettings(state);
             finalPanel.SetState(final.settings, finalSlots);
+            SelectStage(passPreview.stage);
             foreach (var entry in entries.Values) entry.SetSettings(WhimShaderNodePresentationMetadata.Read(entry.node));
         }
 
@@ -740,7 +773,8 @@ namespace DCFApixels.WhimShader
                     properties.ApplyMaterialOnlyProperties(material);
                     using (WhimShaderPerformance.MeasureStage(graph, Stage.Raw))
                         renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw,
-                            entry.isFinal && !graph.isSubGraph, entry.overlays);
+                            entry.isFinal && !graph.isSubGraph, entry.overlays, graph.previewData.serializedMesh.mesh,
+                            entry.isFinal && hasGeometryStage);
                     entry.DrewFrame(); RawRenderCount++;
                     entry.rawDirty = false; entry.heightDirty = entry.displayDirty = true;
                 }

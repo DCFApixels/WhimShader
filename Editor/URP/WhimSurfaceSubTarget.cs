@@ -183,6 +183,17 @@ namespace DCFApixels.WhimShader
                         pass.defines.Add(new KeywordDescriptor { referenceName = "_RECEIVE_SHADOWS_OFF",
                             type = KeywordType.Boolean, definition = KeywordDefinition.Predefined }, 1);
                     pass.includes = BuildIncludes(pass.includes, forward.includes);
+                    if (isForward && preview.Inspecting)
+                    {
+                        pass.requiredFields = MergeFields(pass.requiredFields, new FieldCollection {
+                            StructFields.Varyings.positionWS, StructFields.Varyings.normalWS
+                        });
+                        pass.defines.Add(new KeywordDescriptor {
+                            referenceName = preview.stage == WhimPreviewStage.Geometry ?
+                                "WHIM_INSPECT_GEOMETRY" : "WHIM_INSPECT_VERTEX",
+                            type = KeywordType.Boolean, definition = KeywordDefinition.Predefined
+                        }, 1);
+                    }
                     if (isForward) customTemplate = pass;
                     if (preview.solo == null)
                     {

@@ -149,7 +149,7 @@ namespace DCFApixels.WhimShader
 
         void Vertex(H.FunctionDefinitionNode f, H.FunctionDefinitionNode[] helpers)
         {
-            var stage = new Stage("Vertex · " + f.Name.GetName());
+            var stage = new Stage(current.Title + "Vertex · " + f.Name.GetName());
             string result = Text(Result(f).Expression);
             var body = new List<string>();
             string type = Text(f.ReturnType);
@@ -193,7 +193,7 @@ namespace DCFApixels.WhimShader
                     throw new FormatException("Unsupported varying " + output.name);
                 var block = new BlockNode();
                 block.InitCustomDefault();
-                block.customName = "WSI_" + output.semantic;
+                block.customName = current.Prefix + output.semantic;
                 block.customWidth = (BlockNode.CustomBlockType)output.width;
                 graph.AddBlock(block, graph.vertexContext, -1);
                 var reader = new CustomInterpolatorNode();
@@ -298,13 +298,13 @@ namespace DCFApixels.WhimShader
                 throw new FormatException("Expected one fragment color output (SV_Target).");
             int width = Width(Text(f.ReturnType));
             if (width != 4) throw new FormatException("Return float4 or half4 color from the fragment entry.");
-            var stage = new Stage("Fragment · " + f.Name.GetName());
+            var stage = new Stage(current.Title + "Fragment · " + f.Name.GetName());
             var split = new SplitNode();
             graph.AddNode(split);
             stage.Output("WSI_RGBA", 4, Block(WhimSurfaceBlocks.Color), split);
             stage.body = FragmentBody(f, stage);
             BindInputs(stage, f, false);
-            Link(split.GetSlotReference(4), Block(BlockFields.SurfaceDescription.Alpha).GetSlotReference(0));
+            current.outputs.Add(Block(BlockFields.SurfaceDescription.Alpha), split.GetSlotReference(4));
             Emit(stage, helpers);
         }
     }

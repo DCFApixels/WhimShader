@@ -65,16 +65,30 @@ namespace DCFApixels.WhimShader
             if (shader.SubShaders.Count != 1)
                 throw new FormatException("Expected one SubShader. Multiple platform variants require manual selection.");
             var sub = shader.SubShaders.Single();
-            var pass = SelectPass(sub);
+            var programs = SelectPasses(sub);
+            var explicitTags = programs.Where(p => p.rank == 0).Select(p => p.mode)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (shader.Properties.Count > 128) throw new FormatException("Too many shader properties (maximum 128).");
             if (!string.IsNullOrEmpty(shader.CustomEditor)) report.review.Add("The shader's custom inspector is replaced by WhimShader.");
             if (!string.IsNullOrEmpty(shader.Fallback)) report.review.Add("Fallback " + shader.Fallback + " is omitted.");
 
             graph = WhimShaderURP.CreateGraph(withPbr: false);
-            Settings(sub.Commands.Concat(pass.Commands));
+            Settings(sub.Commands.Concat(programs[0].pass.Commands));
             foreach (var property in shader.Properties) AddProperty(property);
-            checkpoint?.Invoke();
-            ReadProgram(pass.ProgramBlocks.Single().FullCode, sourcePath, readInclude);
+            foreach (var program in programs)
+            {
+                checkpoint?.Invoke();
+                current = program;
+                structs.Clear();
+                varyings.Clear();
+                try
+                {
+                    if (program != programs[0]) ImportSettings(sub, program, explicitTags);
+                    ReadProgram(program.pass.ProgramBlocks.Single().FullCode, sourcePath, readInclude);
+                }
+                catch (FormatException e) { throw new FormatException(program.description + " · " + e.Message, e); }
+            }
+            WirePasses(programs);
             Validate();
             foreach (var stage in stages)
             {
@@ -107,9 +121,9 @@ namespace DCFApixels.WhimShader
             report.json = MultiJson.Serialize(graph);
         }
 
-        Lab.ShaderCodePassNode SelectPass(Lab.SubShaderNode sub)
+        List<ProgramPass> SelectPasses(Lab.SubShaderNode sub)
         {
-            var candidates = new List<(Lab.ShaderCodePassNode pass, int rank, string description)>();
+            var candidates = new List<ProgramPass>();
             for (int i = 0; i < sub.Passes.Count; ++i)
             {
                 if (sub.Passes[i] is not Lab.ShaderCodePassNode pass || pass.ProgramBlocks.Count != 1)
@@ -123,19 +137,24 @@ namespace DCFApixels.WhimShader
                     null or "" or "SRPDefaultUnlit" or "Always" => 1,
                     _ => 0
                 };
-                candidates.Add((pass, rank, $"Pass {i + 1} {name} ({mode ?? "untagged"})"));
+                candidates.Add(new ProgramPass { pass = pass, rank = rank, name = name, mode = mode, index = i + 1 });
             }
             if (sub.ProgramBlocks.Count > 0 || !candidates.Any(c => c.rank > 0))
                 throw new FormatException("Expected one Unlit Pass. No suitable URP forward or untagged color pass was found.");
             int best = candidates.Max(c => c.rank);
-            if (candidates.Count(c => c.rank == best) > 1)
+            if (candidates.Count(c => c.rank == best) > 1 && candidates.Any(c => c.rank == best && !string.IsNullOrEmpty(c.mode)))
                 throw new FormatException("Expected one Unlit Pass. Ambiguous color passes: " +
                     string.Join(", ", candidates.Where(c => c.rank == best).Select(c => c.description)));
-            var selected = candidates.Single(c => c.rank == best);
+            var selected = candidates.First(c => c.rank == best);
             report.converted.Add(selected.description);
-            foreach (var item in candidates.Where(c => c.pass != selected.pass))
-                report.review.Add(item.description + " was skipped. Only the selected color pass is converted.");
-            return selected.pass;
+            var result = new List<ProgramPass> { selected };
+            foreach (var item in candidates.Where(c => c != selected))
+            {
+                if (item.rank == 0 && WhimCustomPass.IsReserved(item.mode))
+                    report.review.Add(item.description + " is a built-in pass. Its source was skipped. Check the generated URP passes.");
+                else result.Add(item);
+            }
+            return result;
         }
 
         void Validate()

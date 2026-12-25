@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Choose a **Mesh** in the final preview's **3D → ⋮** menu. The graph remembers the mesh for all 3D previews. Clearing the field restores the sphere. Switching meshes reuses compiled preview shaders.
+- **Stage** in the same menu shows generated faces before deformation, vertex results with interpolated normals or the final shaded surface. Stage selection stays local to the window and works with Forward, individual custom passes and Combined.
+- The final 3D preview leaves extra room around the default sphere when Geometry is enabled, so the outer petals of Lumen Bloom fit in the frame.
+- The Unlit ShaderLab importer converts additional supported passes to **Custom Passes** and routes their vertex and fragment outputs through **Pass Switch**. It shares material parameters, keeps each pass's varyings separate and reports LightMode tags to request from URP.
+- **Custom Passes** gained **Straight Alpha**, **Premultiplied Input** and **Add** blend modes to preserve the blend factors of imported shaders.
+- Geometry passes declare the geometry shader requirement explicitly. Single-copy generation omits the redundant loop, removing the warnings from Lumen Bloom.
+
 - Added the **Lumen Bloom** example graph showing generated petals, Vertex To Fragment and a separate Gold Rim pass.
 - Added an optional **Geometry** section to the Master Stack. Drop a geometry output on Vertex or choose **Vertex → + → Geometry**. Existing Geometry Stage graphs migrate on load, keeping Position expressions and pass assignments. Folding a section only changes its presentation.
 - **Pass Switch** now routes geometry with per-input topology and copies. Empty overrides inherit Default. **Source Mesh** explicitly bypasses generation in a selected pass.
@@ -39,7 +46,7 @@
 
 - **Utility → Pass Switch** selects a numeric or color branch for each of eight standard URP passes during shader generation. In a main graph, right-click a compatible input port and choose **Insert Pass Switch** to keep the original source on **Default**. Multiple passes can share one input. Empty overrides inherit **Default** and node previews follow Forward.
 
-- **Assets → Convert to WhimShader** imports a single Unlit color pass and identifies it in multi-pass shaders. The report lists skipped passes, active include snapshots, converted properties and nodes, retained HLSL and limitations before creating a separate graph. Existing shaders and materials stay untouched.
+- **Assets → Convert to WhimShader** identifies the main Unlit color pass and reports which passes were converted or skipped. Review active include snapshots, converted properties and nodes, retained HLSL and limitations before creating a separate graph. Existing shaders and materials stay untouched.
 - Unlit import now follows nested helper calls, local HLSL and CG includes, simple macros and conditions. It preserves raw HDR uniforms, half return conversions, tangent XYZ, vertex and instance IDs, front-face tests and top-level alpha clipping or conditional discard.
 - Changing the shader or an active include before saving prompts a fresh review. The importer reports ambiguous passes, recursive includes, excessive macro expansion and unclosed macro calls.
 

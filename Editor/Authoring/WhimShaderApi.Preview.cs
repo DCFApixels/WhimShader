@@ -67,7 +67,7 @@ namespace DCFApixels.WhimShader
                 display = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
                 raw.wrapMode = display.wrapMode = TextureWrapMode.Clamp;
                 raw.filterMode = display.filterMode = FilterMode.Bilinear;
-                renderer.RenderMaterial(material, properties.Block, settings.mode, raw, false);
+                renderer.RenderMaterial(material, properties.Block, settings.mode, raw, false, mesh: graph.previewData.serializedMesh.mesh);
                 renderer.Render(raw, display, settings.mode, settings.EffectiveMask, settings.heightChannel,
                     settings.heightScale, settings.heightTexture, settings.highlightOutOfRange, encodeGamma: false,
                     canvasSize: new Vector2Int(size, size));

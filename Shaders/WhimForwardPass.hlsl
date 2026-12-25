@@ -16,6 +16,18 @@ void frag(PackedVaryings packedInput, out half4 outColor : SV_Target0
     Varyings input = UnpackVaryings(packedInput);
     UNITY_SETUP_INSTANCE_ID(input);
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+#if defined(WHIM_INSPECT_GEOMETRY) || defined(WHIM_INSPECT_VERTEX)
+    // Inspect generated facets before Vertex, or interpolated normals after Vertex.
+    // Keep this path independent of fragment graph shading and alpha clipping.
+    float3 face = cross(ddy(input.positionWS), ddx(input.positionWS));
+    face *= rsqrt(max(dot(face, face), 1e-24));
+#if defined(WHIM_INSPECT_GEOMETRY)
+    outColor = half4(0.52 + 0.46 * face, 1);
+#else
+    float3 normal = dot(input.normalWS, input.normalWS) > 1e-8 ? normalize(input.normalWS) : face;
+    outColor = half4(normal * 0.5 + 0.5, 1);
+#endif
+#else
     // WhimVaryings initializes the lighting context before evaluating any nodes.
     SurfaceDescription surface = BuildSurfaceDescription(input);
 #if defined(_SURFACE_TYPE_TRANSPARENT)
@@ -50,6 +62,7 @@ void frag(PackedVaryings packedInput, out half4 outColor : SV_Target0
     color = AlphaModulate(color, alpha);
 #endif
     outColor = half4(color, OutputAlpha(alpha, transparent));
+#endif
 #endif
 #ifdef _WRITE_RENDERING_LAYERS
     outRenderingLayers = EncodeMeshRenderingLayer();

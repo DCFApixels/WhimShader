@@ -15,6 +15,22 @@ namespace DCFApixels.WhimShader
         public static Task<object> CheckPassPreview(string monitor) =>
             CheckGraphView(monitor, "Pass Preview", host => host.CheckPassImages(monitor));
 
+        static void ReadPreviewColumn(RenderTexture frame, ref Texture2D sheet, int column)
+        {
+            if (sheet == null)
+                sheet = new Texture2D(frame.width * 3, frame.height, TextureFormat.RGBA32, false)
+                    { hideFlags = HideFlags.HideAndDontSave };
+            if (frame.width * 3 != sheet.width || frame.height != sheet.height)
+                throw new InvalidOperationException("Preview size changed between frames.");
+            var previous = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = frame;
+                sheet.ReadPixels(new Rect(0, 0, frame.width, frame.height), column * frame.width, 0, false);
+            }
+            finally { RenderTexture.active = previous; }
+        }
+
         async Task<object> CheckPassImages(string monitor)
         {
             WhimShaderURPValidation.OutlineGraph(Graph);
@@ -51,20 +67,9 @@ namespace DCFApixels.WhimShader
                     Update();
                     validationGuard.Check();
                     var frame = await PreviewService.DrawPassForValidation();
-                    if (i == 0)
-                    {
-                        width = frame.width;
-                        height = frame.height;
-                        pixels = new Texture2D(width * 3, height, TextureFormat.RGBA32, false)
-                            { hideFlags = HideFlags.HideAndDontSave };
-                    }
-                    var previous = RenderTexture.active;
-                    try
-                    {
-                        RenderTexture.active = frame;
-                        pixels.ReadPixels(new Rect(0, 0, width, height), i * width, 0, false);
-                    }
-                    finally { RenderTexture.active = previous; }
+                    width = frame.width;
+                    height = frame.height;
+                    ReadPreviewColumn(frame, ref pixels, i);
                     bool Muted(AbstractMaterialNode n) => canvas.GetNodeByGuid(n.objectId)
                         .ClassListContains(WhimShaderPreviewService.InactivePass);
                     active = canvas.Query(className: WhimShaderPreviewService.ActivePass).ToList().Count;
@@ -97,6 +102,43 @@ namespace DCFApixels.WhimShader
                 if (forward != 0 || combined < width || solo <= combined * 2 || stable < width * height / 10)
                     throw new Exception($"Unexpected orange area {forward}/{solo}/{combined}, preserved {stable}. {imagePath}");
 
+                var mesh = rootVisualElement.Q<UnityEditor.UIElements.ObjectField>("preview-mesh");
+                var stages = rootVisualElement.Q<DropdownField>("preview-stage");
+                if (stages.choices.Contains("Geometry")) throw new Exception("Inactive geometry stage shown.");
+                var panel = mesh.GetFirstAncestorOfType<WhimShaderFinalPreviewPanel>();
+                var options = rootVisualElement.Q("preview-3d-options");
+                panel.ToggleMeshSettings();
+                options.style.width = 190; // Allow for borders inside a 200 px panel.
+                await Task.Delay(160);
+                validationGuard.Check();
+                foreach (var field in new VisualElement[] { mesh, stages })
+                {
+                    var label = field.Q(className: "unity-base-field__label").worldBound;
+                    var input = field.Q(className: "unity-base-field__input").worldBound;
+                    if (label.width < 30 || input.width < 80 || label.xMax > input.xMin + 1 ||
+                        input.xMax > options.worldBound.xMax + 1 || input.height <= 0)
+                        throw new Exception($"Clipped {field.name} at narrow width: {label}, {input} in {options.worldBound}.");
+                }
+                options.style.width = StyleKeyword.Null;
+                panel.ToggleMeshSettings();
+                await Task.Delay(160);
+                int beforeMesh = PreviewService.ShaderBuildCount;
+                mesh.value = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+                if (mesh.value == null || Graph.previewData.serializedMesh.mesh != mesh.value)
+                    throw new Exception("Mesh picker did not update graph preview.");
+                var savedMesh = WhimShaderApi.Clone(Graph);
+                try
+                {
+                    if (savedMesh.previewData.serializedMesh.mesh != mesh.value) throw new Exception("Lost preview mesh.");
+                }
+                finally { DestroyImmediate(savedMesh.owner); }
+                var altered = await PreviewService.DrawPassForValidation();
+                if (altered == null || beforeMesh != PreviewService.ShaderBuildCount)
+                    throw new Exception("Changing mesh must redraw without shader compilation.");
+                mesh.value = null;
+                stages.value = "Vertex";
+                await PreviewService.DrawPassForValidation();
+                if (stages.value != "Vertex" || menu.value != "Combined") throw new Exception("Stage reset pass selection.");
                 var controls = new WhimShaderNodePreviewSettings { mode = WhimShaderPreviewMode.Flat, channelMask = 1 };
                 PreviewService.SetFinalPreviewSettings(controls);
                 nextUpdate = nextEdit = 0;

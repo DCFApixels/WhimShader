@@ -256,8 +256,8 @@ namespace DCFApixels.WhimShader
             {
                 var nodes = graph.GetNodes<WhimShaderPassSwitchNode>().ToArray();
                 var geometry = (final || !mode.IsPreview()) && graph.GetNodes<WhimGeometryStageNode>().Any() ? graph : null;
-                if (nodes.Length == 0 && geometry == null && preview.Id == null) return null;
-                bool perPass = !mode.IsPreview() || preview.Id != null || geometry != null;
+                if (nodes.Length == 0 && geometry == null && preview.Id == null && !preview.Inspecting) return null;
+                bool perPass = !mode.IsPreview() || preview.Id != null || geometry != null || preview.Inspecting;
                 return new Generation(nodes, perPass ? WhimCustomPass.Target(graph) : null, preview, geometry);
             }
 

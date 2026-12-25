@@ -14,7 +14,7 @@ namespace DCFApixels.WhimShader
     internal sealed class WhimCustomPass
     {
         internal enum Faces { Front, Back, Both }
-        internal enum Blending { Disabled, Alpha, Premultiply, Additive, Multiply }
+        internal enum Blending { Disabled, Alpha, Premultiply, Additive, Multiply, StraightAlpha, PremultipliedInput, Add }
         internal enum WriteDepth { Off, On }
         internal enum Comparison { Never, Less, Equal, LEqual, Greater, NotEqual, GEqual, Always }
         [Flags] internal enum Channels { None = 0, R = 1, G = 2, B = 4, A = 8, RGBA = 15 }
@@ -39,6 +39,8 @@ namespace DCFApixels.WhimShader
             "MotionVectors", "XRMotionVectors", "Meta", "SceneSelectionPass", "ScenePickingPass", "Picking",
             "UniversalForwardOnlyBack", "UniversalForwardBack", "Always"
         };
+
+        internal static bool IsReserved(string tag) => Reserved.Contains(tag);
 
         internal static WhimSurfaceSubTarget Target(GraphData graph) =>
             graph?.activeTargets.OfType<UniversalTarget>().FirstOrDefault()?.activeSubTarget as WhimSurfaceSubTarget;
@@ -131,7 +133,9 @@ namespace DCFApixels.WhimShader
                 RenderState.Blend(blend switch
                 {
                     Blending.Alpha => "Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha",
-                    Blending.Premultiply => "Blend One OneMinusSrcAlpha",
+                    Blending.Premultiply or Blending.PremultipliedInput => "Blend One OneMinusSrcAlpha",
+                    Blending.StraightAlpha => "Blend SrcAlpha OneMinusSrcAlpha",
+                    Blending.Add => "Blend One One",
                     Blending.Additive => "Blend SrcAlpha One",
                     Blending.Multiply => "Blend DstColor Zero",
                     _ => "Blend Off"

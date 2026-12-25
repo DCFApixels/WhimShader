@@ -117,7 +117,7 @@ Varyings BuildVaryings(Attributes input
         TerrainVaryingGeneration(input, output);
         #endif
 
-    #if defined(FEATURES_GRAPH_VERTEX)
+    #if defined(FEATURES_GRAPH_VERTEX) && !defined(WHIM_INSPECT_GEOMETRY)
         #if defined(HAVE_VFX_MODIFICATION)
             GraphProperties properties;
             VertexDescription vertexDescription = BuildVertexDescription(input, element, properties);

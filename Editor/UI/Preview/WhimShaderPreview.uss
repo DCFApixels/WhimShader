@@ -138,6 +138,13 @@
 .whimshader-pass-active { background-color: rgba(58, 160, 222, 0.24); }
 .whimshader-final-preview { overflow: hidden; }
 .whimshader-final-preview #layer-preview { min-width: 0; min-height: 0; flex-grow: 1; }
+.whimshader-final-preview #preview-3d-options { flex-shrink: 0; }
+.whimshader-final-preview #preview-3d-options .unity-base-field__label { min-width: 0; width: 28%; }
+.whimshader-final-preview #preview-3d-options .unity-base-field__input { min-width: 0; flex-shrink: 1; }
+.whimshader-final-preview #preview-stage-label {
+    position: absolute; left: 4px; top: 4px; padding-left: 5px; padding-right: 5px;
+    border-radius: 3px; background-color: rgba(10, 10, 10, 0.72); color: white;
+}
 .whimshader-final-preview #preview-pass { min-width: 0; max-width: 140px; flex-shrink: 1; margin-top: 0; margin-bottom: 0; }
 .whimshader-final-preview #preview-pass .unity-base-field__input { min-width: 0; }
 .whimshader-final-preview #preview-pass .unity-base-popup-field__text { overflow: hidden; text-overflow: ellipsis; }

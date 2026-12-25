@@ -19,9 +19,9 @@ namespace DCFApixels.WhimShader
     public sealed partial class WhimShaderWindow
     {
         public static Task<object> CheckMasterStack(string monitor) =>
-            CheckGraphView(monitor, "MasterStack", host => host.VerifyMasterStack());
+            CheckGraphView(monitor, "MasterStack", host => host.VerifyMasterStack(monitor));
 
-        async Task<object> VerifyMasterStack()
+        async Task<object> VerifyMasterStack(string monitor)
         {
             var checks = new List<string>();
             var passes = new List<string>();
@@ -77,6 +77,9 @@ namespace DCFApixels.WhimShader
                         WhimShaderURPValidation.CompilePass(material, i, label);
                         passes.Add(label);
                     }
+                    var messages = ShaderUtil.GetShaderMessages(shader);
+                    Check(!messages.Any(m => m.message.Contains("require geometry") ||
+                        m.message.Contains("loop only executes for 1 iteration")), "no redundant geometry warnings");
                 }
                 finally
                 {
@@ -197,6 +200,47 @@ namespace DCFApixels.WhimShader
             Check(code.Contains(pragma) && code.Contains("WhimGoldRim") && code.Contains("IN.WhimVarying_"),
                 "Lumen Bloom shader and interpolator");
             Compile(code);
+            Check(code.Contains("#pragma require geometry"), "explicit geometry capability");
+            PreviewService.SetFinalPreviewSettings(new WhimShaderNodePreviewSettings { mode = WhimShaderPreviewMode.ThreeD });
+            await Layout();
+            var stages = rootVisualElement.Q<DropdownField>("preview-stage");
+            Check(stages.choices.SequenceEqual(new[] { "Geometry", "Vertex", "Fragment" }), "geometry preview available");
+            var beforeStage = MultiJson.Serialize(bloom);
+            var passMenu = rootVisualElement.Q<DropdownField>("preview-pass");
+            passMenu.value = "Combined";
+            string stagePath = Path.GetFullPath($"Temp/WhimShader/Previews/stages-{monitor}.png");
+            Texture2D sheet = null;
+            try
+            {
+                for (int column = 0; column < 3; column++)
+                {
+                    string stage = stages.choices[column];
+                    stages.value = stage;
+                    var frame = await PreviewService.DrawPassForValidation();
+                    Check(frame != null && stages.value == stage && passMenu.value == "Combined", stage + " stage preview");
+                    ReadPreviewColumn(frame, ref sheet, column);
+                }
+                sheet.Apply(false, false);
+                Directory.CreateDirectory(Path.GetDirectoryName(stagePath));
+                File.WriteAllBytes(stagePath, sheet.EncodeToPNG());
+                var colors = sheet.GetPixels32();
+                int width = sheet.width / 3;
+                for (int column = 1; column < 3; column++)
+                {
+                    int different = 0;
+                    for (int y = 0; y < sheet.height; ++y)
+                    for (int x = 0; x < width; ++x)
+                    {
+                        int i = y * sheet.width + column * width + x;
+                        var a = colors[i - width];
+                        var b = colors[i];
+                        if (Math.Abs(a.r - b.r) + Math.Abs(a.g - b.g) + Math.Abs(a.b - b.b) > 12) ++different;
+                    }
+                    Check(different > width, "distinct " + stages.choices[column] + " pixels");
+                }
+            }
+            finally { if (sheet != null) DestroyImmediate(sheet); }
+            Check(beforeStage == MultiJson.Serialize(bloom), "preview stages do not edit graph");
             var saved = MultiJson.Serialize(bloom);
             var live = bloom.GetNodes<WhimVertexToFragmentNode>().Single();
             var expose = new DropdownMenu();
@@ -266,7 +310,18 @@ namespace DCFApixels.WhimShader
             }
             finally { DestroyImmediate(copy.owner); }
             Check(!File.Exists(path) || File.ReadAllText(path) == original, "source asset unchanged");
-            return new { passed = true, checks, passes };
+            var bloomPasses = passes.ToArray();
+            passes.Clear();
+            var imported = WhimShaderLabImport.Convert(WhimShaderExpansionValidation.MultiplePasses(), () => validationGuard.Check());
+            if (!imported.Ready) throw new Exception(imported.Summary());
+            var converted = WhimShaderApi.Clone(null, imported.json);
+            try
+            {
+                Compile(Generate(converted));
+                Check(passes.Contains("Rim") && passes.Contains("Mask"), "compile both imported custom passes");
+            }
+            finally { DestroyImmediate(converted.owner); }
+            return new { passed = true, checks, passes = bloomPasses, importedPasses = passes, stagePath };
         }
     }
 }

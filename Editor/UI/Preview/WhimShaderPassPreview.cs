@@ -9,16 +9,21 @@ using UnityEngine.UIElements;
 
 namespace DCFApixels.WhimShader
 {
+    internal enum WhimPreviewStage { Fragment, Vertex, Geometry }
+
     // Window-local. IDs survive graph replacement, references only live until the next refresh.
     internal readonly struct WhimPassPreview
     {
         internal const string Combined = "*";
         internal readonly WhimCustomPass solo;
         internal readonly bool combined;
+        internal readonly WhimPreviewStage stage;
+        internal bool Inspecting => stage != WhimPreviewStage.Fragment;
         internal string Id => combined ? Combined : solo?.id;
 
-        internal WhimPassPreview(List<WhimCustomPass> passes, string id)
+        internal WhimPassPreview(List<WhimCustomPass> passes, string id, WhimPreviewStage stage = WhimPreviewStage.Fragment)
         {
+            this.stage = stage;
             combined = passes is { Count: > 0 } && id == Combined;
             solo = combined || id == null ? null : passes?.Find(p => p.id == id);
         }
@@ -44,7 +49,7 @@ namespace DCFApixels.WhimShader
 
         void SelectPreviewPass(string id)
         {
-            passPreview = new WhimPassPreview(customPasses, id);
+            passPreview = new WhimPassPreview(customPasses, id, passPreview.stage);
             finalPanel.SetPasses(customPasses, passPreview);
             dirtyDependencies.Add(final);
             final.Invalidate(true);
@@ -54,7 +59,7 @@ namespace DCFApixels.WhimShader
 
         WhimShaderPassSwitchNode.Generation PreviewGeneration(Entry entry)
         {
-            if (entry.isFinal && passPreview.Id != null)
+            if (entry.isFinal && (passPreview.Id != null || passPreview.Inspecting))
                 return new WhimShaderPassSwitchNode.Generation(passSwitches, WhimCustomPass.Target(graph), passPreview);
             return passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches);
         }

@@ -24,6 +24,15 @@ namespace DCFApixels.WhimShader
         readonly Button[] channelButtons = new Button[4];
         readonly ToolbarToggle imageModeButton, heightModeButton, meshModeButton;
         readonly ToolbarButton heightSettingsButton;
+        readonly ToolbarButton meshSettingsButton;
+        readonly VisualElement meshSettings = new() { name = "preview-3d-options" };
+        readonly ObjectField mesh = new("Mesh") { name = "preview-mesh", objectType = typeof(Mesh), allowSceneObjects = false,
+            tooltip = "Mesh used by 3D previews in this graph. Clear to restore the sphere." };
+        readonly DropdownField stage = new("Stage") { name = "preview-stage" };
+        readonly Label stageLabel = new() { name = "preview-stage-label", pickingMode = PickingMode.Ignore };
+        internal Action<Mesh> MeshChanged;
+        internal Action<WhimPreviewStage> StageChanged;
+        bool showMeshSettings;
         readonly DropdownField output;
         readonly Label title;
         DropdownField passMenu;
@@ -61,6 +70,9 @@ namespace DCFApixels.WhimShader
                 UnityEditor.PopupWindow.Show(heightSettingsButton.worldBound, heightSettings);
             }) { name = "layer-preview-height-settings", text = "⋮", tooltip = "Height settings" };
             HeaderControls.Add(heightSettingsButton);
+            meshSettingsButton = new ToolbarButton(ToggleMeshSettings)
+                { name = "layer-preview-mesh-settings", text = "⋮", tooltip = "3D preview settings" };
+            HeaderControls.Add(meshSettingsButton);
             if (subGraph)
             {
                 output = new DropdownField { name = "layer-preview-output" };
@@ -86,19 +98,58 @@ namespace DCFApixels.WhimShader
             }
             channels.AddManipulator(new ChannelDragManipulator(channelButtons, () => state.EffectiveMask, ToggleChannel));
             HeaderControls.Add(channels); header.Add(HeaderControls); content.Add(header);
+            mesh.RegisterValueChangedCallback(evt => MeshChanged?.Invoke(evt.newValue as Mesh));
+            meshSettings.Add(mesh);
+            if (!subGraph)
+            {
+                stage.RegisterValueChangedCallback(evt =>
+                {
+                    if (Enum.TryParse<WhimPreviewStage>(evt.newValue, out var selected)) StageChanged?.Invoke(selected);
+                });
+                meshSettings.Add(stage);
+            }
+            content.Add(meshSettings);
             Surface = new VisualElement { name = "layer-preview-surface" };
             Surface.AddToClassList("whimshader-output-preview-surface");
             Image = new Image { name = "final-preview-image", scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
             Image.AddToClassList("whimshader-output-preview-image"); Surface.Add(Image);
+            stageLabel.style.display = DisplayStyle.None;
+            Surface.Add(stageLabel);
             loading = new PreviewLoadingIndicator(Image); Surface.Add(loading);
             message = new Label { pickingMode = PickingMode.Ignore };
             message.AddToClassList("whimshader-preview-message"); Surface.Add(message);
             Surface.generateVisualContent += DrawCheckerboard;
             Surface.RegisterCallback<GeometryChangedEvent>(_ => Surface.MarkDirtyRepaint());
             content.Add(Surface); Add(content);
-            AddDragHandle(this, HeaderControls); AddResizeHandles();
+            AddDragHandle(header, HeaderControls);
+            AddDragHandle(Surface);
+            AddResizeHandles();
             PlacementChanged += savePlacement;
             UpdateModeButtons();
+        }
+
+        internal void ToggleMeshSettings()
+        {
+            showMeshSettings = !showMeshSettings;
+            UpdateModeButtons();
+        }
+
+        internal void SetMesh(Mesh value) => mesh.SetValueWithoutNotify(value);
+
+        internal void SetStage(WhimPreviewStage value, bool geometry)
+        {
+            if (stage.choices == null || stage.choices.Count != (geometry ? 3 : 2))
+                stage.choices = geometry ? new List<string> { "Geometry", "Vertex", "Fragment" } :
+                    new List<string> { "Vertex", "Fragment" };
+            stage.SetValueWithoutNotify(value.ToString());
+            stage.tooltip = value switch
+            {
+                WhimPreviewStage.Geometry => "Generated faces before vertex deformation",
+                WhimPreviewStage.Vertex => "Deformed mesh with interpolated world normals",
+                _ => "Final shaded surface"
+            };
+            stageLabel.text = value.ToString();
+            stageLabel.style.display = value == WhimPreviewStage.Fragment ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         internal void SetPasses(List<WhimCustomPass> passes, WhimPassPreview selection)
@@ -162,6 +213,9 @@ namespace DCFApixels.WhimShader
             heightModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Height);
             meshModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.ThreeD);
             heightSettingsButton.style.display = state.mode == WhimShaderPreviewMode.Height ? DisplayStyle.Flex : DisplayStyle.None;
+            bool threeD = state.mode == WhimShaderPreviewMode.ThreeD;
+            meshSettingsButton.style.display = threeD ? DisplayStyle.Flex : DisplayStyle.None;
+            meshSettings.style.display = threeD && showMeshSettings ? DisplayStyle.Flex : DisplayStyle.None;
             for (int i = 0; i < channelButtons.Length; i++)
                 channelButtons[i].EnableInClassList("whimshader-channel-button--enabled", (state.EffectiveMask & (1 << i)) != 0);
         }

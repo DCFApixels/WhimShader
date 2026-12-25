@@ -271,7 +271,7 @@ namespace DCFApixels.WhimShader
                     WhimGeometryStack.Lower(graph);
                     WhimVertexToFragmentNode.Lower(graph);
                     if (preview.Id != null)
-                        preview = new WhimPassPreview(WhimCustomPass.Target(graph).customPasses, preview.Id);
+                        preview = new WhimPassPreview(WhimCustomPass.Target(graph).customPasses, preview.Id, preview.stage);
                 }
                 using var scope = new ActiveInputs(graph);
                 using var passes = WhimShaderPassSwitchNode.Generation.Begin(graph, mode, preview, final: root == null);

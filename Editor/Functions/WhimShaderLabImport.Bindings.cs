@@ -228,7 +228,8 @@ namespace DCFApixels.WhimShader
                 definitions.Any(d => Uses(d.text, p.name))).ToArray();
             string signature = string.Join(", ", globals.Select(Signature));
             string arguments = string.Join(", ", globals.Select(p => p.name));
-            string prefix = "WSI_" + (stages.Count == 0 ? "Vertex_" : "Fragment_");
+            string prefix = current.Prefix + (stage.outputs.Any(o => o.target is BlockNode b &&
+                b.descriptor == BlockFields.VertexDescription.Position) ? "Vertex_" : "Fragment_");
             string Rewrite(string text, string declaration = null)
             {
                 foreach (string name in reachable)
@@ -267,7 +268,12 @@ namespace DCFApixels.WhimShader
             fn.ApplyUnchecked(draft);
             graph.AddNode(fn);
             foreach (var (port, source) in stage.inputs) Link(source, fn.GetSlotReference(port));
-            foreach (var (port, target) in stage.outputs) Link(fn.GetSlotReference(port), target.GetSlotReference(0));
+            foreach (var (port, target) in stage.outputs)
+            {
+                if (target is BlockNode { isCustomBlock: false } block)
+                    current.outputs.Add(block, fn.GetSlotReference(port));
+                else Link(fn.GetSlotReference(port), target.GetSlotReference(0));
+            }
             stages.Add((fn.objectId, draft.title));
         }
     }
