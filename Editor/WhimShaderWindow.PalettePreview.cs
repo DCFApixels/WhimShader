@@ -121,7 +121,7 @@ namespace DCFApixels.WhimShader
             {
                 foreach (var slot in model.GetSlots<MaterialSlot>())
                 {
-                    if (slot.hidden) continue;
+                    if (slot.hidden || !WhimLightingNode.ShowPort(slot)) continue;
                     if (slot.hideConnector)
                     {
                         var control = slot.InstantiateControl();

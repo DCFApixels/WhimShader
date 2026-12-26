@@ -32,8 +32,15 @@ namespace DCFApixels.WhimShader
         internal Action AddStageSettings(VisualElement sheet, MaterialNodeView view)
         {
             var node = view.node;
+            if (node is WhimShaderCustomFunctionNode && view.Q<WhimShaderFunctionEditor>() is { } function)
+            {
+                var signature = StageGroup(node, "function-signature", "Signature");
+                function.BindSignature(signature);
+                sheet.Add(signature);
+                return null;
+            }
             var block = node is CustomInterpolatorNode reader ? reader.e_targetBlockNode : node as BlockNode;
-            if (node is not (PassSwitch or WhimVertexToFragmentNode or WhimCommandNode or WhimSourceMeshNode) &&
+            if (node is not (PassSwitch or WhimVertexToFragmentNode or WhimCommandNode or WhimSourceMeshNode or WhimLightingNode) &&
                 block?.isCustomBlock != true && block?.descriptor != WhimSurfaceBlocks.Geometry) return null;
 
             var section = new VisualElement { name = "whim-stage-settings" };
@@ -53,7 +60,9 @@ namespace DCFApixels.WhimShader
             {
                 section.Clear();
                 if (!Editable || Graph.GetNodeFromId(node.objectId) != node) return;
-                if (node is PassSwitch route)
+                if (node is UnityPBRNode material) PbrSettings(section, material);
+                else if (node is SceneLightingNode scene) LightingOutputs(section, scene);
+                else if (node is PassSwitch route)
                 {
                     PassSettings(section, route);
                     if (route.Geometry) GeometryFields(section, route.GetInputSlots<WhimGeometrySlot>());
@@ -86,6 +95,103 @@ namespace DCFApixels.WhimShader
             });
             StageRow(parent, label, field);
             return field;
+        }
+
+        void PbrSettings(VisualElement section, UnityPBRNode node)
+        {
+            void Edit(string label, Action change)
+            {
+                if (!Editable || Graph.GetNodeFromId(node.objectId) != node) return;
+                EditGraphStructure("Change PBR " + label, () =>
+                {
+                    change();
+                    node.Dirty(ModificationScope.Topological);
+                });
+            }
+            StageChoice(section, "pbr-workflow", "Workflow", new() { "Metallic", "Specular" },
+                node.specularWorkflow ? 1 : 0, i => Edit("Workflow", () => node.specularWorkflow = i == 1));
+            var spaces = new[] { CoordinateSpace.Tangent, CoordinateSpace.Object, CoordinateSpace.World };
+            StageChoice(section, "pbr-normal-space", "Normal Space", spaces.Select(s => s.ToString()).ToList(),
+                Array.IndexOf(spaces, node.normalSpace), i => Edit("Normal Space", () =>
+                {
+                    node.normalSpace = spaces[i];
+                    node.UpdateNormal();
+                }));
+            ToggleOption("pbr-highlights", "Specular Highlights", node.highlights, value => node.highlights = value);
+            ToggleOption("pbr-reflections", "Environment Reflections", node.reflections, value => node.reflections = value);
+            ToggleOption("pbr-coat", "Clear Coat", node.clearCoat, value => node.clearCoat = value);
+            void ToggleOption(string id, string title, bool current, Action<bool> write)
+            {
+                var field = new Toggle { name = id, text = title, value = current };
+                field.RegisterValueChangedCallback(e => Edit(title, () => write(e.newValue)));
+                section.Add(field);
+            }
+        }
+
+        void LightingOutputs(VisualElement section, SceneLightingNode node)
+        {
+            var group = StageGroup(node, "lighting-outputs", "Outputs");
+            section.Add(group);
+            Output(SceneLightingNode.Group.Main, "Main Light");
+            Output(SceneLightingNode.Group.Additional, "Additional & Vertex Lights");
+            Output(SceneLightingNode.Group.Indirect, "Baked GI");
+            Output(SceneLightingNode.Group.ShadowMask, "Shadow Mask");
+            Output(SceneLightingNode.Group.AmbientOcclusion, "Ambient Occlusion");
+            void Output(SceneLightingNode.Group flag, string title)
+            {
+                var field = new Toggle { name = "lighting-" + flag, text = title,
+                    value = (node.collapsedOutputs & flag) == 0, tooltip = "Connected outputs stay visible." };
+                field.RegisterValueChangedCallback(e =>
+                {
+                    if (!Editable || Graph.GetNodeFromId(node.objectId) != node) return;
+                    EditGraphStructure("Show Scene Lighting Outputs", () =>
+                    {
+                        if (e.newValue) node.collapsedOutputs &= ~flag;
+                        else node.collapsedOutputs |= flag;
+                        node.Dirty(ModificationScope.Layout);
+                        previewService?.RefreshPorts(node);
+                    });
+                });
+                group.Add(field);
+            }
+        }
+
+        internal void RerouteSettings(VisualElement parent, WhimShaderRerouteNode node)
+        {
+            bool Current() => Editable && Graph.GetNodeFromId(node.objectId) == node;
+            var group = StageGroup(node, "reroute-inputs", "Reroute Inputs");
+            parent.Add(group);
+            var radios = new GroupBox();
+            group.Add(radios);
+            var inputs = node.Inputs;
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                var input = inputs[i];
+                int id = input.id;
+                var row = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                var source = node.GetInputNodeFromSlot(id);
+                string label = $"{i + 1} · {source?.name ?? "Disconnected"}";
+                var active = new RadioButton { name = "reroute-active-" + id, value = node.Selected == id, tooltip = label };
+                active.SetEnabled(source != null && inputs.Count > 1);
+                active.RegisterValueChangedCallback(e =>
+                {
+                    if (e.newValue && Current() && node.Selected != id && input.isConnected)
+                        EditGraphStructure("Select Reroute Input", () => node.Select(id));
+                });
+                var field = new TextField { name = "reroute-name-" + id, isDelayed = true, value = node.InputName(id),
+                    tooltip = label, style = { flexGrow = 1 } };
+                field.textEdition.placeholder = label;
+                field.RegisterValueChangedCallback(e =>
+                {
+                    if (!Current() || node.InputName(id) == e.newValue.Trim()) return;
+                    EditGraphStructure("Rename Reroute Input", () => node.RenameInput(id, e.newValue));
+                    previewService?.RefreshPorts(node);
+                    field.SetValueWithoutNotify(node.InputName(id));
+                });
+                row.Add(active);
+                row.Add(field);
+                radios.Add(row);
+            }
         }
 
         void PassSettings(VisualElement section, PassSwitch node)

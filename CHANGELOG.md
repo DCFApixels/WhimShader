@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Node Settings** now controls the workflow, normal space, specular highlights, environment reflections and clear coat of each **Unity PBR** node. **Scene Lighting** can hide groups of unused outputs while keeping connected ports visible.
+- **Custom Function → Signature** shares the node's draft, port ordering and compile checks. **Reroute Inputs** lets you name branches and switch the active input without moving wires.
 - Clicking a parameter name on the canvas now selects the parameter node. Hovering or clicking its label no longer highlights or selects a connected branch.
 - **Node Settings → Information** starts collapsed and shows the selected node's shader stages, passes, resolved precision, preview mode and output types. Hover over the stage or pass list to see which stages use the node in each pass. The analysis follows Pass Switch and Reroute selections, Geometry, custom passes and vertex interpolators.
 - **Shader Settings** and **Node Settings** share the panel above the final preview, with **Shader Settings** open by default. The detachable **Node Settings** tab follows the selection and shows Shader Graph's own controls for Precision, Preview and node-specific settings. Material defaults stay in **Inspector** and native graph options are under **Shader Settings → Graph Settings**.

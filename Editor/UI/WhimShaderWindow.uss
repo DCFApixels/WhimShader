@@ -810,6 +810,7 @@
     flex-basis: auto;
     flex-grow: 0;
 }
+.whimshader-parked-input { opacity: 0.55; }
 .whimshader-node-settings {
     flex-grow: 1;
     min-width: 0;

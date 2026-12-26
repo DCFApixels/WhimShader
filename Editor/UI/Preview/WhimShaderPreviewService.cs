@@ -20,6 +20,9 @@ namespace DCFApixels.WhimShader
     {
         internal ValidationMemoryGuard validationGuard;
         readonly HashSet<WhimShaderRerouteNode> reroutes = new();
+        readonly HashSet<UnityPBRNode> materials = new();
+        WhimShaderRerouteNode.ActiveInputs ActiveInputs() => reroutes.Count == 0 && materials.Count == 0
+            ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes, materials);
         readonly HashSet<WhimShaderPassSwitchNode> passSwitches = new();
         int specialVertexNodes;
         readonly WhimShaderDiagnostics diagnostics;
@@ -42,6 +45,7 @@ namespace DCFApixels.WhimShader
         bool reconcile;
         internal bool HasPresentationChanges { get; private set; }
         internal void ParameterChanged(AbstractShaderProperty property) => changedProperties.Add(property);
+        internal void RefreshPorts(AbstractMaterialNode node) => presentation.RefreshPorts(node);
 
         readonly List<MaterialSlot> finalSlots = new();
         readonly Entry final;
@@ -274,6 +278,7 @@ namespace DCFApixels.WhimShader
                 ReleasePlaceholder(manager.GetPreviewRenderData(node));
                 if (!watched.Add(node)) return;
                 if (node is WhimShaderRerouteNode sw) reroutes.Add(sw);
+                if (node is UnityPBRNode pbr) materials.Add(pbr);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Add(ps);
                 if (WhimGeometryStack.NeedsGenerationCopy(node)) specialVertexNodes++;
                 node.RegisterCallback(OnModified);
@@ -286,6 +291,7 @@ namespace DCFApixels.WhimShader
                 previewModes.Clear();
                 directNodes.Remove(node);
                 if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
+                if (node is UnityPBRNode pbr) materials.Remove(pbr);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
                 if (WhimGeometryStack.NeedsGenerationCopy(node)) specialVertexNodes--;
                 node.UnregisterCallback(OnModified);
@@ -407,6 +413,7 @@ namespace DCFApixels.WhimShader
                 if (watched.Contains(edge.outputSlot.node)) edits.Add(edge.outputSlot.node);
                 if (!watched.Contains(edge.inputSlot.node)) return;
                 if (edge.inputSlot.node is WhimShaderRerouteNode sw && edge.inputSlot.slotId != sw.Selected) return;
+                if (edge.inputSlot.node is UnityPBRNode pbr && !pbr.Uses(edge.inputSlot.slotId)) return;
                 edits.Add(edge.inputSlot.node);
                 affected.Add(edge.inputSlot.node);
             }
@@ -565,7 +572,7 @@ namespace DCFApixels.WhimShader
             var dependencies = entry.dependencies;
             dependencies.Clear();
             // Use the same implicit custom-interpolator links as native compilation.
-            using (reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes))
+            using (ActiveInputs())
             {
                 if (entry.isFinal && customPasses is { Count: > 0 })
                     BuildPassPaths(dependencies);
@@ -868,7 +875,7 @@ namespace DCFApixels.WhimShader
                     generated = WhimShaderRerouteNode.Generate(graph, null, GenerationMode.Preview, name, adapt, passPreview);
                 else
                 {
-                    using var activeInputs = reroutes.Count == 0 ? default : new WhimShaderRerouteNode.ActiveInputs(reroutes);
+                    using var activeInputs = ActiveInputs();
                     using var passes = PreviewGeneration(entry);
                     generated = new Generator(graph, root, GenerationMode.Preview, name, humanReadable: adapt);
                 }
@@ -971,6 +978,7 @@ namespace DCFApixels.WhimShader
             foreach (var node in watched) node.UnregisterCallback(OnModified);
             watched.Clear();
             reroutes.Clear();
+            materials.Clear();
             passSwitches.Clear();
             specialVertexNodes = 0;
             if (presentation != null)

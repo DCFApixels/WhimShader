@@ -16,6 +16,8 @@ namespace DCFApixels.WhimShader
         readonly List<System.Action> stageSections = new();
         internal bool StagesDirty { get; set; }
         readonly VisualElement fields;
+        readonly VisualElement routes = new() { name = "reroute-settings" };
+        readonly List<WhimShaderRerouteNode> inspectedRoutes = new();
         readonly Label empty = new("Select a node to edit its settings.") { name = "node-settings-empty" };
         readonly Foldout graphSettings = new() { text = "Graph Settings", value = false };
         internal VisualElement GraphSettings => graphSettings;
@@ -39,6 +41,7 @@ namespace DCFApixels.WhimShader
             }
             Add(empty);
             Add(fields);
+            Add(routes);
         }
 
         internal void Sync(bool informationChanged = false)
@@ -47,6 +50,8 @@ namespace DCFApixels.WhimShader
             if (informationChanged) passUsage = null;
             // Native drawers can rebuild even with a stable selection (Undo, port edits).
             var first = fields.childCount == 0 ? null : fields[0];
+            if (SyncReroutes(first == null) || first != firstDrawer)
+                empty.style.display = first == null && inspectedRoutes.Count == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             if (first == firstDrawer)
             {
                 if (StagesDirty)
@@ -60,7 +65,6 @@ namespace DCFApixels.WhimShader
             informationSections.Clear();
             StagesDirty = false;
             firstDrawer = first;
-            empty.style.display = first == null ? DisplayStyle.Flex : DisplayStyle.None;
             var selected = inspector.selection.FirstOrDefault();
             if (selected != firstSelected) scrollOffset = Vector2.zero;
             firstSelected = selected;
@@ -86,6 +90,34 @@ namespace DCFApixels.WhimShader
                 if (controls != null && WhimShaderNodePresentation.SupportsPreview(view.node))
                     parent.Insert(position, new PreviewFields(controls));
             }
+        }
+
+        // RedirectNodeView does not implement IInspectable. Its selection changes
+        // independently of the native property drawers (including an empty list).
+        bool SyncReroutes(bool noDrawer)
+        {
+            var selection = inspector.selection;
+            int count = 0;
+            bool changed = false;
+            for (int i = 0; i < selection.Count && i < 20; i++) // InspectorView.k_InspectorElementLimit
+            {
+                if (selection[i] is not IShaderNodeView { node: WhimShaderRerouteNode node }) continue;
+                if (count == inspectedRoutes.Count) { inspectedRoutes.Add(node); changed = true; }
+                else if (inspectedRoutes[count] != node) { inspectedRoutes[count] = node; changed = true; }
+                count++;
+            }
+            if (count < inspectedRoutes.Count)
+            {
+                inspectedRoutes.RemoveRange(count, inspectedRoutes.Count - count);
+                changed = true;
+            }
+            if (changed || (StagesDirty && count != 0))
+            {
+                routes.Clear();
+                foreach (var route in inspectedRoutes) window.RerouteSettings(routes, route);
+                if (changed && noDrawer) scrollOffset = Vector2.zero;
+            }
+            return changed;
         }
 
         sealed class PreviewFields : VisualElement
@@ -204,7 +236,6 @@ namespace DCFApixels.WhimShader
                     ports.SetEnabled(false);
                     ports.style.display = DisplayStyle.None;
                 }
-                field.parent.Add(new Label("Edit code and ports on the node.") { style = { whiteSpace = WhiteSpace.Normal } });
             }
         }
     }

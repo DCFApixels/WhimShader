@@ -143,6 +143,11 @@ namespace DCFApixels.WhimShader
                 Require(Simple(field.Value) && (expected.Value.Type == field.Value.Type || expected.Value.Type == JTokenType.Float && field.Value.Type == JTokenType.Integer), "Wrong setting type: " + field.Name);
                 if (expected.Value.Type == JTokenType.Integer && SettingEnum(node, expected.Name) is Type domain)
                     Require(Enum.IsDefined(domain, (int)field.Value), "Invalid " + field.Name + " on " + node.name + ". Expected " + string.Join(" / ", Enum.GetNames(domain)) + ".");
+                if (node is UnityPBRNode && expected.Name == nameof(UnityPBRNode.normalSpace))
+                    Require((CoordinateSpace)(int)field.Value is CoordinateSpace.Tangent or CoordinateSpace.Object or CoordinateSpace.World,
+                        "Unity PBR normalSpace must be Tangent, Object or World.");
+                if (node is SceneLightingNode && expected.Name == nameof(SceneLightingNode.collapsedOutputs))
+                    Require(((int)field.Value & ~31) == 0, "Invalid Scene Lighting output mask.");
                 foreach (var v in field.Value is JContainer c ? c.Descendants().OfType<JValue>() : new[] { (JValue)field.Value })
                     if (v.Type is JTokenType.Float or JTokenType.Integer) Numbers(v, 1);
                 patch[expected.Name] = field.Value;

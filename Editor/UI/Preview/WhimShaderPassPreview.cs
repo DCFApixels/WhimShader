@@ -135,6 +135,7 @@ namespace DCFApixels.WhimShader
                 var slot = wire.inputSlot;
                 if (!final.dependencies.Contains(slot.node) || !final.dependencies.Contains(wire.outputSlot.node) ||
                     slot.node is WhimShaderRerouteNode sw && sw.Selected != slot.slotId ||
+                    slot.node is UnityPBRNode pbr && !pbr.Uses(slot.slotId) ||
                     slot.node is WhimShaderPassSwitchNode && !activePassInputs.Contains(slot))
                     Mark(edge, false);
             }

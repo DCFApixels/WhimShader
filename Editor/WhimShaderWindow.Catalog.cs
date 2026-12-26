@@ -92,6 +92,7 @@ namespace DCFApixels.WhimShader
                 // A connected search exposes one typed shortcut instead of a duplicate leaf in Utility.
                 if (entry.node is WhimShaderRerouteNode && provider.connectedPort != null) continue;
                 WhimShaderStages.Prepare(entry.node);
+                if (entry.compatibleSlotId >= 0 && entry.node is UnityPBRNode pbr && !pbr.Uses(entry.compatibleSlotId)) continue;
                 if (entry.compatibleSlotId >= 0 && provider.connectedPort?.slot is { } connected &&
                     !WhimShaderStages.Compatible(connected, entry.node.FindSlot<MaterialSlot>(entry.compatibleSlotId))) continue;
                 yield return entry;

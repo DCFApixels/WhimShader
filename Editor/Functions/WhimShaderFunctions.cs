@@ -216,6 +216,7 @@ namespace DCFApixels.WhimShader
                     foreach (var input in dependency.GetInputSlots<MaterialSlot>())
                     {
                         if (dependency is WhimShaderRerouteNode sw && input.id != sw.Selected) continue;
+                        if (dependency is UnityPBRNode pbr && !pbr.Uses(input.id)) continue;
                         if (dependency is WhimShaderPassSwitchNode ps && input.id != ps.PreviewInput) continue;
                         foreach (var edge in graph.GetEdges(input.slotReference)) queue.Enqueue(edge.outputSlot.node);
                     }

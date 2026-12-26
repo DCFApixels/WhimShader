@@ -64,7 +64,8 @@ namespace DCFApixels.WhimShader
                     return;
                 }
                 foreach (var input in node.GetInputSlots<MaterialSlot>())
-                    if (input.isConnected) Visit(node.GetInputNodeFromSlot(input.id), stage);
+                    if (input.isConnected && (node is not UnityPBRNode pbr || pbr.Uses(input.id)))
+                        Visit(node.GetInputNodeFromSlot(input.id), stage);
             }
         }
 

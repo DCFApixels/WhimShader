@@ -76,6 +76,7 @@ namespace DCFApixels.WhimShader
                 choices[i].RemoveFromHierarchy();
                 choices.RemoveAt(i);
             }
+            if (rows == 1) ports[0].tooltip = model.InputName(ports[0].slot.id);
             if (rows < 2) return;
             for (int i = 0; i < rows; i++)
             {
@@ -90,7 +91,9 @@ namespace DCFApixels.WhimShader
                     choices.Add(radio);
                 }
                 radio.style.top = i * Row;
-                radio.tooltip = input.slot.isConnected ? "Use this input" : "Connect a source";
+                var label = model.InputName(id);
+                input.tooltip = label;
+                radio.tooltip = !input.slot.isConnected ? "Connect a source" : label.Length == 0 ? "Use this input" : label;
                 radio.EnableInClassList("whimshader-selected", active && input.slot.isConnected);
                 radio.Q("reroute-dot").style.backgroundColor = active && input.slot.isConnected
                     ? input.portColor : Color.clear;

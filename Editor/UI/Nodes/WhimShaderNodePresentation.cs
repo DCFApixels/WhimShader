@@ -200,6 +200,8 @@ namespace DCFApixels.WhimShader
             }
         }
 
+        internal void RefreshPorts(AbstractMaterialNode node) => pending.Add(node);
+
         internal WhimShaderNodePreviewSettings GetPreviewSettings(AbstractMaterialNode node) => WhimShaderNodePresentationMetadata.Read(node);
         internal void SetPreviewSettings(AbstractMaterialNode node, WhimShaderNodePreviewSettings settings)
         {
@@ -543,6 +545,13 @@ namespace DCFApixels.WhimShader
             internal void Refresh()
             {
                 if (port.slot == null) return;
+                if (port.slot.owner is WhimLightingNode)
+                {
+                    var row = port.direction == Direction.Input ? port.parent : port;
+                    row.EnableInClassList("whimshader-presentation-hidden", !WhimLightingNode.ShowPort(port.slot));
+                    bool unused = port.slot.owner is UnityPBRNode pbr && !pbr.Uses(port.slot.id);
+                    row.EnableInClassList("whimshader-parked-input", unused);
+                }
                 branch?.Refresh();
                 var type = port.slot.concreteValueType;
                 bool boolean = type is ConcreteSlotValueType.Boolean or ConcreteSlotValueType.PropertyConnectionState;
@@ -553,7 +562,8 @@ namespace DCFApixels.WhimShader
                 port.portColor = geometry ? (Color)ShaderGraphCatalogIcon.GeometryColor : WhimShaderNodeDrawing.PortColor(type);
                 if (label != null && !redirect)
                 {
-                    label.text = port.slot.RawDisplayName();
+                    label.text = port.slot.RawDisplayName() +
+                        (port.slot.owner is UnityPBRNode lighting && !lighting.Uses(port.slot.id) ? " (off)" : "");
                     badge.text = geometry ? "geo" : port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot || port.slot.owner is ColorNode ||
                         port.slot.owner is PropertyNode property && property.property is ColorShaderProperty ? "col" : WhimShaderNodeDrawing.PortTypeLabel(type);
                 }
@@ -625,6 +635,12 @@ namespace DCFApixels.WhimShader
                 branch?.Dispose();
                 port.UnregisterCallback<PointerEnterEvent>(Enter); port.UnregisterCallback<PointerMoveEvent>(Move); port.UnregisterCallback<PointerLeaveEvent>(Leave);
                 if (connector != null) connector.generateVisualContent -= DrawHover;
+                if (port.slot?.owner is WhimLightingNode)
+                {
+                    var row = port.direction == Direction.Input ? port.parent : port;
+                    row?.RemoveFromClassList("whimshader-presentation-hidden");
+                    row?.RemoveFromClassList("whimshader-parked-input");
+                }
                 port.RemoveFromClassList("whimshader-shader-graph-port--boolean"); port.RemoveFromClassList("whimshader-shader-graph-port--resource");
                 if (port.slot != null) { port.portColor = originalColor; if (label != null) label.text = port.slot.displayName; }
                 changes.Restore();

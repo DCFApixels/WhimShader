@@ -48,6 +48,7 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - Expand **Node Settings → Information** to see a node's shader stages, passes, resolved precision, preview mode and output types. Hover over the stage or pass list for a breakdown by pass. This read-only section starts collapsed. Each node remembers its foldout state while the window is open.
 - **Utility → Reroute** also appears first when dropping a wire from either an input or an output on empty canvas. A single input needs no selector. Drag another compatible output near the node and drop on **+** to add an alternative. Drop between rows to insert, or on a socket to replace its wire. A translucent extension appears only on the target. Dropping above the first input grows the node upward, and dropping below the last grows it downward. The output stays put until you release the wire.
 - Click a dot to select a source. Dragging a dot moves the node. Only the selected input contributes to previews and generated shaders. Compatible branches can carry numeric values, Boolean, matrices, textures, samplers and gradients. **Keep Selected Input** removes the alternatives in one undoable edit. Disconnecting the active source selects the nearest remaining row.
+- Select a Reroute and open **Node Settings → Reroute Inputs** to name each branch or choose one with the radio buttons. Hover over a socket or dot to see its name. Switching branches keeps each label with its wire.
 - **Utility → Pass Switch** selects a numeric or color input when generating each URP pass. Right-click a compatible input port and choose **Insert Pass Switch → Shadow Caster** to keep the old connection on **Default** and provide a different value for shadows. For example, insert it before **Alpha** on a clipped material to simplify its shadow silhouette.
 - **+ Pass** adds a socket for Forward, Shadow Caster, Depth Only, Depth Normals, Motion Vectors, Meta, Scene Selection, Picking or any [custom pass](#custom-passes). Right-click that socket to share it with other passes under **Passes**, or choose **Remove Pass Input**. Each pass can belong to one socket. Unassigned and disconnected passes inherit **Default**. A connected Default fixes the output width.
 - **Node Settings → Pass Inputs** lists all passes on a Pass Switch. Choose **New Input** to give a pass its own socket, select a numbered input to share a branch or return to **Default**. Moving the last pass away from an input removes that socket and its wire. Undo restores both.
@@ -117,7 +118,11 @@ New main graphs start with **Vertex → Position** and **Fragment → Color, Alp
 
 Connect **Unity PBR** to Color for URP lighting, or supply a color directly for an unlit result. Lighting is an ordinary node, so additional color/math operations can follow it.
 
+In **Node Settings**, each Unity PBR has its own **Workflow** (Metallic or Specular) and **Normal Space** (Tangent, Object or World). An unconnected normal uses the mesh normal. Metallic and World are the defaults. **Specular Highlights** controls direct highlights. **Environment Reflections** controls indirect specular lighting from the scene. Node previews use a simplified light without reflection probes. **Clear Coat** adds Coat Mask and Coat Smoothness. Switching workflows or disabling the coat preserves input values and wires. Connected inactive inputs are marked **(off)** and skipped during generation.
+
 **Scene Lighting** exposes main-light direction/color/attenuation, additional-light diffuse contribution, baked GI, vertex lighting, shadow mask and ambient-occlusion terms. Availability still depends on the URP renderer and its enabled features. Unity PBR follows URP's light loops and BRDF.
+
+Use **Node Settings → Outputs** to hide unused Scene Lighting groups. Connected outputs remain on the canvas until disconnected. All outputs remain available for preview.
 
 In world space, **Scene Lighting → Main Direction** points from the surface toward the light, as expected by a diffuse dot product. **Main Light Direction** follows the incoming ray in the opposite direction. Preview lighting uses Shader Graph's key light and the direction from each surface point toward the camera. Node previews approximate the BRDF. The exported shader uses the scene lights and URP shading.
 
@@ -188,6 +193,8 @@ In a main graph, **Stage** changes only the final 3D preview. Select a pass or *
 Changing Stage leaves the graph and exported shader unchanged. Switching to Image or Height resets Stage to Fragment.
 
 ## Custom Function
+
+**Node Settings → Signature** and **Ports** on the node share one draft. In Body mode, use **+** to add an input or output and the arrows to reorder ports within each list. Renaming or moving a port preserves its connections. Compile from either view to apply the code and signature together. File and Source show the signature discovered from HLSL.
 
 Create **HLSL → Custom Function** to start with `Out = In;`. Edit the code directly on the node, configure inputs/outputs under **Ports**, then press **Compile** (or Ctrl/Command+Enter). The CodeArea includes syntax coloring, line numbers, search, selection indentation, automatic indentation and Undo/Redo. Drag its lower-right handle to resize it.
 
@@ -269,6 +276,8 @@ WhimShader does not patch Unity package files or use reflection to access their 
 The serialized graph uses Unity's native MultiJson format and node versions. WhimShader-only presentation and parameter-layout nodes carry no shader code. WhimShader-authored `.shadersubgraph` files remain native Sub Graph assets and reopen in WhimShader.
 
 ## Validation
+
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check NodeOptions` to exercise the lighting, Custom Function and Reroute settings in a narrow panel. It checks Undo/Redo, graph serialization and shader compilation in memory with preview rendering disabled.
 
 Use **-Check Geometry** for the offscreen ribbon, custom pass routing, vertex interpolation and graph reload checks. Use **-Check GeometryPrimitives** for generator, topology, preview and invalid-program checks. Both use in-memory graphs and temporary rendering resources.
 

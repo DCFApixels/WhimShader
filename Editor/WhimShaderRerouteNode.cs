@@ -17,6 +17,9 @@ namespace DCFApixels.WhimShader
         // and when reconnecting the consumers of a deleted redirect. Keep it active.
         const int ActiveInput = kInputSlotID;
         [SerializeField] int nextId = 2;
+        // Keep native slot names stable for port lookup and compact JSON.
+        [Serializable] sealed class InputLabel { public int id; public string text; }
+        [SerializeField] List<InputLabel> inputLabels = new();
         public override bool hasPreview => false;
 
         public WhimShaderRerouteNode()
@@ -141,6 +144,23 @@ namespace DCFApixels.WhimShader
         internal List<MaterialSlot> Inputs => this.GetInputSlots<MaterialSlot>().ToList();
         internal int Selected => ActiveInput;
 
+        internal string InputName(int id) => inputLabels.Find(item => item.id == id)?.text ?? "";
+
+        internal void RenameInput(int id, string text)
+        {
+            text = text?.Trim() ?? "";
+            if (FindInputSlot<MaterialSlot>(id) == null || InputName(id) == text) return;
+            inputLabels.RemoveAll(item => item.id == id);
+            if (text.Length != 0) inputLabels.Add(new InputLabel { id = id, text = text });
+            Dirty(ModificationScope.Layout);
+        }
+
+        void RemoveInput(int id)
+        {
+            inputLabels.RemoveAll(item => item.id == id);
+            RemoveSlot(id);
+        }
+
         internal void Select(int id)
         {
             if (id == ActiveInput || FindInputSlot<MaterialSlot>(id)?.isConnected != true) return;
@@ -153,6 +173,8 @@ namespace DCFApixels.WhimShader
             if (previous == null) owner.RemoveEdge(owner.GetEdges(other).Single());
             else owner.Connect(previous.outputSlot, other);
             owner.Connect(chosen, In.slotReference);
+            foreach (var label in inputLabels)
+                label.id = label.id == ActiveInput ? id : label.id == id ? ActiveInput : label.id;
             SetSlotOrder(order);
             Dirty(ModificationScope.Topological);
         }
@@ -188,7 +210,7 @@ namespace DCFApixels.WhimShader
         internal void KeepSelected()
         {
             foreach (var slot in Inputs)
-                if (slot.id != ActiveInput) RemoveSlot(slot.id);
+                if (slot.id != ActiveInput) RemoveInput(slot.id);
             Dirty(ModificationScope.Topological);
         }
 
@@ -206,7 +228,7 @@ namespace DCFApixels.WhimShader
                 if (nearest.slot != null) Select(nearest.slot.id);
             }
             foreach (var input in inputs)
-                if (input.id != ActiveInput && !input.isConnected) RemoveSlot(input.id);
+                if (input.id != ActiveInput && !input.isConnected) RemoveInput(input.id);
         }
 
         // An open end is a deliberate wire placeholder in WhimShader.
@@ -300,14 +322,28 @@ namespace DCFApixels.WhimShader
         {
             readonly List<MaterialSlot> parked;
 
-            internal ActiveInputs(GraphData graph) : this(graph.GetNodes<WhimShaderRerouteNode>()) { }
+            internal ActiveInputs(GraphData graph) : this(graph.GetNodes<WhimShaderRerouteNode>(), graph.GetNodes<UnityPBRNode>()) { }
 
-            internal ActiveInputs(IEnumerable<WhimShaderRerouteNode> nodes)
+            internal ActiveInputs(IEnumerable<WhimShaderRerouteNode> nodes, IEnumerable<UnityPBRNode> materials)
             {
-                parked = null;
+                List<MaterialSlot> unused = null;
                 foreach (var node in nodes)
                     foreach (var input in node.GetInputSlots<MaterialSlot>())
-                        if (input.id != ActiveInput) (parked ??= new()).Add(input);
+                        if (input.id != ActiveInput) (unused ??= new()).Add(input);
+                foreach (var node in materials)
+                {
+                    // The common unconnected case needs no list, slot enumeration or mutations.
+                    void Skip(int id)
+                    {
+                        var input = node.FindInputSlot<MaterialSlot>(id);
+                        if (input?.isConnected == true) (unused ??= new()).Add(input);
+                    }
+                    Skip(node.specularWorkflow ? UnityPBRNode.MetallicSlot : UnityPBRNode.SpecularSlot);
+                    if (node.clearCoat) continue;
+                    Skip(UnityPBRNode.CoatMaskSlot);
+                    Skip(UnityPBRNode.CoatSmoothnessSlot);
+                }
+                parked = unused;
                 if (parked == null) return;
                 foreach (var input in parked) ParkInput(input);
             }

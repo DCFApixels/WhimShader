@@ -31,6 +31,8 @@ namespace DCFApixels.WhimShader
         readonly Button convert;
         string shownPorts, fileCode = "";
         WhimFunctionDraft shownDraft;
+        event Action SignatureChanged;
+        event Action<string> ErrorChanged;
         bool syncing;
 
         internal WhimShaderFunctionEditor(WhimShaderCustomFunctionNode node, Node view, Action changed, WhimShaderDiagnostics diagnostics = null)
@@ -58,14 +60,7 @@ namespace DCFApixels.WhimShader
             convert = new Button(ConvertToCode) { text = "Convert to Code", name = "function-convert" }; actions.Add(convert);
             Add(actions);
             ports = new Foldout { text = "Ports", value = false, name = "function-ports" }; ports.Add(portRows);
-            ports.Add(new Button(() => Edit("Add Function Port", d =>
-            {
-                if (d.ports.Count >= 64) return;
-                string portName = "Value" + d.ports.Count; while (d.ports.Any(p => p.name == portName)) portName += "_";
-                int nextId = d.ports.Select(p => p.id).Concat(node.GetSlots<MaterialSlot>().Select(p => p.id))
-                    .Concat(d.portIdentities.Select(p => p.id)).DefaultIfEmpty(-1).Max() + 1;
-                d.ports.Add(new WhimFunctionPort { id = nextId, name = portName });
-            }, true)) { text = "Add Port", name = "function-add-port" }); Add(ports);
+            Add(ports);
             codeFoldout = new Foldout { text = "Code", name = "function-code", value = node.codeExpanded };
             codeFoldout.AddToClassList("whimshader-shader-graph-function-code-foldout");
             codeFoldout.RegisterValueChangedCallback(e =>
@@ -103,6 +98,7 @@ namespace DCFApixels.WhimShader
             error.text = message ?? "";
             error.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
             diagnostics?.SetError(this, message, "Custom Function", node.objectId);
+            ErrorChanged?.Invoke(message);
         }
         internal void Compile()
         {
@@ -166,6 +162,7 @@ namespace DCFApixels.WhimShader
                     string key = string.Join("|", d.ports.Select(p => $"{p.id}:{p.name}:{p.type}:{p.direction}"));
                     if (shownPorts != key) { shownPorts = key; RebuildPorts(); }
                     signature.text = "void Function(" + string.Join(", ", d.ports.Select(p => (p.direction == SlotType.Output ? "out " : "") + p.type + " " + p.name)) + ")";
+                    SignatureChanged?.Invoke();
                 }
                 codeFoldout.SetValueWithoutNotify(node.codeExpanded); code.SyncFromModel(); RefreshLayout();
                 code.isReadOnly = d.mode == WhimFunctionSource.File;
@@ -173,23 +170,114 @@ namespace DCFApixels.WhimShader
             finally { syncing = false; }
         }
 
-        void RebuildPorts()
+        void AddPort(SlotType direction) => Edit("Add Function Port", d =>
         {
-            portRows.Clear();
-            foreach (var port in node.draft.ports)
+            if (d.ports.Count >= 64) return;
+            string portName = "Value" + d.ports.Count;
+            while (d.ports.Any(p => p.name == portName)) portName += "_";
+            int nextId = d.ports.Select(p => p.id).Concat(node.GetSlots<MaterialSlot>().Select(p => p.id))
+                .Concat(d.portIdentities.Select(p => p.id)).DefaultIfEmpty(-1).Max() + 1;
+            d.ports.Add(new WhimFunctionPort { id = nextId, name = portName, direction = direction });
+        });
+
+        void MovePort(int id, int adjacent) => Edit("Reorder Function Ports", d =>
+        {
+            int a = d.ports.FindIndex(p => p.id == id), b = d.ports.FindIndex(p => p.id == adjacent);
+            if (a >= 0 && b >= 0 && d.ports[a].direction == d.ports[b].direction)
+                (d.ports[a], d.ports[b]) = (d.ports[b], d.ports[a]);
+        });
+
+        void RebuildPorts() => BuildPorts(portRows);
+
+        void BuildPorts(VisualElement parent)
+        {
+            parent.Clear();
+            BuildGroup(SlotType.Input);
+            BuildGroup(SlotType.Output);
+            void BuildGroup(SlotType direction)
             {
-                int id = port.id;
-                var row = new VisualElement(); row.AddToClassList("whimshader-shader-graph-function-port");
-                var header = new VisualElement(); header.AddToClassList("whimshader-shader-graph-function-actions");
-                var field = new TextField { value = port.name, isDelayed = true }; field.style.flexGrow = 1; field.style.minWidth = 0;
-                field.RegisterValueChangedCallback(e => Edit("Rename Function Port", d => d.ports.First(p => p.id == id).name = e.newValue)); header.Add(field);
-                header.Add(new Button(() => Edit("Remove Function Port", d => d.ports.RemoveAll(p => p.id == id), true)) { text = "−" }); row.Add(header);
-                var type = new DropdownField(WhimShaderFunctions.PortTypes.ToList(), Math.Max(0, Array.IndexOf(WhimShaderFunctions.PortTypes, port.type)));
-                type.RegisterValueChangedCallback(e => Edit("Change Function Port Type", d => d.ports.First(p => p.id == id).type = e.newValue)); row.Add(type);
-                var direction = new EnumField(port.direction);
-                direction.RegisterValueChangedCallback(e => Edit("Change Function Port Direction", d => d.ports.First(p => p.id == id).direction = (SlotType)e.newValue)); row.Add(direction);
-                portRows.Add(row);
+                var list = node.draft.ports.Where(p => p.direction == direction).ToList();
+                var heading = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                heading.Add(new Label(direction + "s") { style = { flexGrow = 1 } });
+                var add = new Button(() => AddPort(direction)) { text = "+", tooltip = "Add " + direction,
+                    name = direction == SlotType.Input ? "function-add-port" : "function-add-output" };
+                add.SetEnabled(node.draft.ports.Count < 64);
+                heading.Add(add);
+                parent.Add(heading);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var port = list[i];
+                    int id = port.id;
+                    var row = new VisualElement { name = "function-port-" + id };
+                    row.AddToClassList("whimshader-shader-graph-function-port");
+                    var header = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                    var field = new TextField { name = "port-name", value = port.name, isDelayed = true,
+                        style = { flexGrow = 1, minWidth = 0, flexBasis = 0 } };
+                    field.RegisterValueChangedCallback(e => Edit("Rename Function Port", d => d.ports.First(p => p.id == id).name = e.newValue));
+                    header.Add(field);
+                    void Move(string symbol, int target, string hint)
+                    {
+                        var button = new Button(() => MovePort(id, list[target].id)) { text = symbol, tooltip = hint };
+                        button.SetEnabled(target >= 0 && target < list.Count);
+                        header.Add(button);
+                    }
+                    Move("↑", i - 1, "Move up");
+                    Move("↓", i + 1, "Move down");
+                    header.Add(new Button(() => Edit("Remove Function Port", d => d.ports.RemoveAll(p => p.id == id)))
+                        { text = "−", tooltip = "Remove port" });
+                    row.Add(header);
+                    var options = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                    var type = new DropdownField(WhimShaderFunctions.PortTypes.ToList(), Math.Max(0, Array.IndexOf(WhimShaderFunctions.PortTypes, port.type)))
+                        { name = "port-type", tooltip = port.type, style = { flexGrow = 1, minWidth = 0 } };
+                    type.RegisterValueChangedCallback(e => Edit("Change Function Port Type", d => d.ports.First(p => p.id == id).type = e.newValue));
+                    options.Add(type);
+                    var side = new EnumField(port.direction) { name = "port-direction", style = { minWidth = 0 } };
+                    side.RegisterValueChangedCallback(e => Edit("Change Function Port Direction", d => d.ports.First(p => p.id == id).direction = (SlotType)e.newValue));
+                    options.Add(side);
+                    row.Add(options);
+                    parent.Add(row);
+                }
             }
+        }
+
+        internal void BindSignature(Foldout group)
+        {
+            var titleField = new TextField { name = "signature-title", isDelayed = true };
+            titleField.RegisterValueChangedCallback(e => Edit("Rename Function", d => d.title = e.newValue));
+            group.Add(titleField);
+            var hint = new Label { style = { whiteSpace = WhiteSpace.Normal } };
+            group.Add(hint);
+            var rows = new VisualElement();
+            group.Add(rows);
+            group.Add(new Button(Compile) { text = "Compile", name = "signature-compile" });
+            var message = new HelpBox("", HelpBoxMessageType.Error);
+            group.Add(message);
+            void UpdateError(string text)
+            {
+                message.text = text ?? "";
+                message.style.display = string.IsNullOrEmpty(text) ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            void UpdateFields()
+            {
+                var draft = node.draft;
+                titleField.SetValueWithoutNotify(draft.title);
+                bool editable = draft.mode == WhimFunctionSource.Body;
+                hint.text = editable ? "Compile to apply the draft and code together." : $"{draft.mode} · Ports follow the HLSL signature.";
+                BuildPorts(rows);
+                rows.SetEnabled(editable);
+            }
+            group.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                SignatureChanged += UpdateFields;
+                ErrorChanged += UpdateError;
+                UpdateFields();
+                UpdateError(error.text);
+            });
+            group.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                SignatureChanged -= UpdateFields;
+                ErrorChanged -= UpdateError;
+            });
         }
         void RefreshLayout()
         {
