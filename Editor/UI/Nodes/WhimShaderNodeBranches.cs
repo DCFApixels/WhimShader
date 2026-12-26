@@ -204,6 +204,11 @@ namespace DCFApixels.WhimShader
             branchPressPosition = e.mousePosition;
             branchAdditive = e.ctrlKey || e.commandKey;
             if (branchAdditive) branchPreviousSelection.AddRange(graphView.selection);
+            ForwardNodePress(node, e);
+        }
+
+        internal static void ForwardNodePress(Node node, MouseDownEvent e)
+        {
             using (var down = MouseDownEvent.GetPooled(e))
             {
                 down.target = node;
@@ -255,7 +260,7 @@ namespace DCFApixels.WhimShader
         internal static BranchTrace Trace(GraphData graph, SlotReference origin, IEnumerable<IEdge> visibleEdges = null)
         {
             var trace = new BranchTrace();
-            if (origin.node == null || !graph.ContainsNode(origin.node) || origin.slot == null || origin.slot.hidden || origin.slot.hideConnector) return trace;
+            if (origin.node is null or PropertyNode || !graph.ContainsNode(origin.node) || origin.slot == null || origin.slot.hidden || origin.slot.hideConnector) return trace;
             bool upstream = origin.slot.isInputSlot;
             var connections = new Dictionary<AbstractMaterialNode, List<IEdge>>();
             foreach (var edge in visibleEdges ?? graph.edges)

@@ -26,7 +26,10 @@ namespace DCFApixels.WhimShader
                 var label = area?.Q<Label>("type");
                 bool expectedConnected = connected.Contains(port.slot.slotReference);
                 bool branchLabel = label?.ClassListContains("whimshader-shader-graph-branch-label") == true;
-                if (area != null && (!branchLabel || area.pickingMode != (expectedConnected ? PickingMode.Position : PickingMode.Ignore) || label.pickingMode != PickingMode.Ignore))
+                bool expectedBranch = port.slot.owner is not PropertyNode;
+                bool hue = port.slot.isInputSlot && port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot;
+                var picking = !expectedBranch || expectedConnected || hue ? PickingMode.Position : PickingMode.Ignore;
+                if (area != null && (branchLabel != expectedBranch || area.pickingMode != picking || label?.pickingMode != PickingMode.Ignore))
                     failures.Add(port.slot.owner.objectId + ":" + port.slot.id + " label interaction state mismatch");
                 return new
                 {

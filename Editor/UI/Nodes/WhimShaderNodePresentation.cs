@@ -522,7 +522,17 @@ namespace DCFApixels.WhimShader
                     changes.Move(label, labelArea);
                     badge = new Label { name = "port-metadata", pickingMode = PickingMode.Ignore, enableRichText = false };
                     badge.AddToClassList("whimshader-shader-graph-port-metadata"); labelArea.Add(badge);
-                    if (branches != null) branch = new WhimShaderNodeBranches.PortBranchLabel(branches, port, label, labelArea);
+                    // The property title sits inside ShaderPort. Ignoring it lets the edge connector capture the press.
+                    if (port.slot?.owner is PropertyNode)
+                    {
+                        var picking = label.pickingMode;
+                        label.pickingMode = PickingMode.Ignore;
+                        labelArea.pickingMode = PickingMode.Position;
+                        labelArea.RegisterCallback<MouseDownEvent>(PressProperty);
+                        changes.Record(() => labelArea.UnregisterCallback<MouseDownEvent>(PressProperty));
+                        changes.Record(() => label.pickingMode = picking);
+                    }
+                    else if (branches != null) branch = new WhimShaderNodeBranches.PortBranchLabel(branches, port, label, labelArea);
                 }
                 else if (label != null) changes.Class(label, "whimshader-presentation-hidden");
                 port.RegisterCallback<PointerEnterEvent>(Enter); port.RegisterCallback<PointerMoveEvent>(Move);
@@ -597,8 +607,15 @@ namespace DCFApixels.WhimShader
                 }
             }
 
-            void Enter(PointerEnterEvent evt) { hovered = port.ContainsPoint(port.WorldToLocal(evt.position)); connector?.MarkDirtyRepaint(); }
-            void Move(PointerMoveEvent evt) { hovered = port.ContainsPoint(port.WorldToLocal(evt.position)); connector?.MarkDirtyRepaint(); }
+            void PressProperty(MouseDownEvent evt)
+            {
+                if (evt.button == 0 && port.node is PropertyNodeView node)
+                    WhimShaderNodeBranches.ForwardNodePress(node, evt);
+            }
+            bool OverConnector(Vector2 point) => port.ContainsPoint(port.WorldToLocal(point)) &&
+                !(port.slot?.owner is PropertyNode && labelArea != null && labelArea.worldBound.Contains(point));
+            void Enter(PointerEnterEvent evt) { hovered = OverConnector(evt.position); connector?.MarkDirtyRepaint(); }
+            void Move(PointerMoveEvent evt) { hovered = OverConnector(evt.position); connector?.MarkDirtyRepaint(); }
             void Leave(PointerLeaveEvent evt) { hovered = false; connector?.MarkDirtyRepaint(); }
             void DrawHover(MeshGenerationContext context) { if (hovered && port.connected) WhimShaderNodeDrawing.DrawConnectorHover(context); }
             public void Dispose()

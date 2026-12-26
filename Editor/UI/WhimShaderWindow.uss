@@ -558,6 +558,9 @@
 .whimshader-shader-graph-port-label > #type {
     margin-right: 0;
 }
+.whimshader-shader-graph-parameter-node .whimshader-shader-graph-port-label {
+    align-self: stretch;
+}
 .whimshader-shader-graph-parameter-node #node-border .whimshader-shader-graph-port-label > #type {
     height: auto;
     margin-top: 0;

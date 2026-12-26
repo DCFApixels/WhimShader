@@ -114,6 +114,44 @@ namespace DCFApixels.WhimShader
             var parameter = (add.GetInputNodeFromSlot(1) as PropertyNode)?.property;
             Verify(parameter is Vector1ShaderProperty p && p.value == -.125f && graph.properties.Contains(parameter),
                 "parameter retained");
+            var parameterNode = add.GetInputNodeFromSlot(1);
+            var parameterView = canvas.GetNodeByGuid(parameterNode.objectId);
+            parameterView.BringToFront();
+            canvas.ClearSelection();
+            await Tick();
+            var output = parameterView.Q<ShaderPort>();
+            var title = output.Q("port-label");
+            var at = title.Q<Label>("type").worldBound.center;
+            var hit = canvas.panel.Pick(at);
+            Verify(output.connected && hit == title &&
+                !title.Q<Label>("type").ClassListContains("whimshader-shader-graph-branch-label"),
+                $"connected parameter title belongs to node ({hit?.GetType().Name} at {at})");
+            using (var down = PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown,
+                mousePosition = at, button = 0, clickCount = 1 }))
+            {
+                down.target = hit;
+                hit.SendEvent(down);
+            }
+            var capture = canvas.panel.GetCapturingElement(PointerId.mousePointerId) as VisualElement;
+            bool selectedOnPress = canvas.selection.Contains(parameterView);
+            using (var up = PointerUpEvent.GetPooled(new Event { type = EventType.MouseUp,
+                mousePosition = at, button = 0, clickCount = 1 }))
+            {
+                up.target = capture ?? hit;
+                (capture ?? hit).SendEvent(up);
+            }
+            await Tick();
+            Verify(capture != output && canvas.selection.Count == 1 && canvas.selection.Contains(parameterView) &&
+                add.GetInputNodeFromSlot(1) == parameterNode, $"click selects only the connected parameter " +
+                $"(hit {hit.GetType().Name}, capture {capture?.GetType().Name}, press {selectedOnPress}, " +
+                $"selection {string.Join(", ", canvas.selection.Select(item => item.GetType().Name))})");
+            var socketHit = canvas.panel.Pick(output.Q("connector").worldBound.center);
+            Verify(socketHit == output || socketHit?.GetFirstAncestorOfType<ShaderPort>() == output && socketHit != title,
+                "connector remains a separate wire target");
+            Verify(Port(1).Q("port-label").pickingMode == PickingMode.Position &&
+                WhimShaderNodeBranches.Trace(graph, add.GetSlotReference(1)).nodes.SetEquals(new[] { parameterNode }) &&
+                WhimShaderNodeBranches.Trace(graph, output.slot.slotReference).nodes.Count == 0,
+                "other inputs can still trace a parameter, but its title cannot start a branch");
             var header = parameterPanel.Q<Toggle>(className: "whimshader-parameter-block-header");
             Verify(header != null, "new parameter visible");
             Command(header, "Use in Graph", header.worldBound.center);
