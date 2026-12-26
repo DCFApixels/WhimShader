@@ -23,7 +23,7 @@ namespace DCFApixels.WhimShader
             [CliArg("node", "Alias, short #ID or full node ID from inspect", Required = true)] string node,
             [CliArg("output", "Port name or ID; defaults to the selected preview output")] string output = null,
             [CliArg("size", "Square size 32..1024")] int size = 256,
-            [CliArg("mode", "Image, Height or 3D; defaults to node setting")] string mode = null,
+            [CliArg("mode", "Inherit, Image, Height or 3D. Defaults to the node setting.")] string mode = null,
             [CliArg("channel", "RGBA, RGB, R, G, B, A; defaults to node setting")] string channel = null,
             [CliArg("time", "Animation time in seconds")] float time = 0)
             => JObject.Parse(WhimShaderApi.Preview(path, node, output, size, mode, channel, time));

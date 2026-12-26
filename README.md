@@ -43,7 +43,8 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - Right-click a parameter and choose **Use in Graph** to place another reference in the center of the view. Use **Convert to Parameter** on a supported constant or **Convert to Value** on a compatible parameter node to change how its value is stored.
 - Double-click a wire or right-click it and choose **Add Reroute**. The new Reroute is selected. Deleting it reconnects the source to each destination.
 - **Parameters** defines graph inputs and Group, Foldout, Tabs and Tab organization.
-- **Inspector** edits parameter defaults and selected-node settings.
+- **Inspector** edits parameter defaults.
+- **Node Settings** shows Unity Shader Graph's controls for the selected nodes, including Precision, Preview and node-specific fields. It shares the panel above the final preview with **Shader Settings**, which opens by default. Drag either tab to dock it elsewhere or split the panel.
 - **Utility → Reroute** also appears first when dropping a wire from either an input or an output on empty canvas. A single input needs no selector. Drag another compatible output near the node and drop on **+** to add an alternative. Drop between rows to insert, or on a socket to replace its wire. A translucent extension appears only on the target. Dropping above the first input grows the node upward, and dropping below the last grows it downward. The output stays put until you release the wire.
 - Click a dot to select a source. Dragging a dot moves the node. Only the selected input contributes to previews and generated shaders. Compatible branches can carry numeric values, Boolean, matrices, textures, samplers and gradients. **Keep Selected Input** removes the alternatives in one undoable edit. Disconnecting the active source selects the nearest remaining row.
 - **Utility → Pass Switch** selects a numeric or color input when generating each URP pass. Right-click a compatible input port and choose **Insert Pass Switch → Shadow Caster** to keep the old connection on **Default** and provide a different value for shadows. For example, insert it before **Alpha** on a clipped material to simplify its shadow silhouette.
@@ -59,7 +60,7 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - Copy, cut and duplicate retain each selected node's output, channels, Height and 3D preview settings. Pasting into the same graph reuses its parameters. Pasting into another WhimShader graph imports the referenced parameters with their parent groups and tabs. Existing parameters with matching names are left intact.
 - Right-click a sticky note and choose **Hue…** to shift the colors of its current theme. **Reset Hue** restores the theme colors.
 - Connected ports align vertically within four screen pixels while moving a node or a selection. GraphView's alignment takes precedence. Hold Shift to move freely.
-- **Shader Settings** controls surface type, blending, clipping, render faces, depth, shadows and material overrides.
+- **Shader Settings** controls surface type, blending, clipping, render faces, depth, shadows and material overrides. Expand **Graph Settings** for Unity's graph-wide settings.
 - Panels can be detached, snapped, combined as tabs, or split horizontally/vertically. The layout persists per user.
 - The orange graph icon distinguishes WhimShader assets and windows from Unity Shader Graph.
 
@@ -127,7 +128,7 @@ For example, connect **UV → Tiling And Offset → Vertex To Fragment → Sampl
 
 The target is forward-only, including when used in a deferred renderer. It emits shadow, depth, depth-normal, motion-vector, meta, scene-selection and picking passes where applicable. Optional **Baked Albedo / Baked Emission** inputs describe lightmapping separately from the final lit Color; **Normal (World) / Smoothness** describe the depth-normal output. A PBR result is not treated as an albedo for baking.
 
-Choose **Vertex → + → Custom Interpolator** to create a named output. Set its name, type and interpolation in Inspector, then find the reader by name in Nodes or Create Node. Right-click a Vertex To Fragment node to **Expose in Vertex**. **Inline Interpolator** on the block or any reader combines all its readers into one node, keeping their connections and the declared type.
+Choose **Vertex → + → Custom Interpolator** to create a named output. Set its name, type and interpolation in **Node Settings**, then find the reader by name in Nodes or Create Node. Right-click a Vertex To Fragment node to **Expose in Vertex**. **Inline Interpolator** on the block or any reader combines all its readers into one node, keeping their connections and the declared type.
 
 Choose **Color Mode → Shader Stage** to trace geometry (purple), vertex (blue) and fragment (orange) work. Shared nodes have a split strip. Unused nodes are gray. Folding a stack section leaves its shader code active.
 
@@ -159,6 +160,10 @@ The same LUT can be sampled in Vertex and Fragment with explicit LOD. Imported g
 ## Previews
 
 Node and final previews have **Image**, **Height** and **3D** presentation and **RGBA / R / G / B / A** channel selection. Nodes with multiple outputs can select the displayed output. Presentation settings are stored in the graph. Height reuses WhimTex's horizon renderer, height-channel/scale/texture/range settings and preview controls; it does not change the generated shader. Final RGBA buttons support independent channel combinations and drag toggling. 3D evaluates the actual shader on a mesh.
+
+Node previews follow Shader Graph's **Inherit** rule. A node with no 3D input shows an image unless the node itself requests 3D, as Unity PBR does. One 3D input is enough to make an inheriting branch use the preview mesh. Removing the last 3D input returns it to Image. Collapsed previews and nodes without a preview still carry the mode. Reroute follows the selected input and Pass Switch follows Forward, falling back to Default.
+
+Hover a preview and press **A** to restore **Inherit**. Its tooltip shows the resolved mode. Choose **Image** or **3D** to pin that node and start a new preference for its downstream branch. **Height** displays relief only on that node and supplies a 2D input downstream. The final preview has its own independent mode.
 
 Open **3D → ⋮** in the final preview to choose a **Mesh** asset. Save the graph to keep the choice for both node and final 3D previews. Clear the field to restore the sphere. Each submesh uses the same preview material.
 

@@ -19,6 +19,7 @@ public static class WhimShaderChecks
     public static Task<object> Reroute(string monitor) => WhimShaderWindow.CheckReroute(monitor);
     public static Task<object> Wires(string monitor) => WhimShaderWindow.CheckWires(monitor);
     public static Task<object> Scheduler(string monitor) => WhimShaderWindow.CheckScheduler(monitor);
+    public static Task<object> NodeSettings(string monitor) => WhimShaderWindow.CheckNodeSettings(monitor);
     public static Task<object> Colors(string monitor) => WhimShaderWindow.CheckColors(monitor);
     public static object Lighting(string monitor) => WhimShaderValidation.CheckLighting(monitor);
     public static object URP() => WhimShaderURPValidation.Run();

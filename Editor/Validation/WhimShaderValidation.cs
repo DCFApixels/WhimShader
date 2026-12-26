@@ -68,12 +68,43 @@ namespace DCFApixels.WhimShader
                 checks.Add("Old stage diagnostics clear after disconnection");
                 var layout = new ShaderGraphWorkspaceLayout(); layout.Reset(); layout.Validate();
                 var kinds = layout.treeNodes.SelectMany(n => n.tabs).ToArray();
-                if (kinds.Length != 4 || kinds.Distinct().Count() != 4 || !kinds.Contains(ShaderGraphPanelKind.ShaderSettings))
-                    throw new Exception("Workspace defaults do not contain all four panels exactly once.");
-                checks.Add("Docking defaults and Shader Settings tab");
+                var expected = (ShaderGraphPanelKind[])Enum.GetValues(typeof(ShaderGraphPanelKind));
+                if (kinds.Length != expected.Length || !new HashSet<ShaderGraphPanelKind>(kinds).SetEquals(expected))
+                    throw new Exception("Workspace defaults must include each panel exactly once.");
+                bool PairedSettings(ShaderGraphWorkspaceLayout workspace) => workspace.treeNodes.Any(n =>
+                    n.tabs.SequenceEqual(new[] { ShaderGraphPanelKind.ShaderSettings, ShaderGraphPanelKind.NodeSettings }) &&
+                    n.selected == ShaderGraphPanelKind.ShaderSettings);
+                if (!PairedSettings(layout)) throw new Exception("Default settings panel must open Shader Settings first.");
+                checks.Add("Docking defaults and settings tabs");
+                layout.Reset(expected.Where(kind => kind != ShaderGraphPanelKind.NodeSettings));
+                var retained = layout.treeNodes.Single(n => n.tabs.Contains(ShaderGraphPanelKind.Inspector));
+                retained.selected = ShaderGraphPanelKind.Inspector;
+                layout.hosts[0].placement.bounds.width = 345;
+                layout.Validate();
+                layout.Validate();
+                if (!PairedSettings(layout) || layout.Find(retained.id)?.selected != ShaderGraphPanelKind.Inspector ||
+                    layout.hosts[0].placement.bounds.width != 345 ||
+                    layout.treeNodes.SelectMany(n => n.tabs).Count(k => k == ShaderGraphPanelKind.NodeSettings) != 1)
+                    throw new Exception("Adding Node Settings modified or duplicated existing workspace panels.");
+                checks.Add("Node Settings upgrades a saved four-panel workspace once");
+                var settings = layout.treeNodes.Single(n => n.tabs.Contains(ShaderGraphPanelKind.NodeSettings));
+                settings.selected = ShaderGraphPanelKind.NodeSettings;
+                var reopenedLayout = JsonUtility.FromJson<ShaderGraphWorkspaceLayout>(JsonUtility.ToJson(layout));
+                reopenedLayout.Validate();
+                if (reopenedLayout.Find(settings.id)?.selected != ShaderGraphPanelKind.NodeSettings)
+                    throw new Exception("Opening a saved workspace changed the selected settings tab.");
+                checks.Add("Reopening preserves a manually selected Node Settings tab");
+                settings.tabs.Remove(ShaderGraphPanelKind.ShaderSettings);
+                retained.tabs.Add(ShaderGraphPanelKind.ShaderSettings);
+                var detached = JsonUtility.FromJson<ShaderGraphWorkspaceLayout>(JsonUtility.ToJson(layout));
+                detached.Validate();
+                if (detached.Find(settings.id).tabs.Count != 1 || !detached.Find(retained.id).tabs.Contains(ShaderGraphPanelKind.ShaderSettings))
+                    throw new Exception("Manually detached tabs must stay separate.");
+                checks.Add("Manual settings layout survives reopening");
                 guard?.Check();
                 ValidateReroute(graph, root, checks, guard);
                 ValidateRouteTypes(checks, guard);
+                ValidateInheritedPreviews(checks, guard);
                 guard?.Check();
                 ValidateVertexToFragment(checks, guard);
                 ValidatePassSwitch(checks, guard);
@@ -84,6 +115,74 @@ namespace DCFApixels.WhimShader
                 return new { passed = checks.Count, checks, shaderCharacters = source.Length };
             }
             finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        static void ValidateInheritedPreviews(List<string> checks, ValidationMemoryGuard guard)
+        {
+            var graph = WhimShaderURP.CreateGraph(false);
+            var modes = new WhimShaderPreviewModes();
+            void Check(AbstractMaterialNode node, WhimShaderPreviewMode expected, string label)
+            {
+                guard?.Check();
+                modes.Clear();
+                var actual = modes.Resolve(node);
+                if (actual != expected) throw new Exception($"{label} expected {expected}, got {actual}");
+                checks.Add(label);
+            }
+            try
+            {
+                var uv = new UVNode();
+                var normal = new NormalVectorNode();
+                var pbr = new UnityPBRNode();
+                var route = new WhimShaderRerouteNode();
+                var pass = new WhimShaderPassSwitchNode();
+                var split = new SplitNode();
+                var mix = new AddNode();
+                foreach (var node in new AbstractMaterialNode[] { uv, normal, pbr, route, pass, split, mix })
+                    graph.AddNode(node);
+                Check(pbr, WhimShaderPreviewMode.ThreeD, "Unity PBR has a native 3D preference");
+                if (!route.Insert(uv.FindOutputSlot<MaterialSlot>(0), 0) ||
+                    !route.Insert(normal.FindOutputSlot<MaterialSlot>(0), 1))
+                    throw new Exception("Cannot set up the preview Reroute.");
+                graph.Connect(route.Out.slotReference, pass.GetSlotReference(WhimShaderPassSwitchNode.Default));
+                var shadow = pass.AddPass(2);
+                graph.Connect(normal.GetSlotReference(0), pass.GetSlotReference(shadow.id));
+                graph.Connect(pass.GetSlotReference(WhimShaderPassSwitchNode.Output),
+                    split.GetInputSlots<MaterialSlot>().Single().slotReference);
+                var inputs = mix.GetInputSlots<MaterialSlot>().ToArray();
+                graph.Connect(uv.GetSlotReference(0), inputs[0].slotReference);
+                graph.Connect(split.GetOutputSlots<MaterialSlot>().First().slotReference, inputs[1].slotReference);
+                graph.ValidateGraph();
+                Check(mix, WhimShaderPreviewMode.Flat, "Ignore parked Reroute and Shadow Caster inputs");
+                string before = MultiJson.Serialize(graph);
+                route.Select(route.Inputs.Single(s => s.id != route.Selected).id);
+                graph.ValidateGraph();
+                Check(mix, WhimShaderPreviewMode.ThreeD, "3D wins at a mixed input through Reroute, Pass Switch and Split");
+                var forward = pass.AddPass(1);
+                graph.Connect(uv.GetSlotReference(0), pass.GetSlotReference(forward.id));
+                graph.ValidateGraph();
+                Check(mix, WhimShaderPreviewMode.Flat, "Forward overrides the 3D default");
+                graph.RemoveEdge(graph.GetEdges(pass.GetSlotReference(forward.id)).Single());
+                graph.ValidateGraph();
+                Check(mix, WhimShaderPreviewMode.ThreeD, "Unconnected Forward falls back to Default");
+                string after = MultiJson.Serialize(graph);
+                string id = mix.objectId;
+                void Restore(string json, WhimShaderPreviewMode expected, string label)
+                {
+                    graph.ClearChanges();
+                    var snapshot = new GraphData();
+                    MultiJson.Deserialize(snapshot, json);
+                    graph.owner.graphDataStore.Dispatch(new HandleUndoRedoAction { newGraphData = snapshot });
+                    graph.ValidateGraph();
+                    var restored = graph.GetNodeFromId(id);
+                    if (WhimShaderNodePresentationMetadata.Read(restored).mode != WhimShaderPreviewMode.Inherit)
+                        throw new Exception("Resolved mode was persisted as an override.");
+                    Check(restored, expected, label);
+                }
+                Restore(before, WhimShaderPreviewMode.Flat, "Undo restores inherited Image");
+                Restore(after, WhimShaderPreviewMode.ThreeD, "Redo restores inherited 3D");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(graph.owner); }
         }
 
         static void ValidateVertexToFragment(List<string> checks, ValidationMemoryGuard guard)

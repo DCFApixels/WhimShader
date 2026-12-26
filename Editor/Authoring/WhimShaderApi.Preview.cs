@@ -33,7 +33,8 @@ namespace DCFApixels.WhimShader
             if (mode != null) settings.mode = Normalize(mode) switch {
                 "image" or "flat" => WhimShaderPreviewMode.Flat, "height" => WhimShaderPreviewMode.Height,
                 "3d" or "threed" => WhimShaderPreviewMode.ThreeD,
-                _ => throw new ApiException("invalid_request", "mode must be Image, Height or 3D.") };
+                "inherit" or "auto" => WhimShaderPreviewMode.Inherit,
+                _ => throw new ApiException("invalid_request", "mode must be Inherit, Image, Height or 3D.") };
             if (channel != null)
             {
                 settings.channelMask = channel.ToUpperInvariant() switch {
@@ -52,6 +53,11 @@ namespace DCFApixels.WhimShader
             try
             {
                 var root = graph.GetNodeFromId(original.objectId);
+                if (settings.mode == WhimShaderPreviewMode.Inherit)
+                {
+                    if (mode != null) root.m_PreviewMode = PreviewMode.Inherit;
+                    settings.mode = new WhimShaderPreviewModes().Resolve(root);
+                }
                 var generated = WhimShaderRerouteNode.Generate(graph, root, GenerationMode.Preview, "Hidden/WhimShader/AgentPreview/" + root.objectId, humanReadable: true);
                 string source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, slot.id);
                 ShaderUtil.allowAsyncCompilation = false;

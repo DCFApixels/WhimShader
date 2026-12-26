@@ -7,13 +7,25 @@ using UnityEngine;
 
 namespace DCFApixels.WhimShader
 {
-    internal enum WhimShaderPreviewMode { Flat, Height, ThreeD }
+    internal enum WhimShaderPreviewMode { Flat, Height, ThreeD, Inherit }
     internal enum WhimShaderPreviewChannel { RGBA, R, G, B, A }
 
     [Serializable]
     internal struct WhimShaderNodePreviewSettings
     {
         public WhimShaderPreviewMode mode;
+        internal PreviewMode NativeMode => mode switch
+        {
+            WhimShaderPreviewMode.Inherit => PreviewMode.Inherit,
+            WhimShaderPreviewMode.ThreeD => PreviewMode.Preview3D,
+            _ => PreviewMode.Preview2D
+        };
+        internal static WhimShaderPreviewMode FromNative(PreviewMode mode) => mode switch
+        {
+            PreviewMode.Preview3D => WhimShaderPreviewMode.ThreeD,
+            PreviewMode.Preview2D => WhimShaderPreviewMode.Flat,
+            _ => WhimShaderPreviewMode.Inherit
+        };
         public WhimShaderPreviewChannel channel;
         public int outputSlotId;
         // Encoded defaults keep default(struct) and pre-existing graph entries backward compatible.
@@ -41,6 +53,51 @@ namespace DCFApixels.WhimShader
             set { m_HeightScale = float.IsFinite(value) ? Mathf.Clamp(value, -4, 4) : .25f; m_HasHeightScale = true; }
         }
         public bool heightTexture { get => !m_HeightTextureDisabled; set => m_HeightTextureDisabled = !value; }
+    }
+
+    // Resolve each shared input once per batch, including nodes without a preview view.
+    internal sealed class WhimShaderPreviewModes
+    {
+        readonly Dictionary<AbstractMaterialNode, WhimShaderPreviewMode> resolved = new();
+        readonly List<IEdge> edges = new();
+
+        internal void Clear() => resolved.Clear();
+
+        internal WhimShaderPreviewMode Resolve(AbstractMaterialNode node)
+        {
+            if (resolved.TryGetValue(node, out var result)) return result;
+            var preference = node.m_PreviewMode == PreviewMode.Inherit ? node.previewMode : node.m_PreviewMode;
+            if (preference != PreviewMode.Inherit)
+                return resolved[node] = WhimShaderNodePreviewSettings.FromNative(preference);
+
+            // A temporarily incomplete graph during an edit can contain a cycle.
+            resolved[node] = WhimShaderPreviewMode.Flat;
+            if (node is CustomInterpolatorNode { e_targetBlockNode: { } block } &&
+                Resolve(block) == WhimShaderPreviewMode.ThreeD)
+                return resolved[node] = WhimShaderPreviewMode.ThreeD;
+
+            int? selected = node switch
+            {
+                WhimShaderRerouteNode route => route.Selected,
+                WhimShaderPassSwitchNode pass => pass.Selected(WhimShaderPassSwitchNode.Flag("UniversalForwardOnly")),
+                _ => null
+            };
+            int start = edges.Count;
+            node.owner?.GetEdges(node, edges);
+            int end = edges.Count;
+            try
+            {
+                for (int i = start; i < end; i++)
+                {
+                    var edge = edges[i];
+                    if (edge.inputSlot.node != node || (selected.HasValue && edge.inputSlot.slotId != selected)) continue;
+                    if (edge.outputSlot.node is { } parent && Resolve(parent) == WhimShaderPreviewMode.ThreeD)
+                        return resolved[node] = WhimShaderPreviewMode.ThreeD;
+                }
+                return WhimShaderPreviewMode.Flat;
+            }
+            finally { edges.RemoveRange(start, end - start); }
+        }
     }
 
     // Native MultiJson stores this node with the graph. No generated slots/code or external settings asset.
@@ -81,11 +138,34 @@ namespace DCFApixels.WhimShader
 
         internal static WhimShaderNodePreviewSettings Read(AbstractMaterialNode node)
         {
-            if (node?.owner == null) return default;
-            var metadata = node.owner.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault();
+            if (node == null) return default;
+            var metadata = node.owner?.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault();
             var entry = metadata?.previews?.FirstOrDefault(item => item != null && item.nodeId == node.objectId);
             return entry?.settings ?? new WhimShaderNodePreviewSettings
-            { outputSlotId = node.GetOutputSlots<MaterialSlot>().FirstOrDefault()?.id ?? 0 };
+            {
+                mode = WhimShaderNodePreviewSettings.FromNative(node.m_PreviewMode),
+                outputSlotId = node.GetOutputSlots<MaterialSlot>().FirstOrDefault()?.id ?? 0
+            };
+        }
+
+        // Older WhimShader files saved manual choices only in presentation metadata.
+        // Mirror them to the native Inspector without baking any inherited result.
+        internal static void Prepare(GraphData graph)
+        {
+            var entries = graph.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault()?.previews;
+            if (entries == null) return;
+            foreach (var entry in entries)
+                if (entry != null && !string.IsNullOrEmpty(entry.nodeId) && entry.nodeId != FinalId &&
+                    graph.GetNodeFromId(entry.nodeId) is { } node)
+                    node.m_PreviewMode = entry.settings.NativeMode;
+        }
+
+        internal static void InspectorChanged(AbstractMaterialNode node)
+        {
+            var entry = node.owner.GetNodes<WhimShaderNodePresentationMetadata>().FirstOrDefault()?.previews?
+                .FirstOrDefault(p => p != null && p.nodeId == node.objectId);
+            if (entry != null && entry.settings.NativeMode != node.m_PreviewMode)
+                entry.settings.mode = WhimShaderNodePreviewSettings.FromNative(node.m_PreviewMode);
         }
 
         internal static void Write(AbstractMaterialNode node, WhimShaderNodePreviewSettings settings)
@@ -104,6 +184,7 @@ namespace DCFApixels.WhimShader
         {
             if (graph?.owner == null) return;
             graph.owner.RegisterCompleteObjectUndo("Change Node Preview Presentation");
+            if (id != FinalId && graph.GetNodeFromId(id) is { } node) node.m_PreviewMode = settings.NativeMode;
             var metadata = GetOrCreate(graph);
             metadata.previews ??= new();
             metadata.previews.RemoveAll(item => item == null || string.IsNullOrEmpty(item.nodeId) || item.nodeId != FinalId && graph.GetNodeFromId(item.nodeId) == null);

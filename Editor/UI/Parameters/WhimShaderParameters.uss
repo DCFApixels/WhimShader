@@ -54,7 +54,6 @@
 .whimshader-parameter-drop--before { border-top-width: 2px; border-top-color: var(--unity-colors-highlight-background); }
 .whimshader-parameter-drop--after { border-bottom-width: 2px; border-bottom-color: var(--unity-colors-highlight-background); }
 .whimshader-parameter-native-settings { min-width: 0; }
-.whimshader-selected-node-inspector { min-width: 0; margin-top: 4px; }
 
 .whimshader-parameter-node-hover #selection-border {
     background-color: rgba(68, 192, 255, 0.4);

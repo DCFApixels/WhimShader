@@ -16,6 +16,7 @@ namespace DCFApixels.WhimShader
         internal static void Prepare(GraphData graph)
         {
             WhimGeometryStack.Migrate(graph);
+            WhimShaderNodePresentationMetadata.Prepare(graph);
             foreach (var node in graph.GetNodes<RoundedPolygonNode>()) Prepare(node);
         }
 

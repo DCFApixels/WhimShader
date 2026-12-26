@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Shader Settings** and **Node Settings** share the panel above the final preview, with **Shader Settings** open by default. The detachable **Node Settings** tab follows the selection and shows Shader Graph's own controls for Precision, Preview and node-specific settings. Material defaults stay in **Inspector** and native graph options are under **Shader Settings → Graph Settings**.
+- Node previews now inherit Image or 3D from connected inputs, including collapsed branches, selected Reroute inputs and Forward overrides on Pass Switch. Use **A** to restore automatic selection. Manual choices and the final preview stay independent. On-demand PNG previews use the same rule.
+
 - Choose a **Mesh** in the final preview's **3D → ⋮** menu. The graph remembers the mesh for all 3D previews. Clearing the field restores the sphere. Switching meshes reuses compiled preview shaders.
 - **Stage** in the same menu shows generated faces before deformation, vertex results with interpolated normals or the final shaded surface. Stage selection stays local to the window and works with Forward, individual custom passes and Combined.
 - The final 3D preview leaves extra room around the default sphere when Geometry is enabled, so the outer petals of Lumen Bloom fit in the frame.

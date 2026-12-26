@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
+using UnityEditor.UIElements;
 using UnityEngine;
+using UnityEngine.UIElements;
+using Mode = DCFApixels.WhimShader.WhimShaderPreviewMode;
 
 namespace DCFApixels.WhimShader
 {
@@ -24,7 +28,7 @@ namespace DCFApixels.WhimShader
                 var state = node.drawState;
                 state.position = new Rect(x, -400, 0, 0);
                 node.drawState = state;
-                graph.AddNode(node);
+                graph.AddNode(node, usePreviewPref: false);
             }
             still.previewExpanded = wave.previewExpanded = true;
             Put(still, -780);
@@ -166,6 +170,55 @@ namespace DCFApixels.WhimShader
             Tick(110);
             Verify(!entries.ContainsKey(wave) && !active.Contains(b) && !animated.Contains(b) &&
                 !work.Contains(b) && !geometryChanges.Contains(b) && b.visibleIndex < 0, "deleted preview released");
+            var normal = new NormalVectorNode { previewExpanded = false };
+            var sink = new SineNode { previewExpanded = false };
+            graph.AddNode(normal, usePreviewPref: false);
+            graph.AddNode(sink, usePreviewPref: false);
+            graph.Connect(still.GetOutputSlots<MaterialSlot>().Single().slotReference, sink.GetSlotReference(0));
+            graph.ValidateGraph();
+            await layout();
+            var controls = a.context.View.Q<WhimShaderPreviewControls>();
+            var inherit = controls.Q<ToolbarToggle>("node-preview-inherit");
+            Verify(inherit.value && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat,
+                "unconnected Inherit uses Image");
+            var wire = graph.Connect(normal.GetOutputSlots<MaterialSlot>().First().slotReference,
+                still.GetInputSlots<MaterialSlot>().First().slotReference);
+            graph.ValidateGraph();
+            await layout();
+            Verify(wire != null && !normal.previewExpanded && !sink.previewExpanded, "collapsed endpoints");
+            Verify(inherit.value && inherit.tooltip.Contains("3D") && EffectiveMode(still) == Mode.ThreeD, "Inherit toolbar shows 3D");
+            Verify(EffectiveMode(sink) == Mode.ThreeD, "inherit 3D through collapsed branch");
+            int builds = DependencyBuilds;
+            Complete(a);
+            Complete(entries[sink]);
+            controls.Q<ToolbarToggle>("node-preview-image").value = true;
+            await layout();
+            Verify(still.m_PreviewMode == PreviewMode.Preview2D && !inherit.value &&
+                EffectiveMode(sink) == Mode.Flat && !a.codeDirty && !entries[sink].codeDirty && DependencyBuilds == builds,
+                "Image override updates downstream without rebuilding shaders or dependencies");
+            inherit.value = true;
+            await layout();
+            Verify(still.m_PreviewMode == PreviewMode.Inherit && EffectiveMode(sink) == Mode.ThreeD, "resume Inherit");
+            controls.Q<ToolbarToggle>("node-preview-height").value = true;
+            await layout();
+            var output = controls.Q<DropdownField>("preview-output");
+            var settings = controls.Q<ToolbarButton>("node-preview-height-settings");
+            Verify(EffectiveMode(still) == Mode.Height && EffectiveMode(sink) == Mode.Flat,
+                "Height stays local");
+            Verify(output.worldBound.width >= 24 && output.worldBound.xMin >= settings.worldBound.xMax - 1 &&
+                output.worldBound.xMax <= controls.worldBound.xMax + 1, "mode buttons leave space for output");
+            still.m_PreviewMode = PreviewMode.Preview3D;
+            still.Dirty(ModificationScope.Graph);
+            await layout();
+            Verify(controls.Q<ToolbarToggle>("node-preview-3d").value && EffectiveMode(sink) == Mode.ThreeD &&
+                WhimShaderNodePresentationMetadata.Read(still).mode == Mode.ThreeD, "native Inspector sync");
+            inherit.value = true;
+            await layout();
+            graph.RemoveEdge(wire);
+            graph.ValidateGraph();
+            await layout();
+            Verify(inherit.value && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat &&
+                WhimShaderNodePresentationMetadata.Read(still).mode == Mode.Inherit, "disconnect restores Image without pinning it");
             Verify(RawRenderCount == 0 && DisplayRenderCount == 0 && ShaderBuildCount == 0 && OwnedTextureCount == 0,
                 "no preview GPU work");
             return new { passed = true, checks, unchangedTicks = 80, boundsChecks, priorityPasses, timerScans };

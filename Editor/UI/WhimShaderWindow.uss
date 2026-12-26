@@ -394,6 +394,23 @@
 .whimshader-node-preview-controls > .unity-toolbar-toggle,
 .whimshader-node-preview-controls > .unity-toolbar-button {
     flex-shrink: 0;
+    width: 18px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    justify-content: center;
+}
+.whimshader-node-preview-controls > #node-preview-3d {
+    width: 22px;
+}
+.whimshader-node-preview-controls > .unity-toolbar-toggle > .unity-toggle__input {
+    margin: 0;
+    padding: 0;
+    justify-content: center;
+}
+.whimshader-node-preview-controls .unity-toggle__text {
+    margin: 0;
+    padding: 0;
 }
 .whimshader-node-preview-controls > .whimshader-shader-graph-preview-output {
     position: relative;
@@ -784,10 +801,27 @@
 }
 /* SG 17.7 Styles/PropertyRow.uss supplies a 92px label width but a 184px
    minimum for its full Inspector. Use the native width in the narrow dock. */
+.whimshader-node-settings PropertyRow > #container > #label,
 .whimshader-urp-settings PropertyRow > #container > #label {
     min-width: 0;
     flex-basis: auto;
     flex-grow: 0;
+}
+.whimshader-node-settings {
+    flex-grow: 1;
+    min-width: 0;
+    min-height: 0;
+}
+/* SG 17.7 Styles/InspectorView.uss uses this inset for its Node Settings content. */
+.whimshader-node-settings #NodeSettingsContainer {
+    padding: 4px 6px 4px 3px;
+    min-width: 0;
+}
+.whimshader-node-settings #node-settings-empty {
+    white-space: normal;
+    -unity-text-align: middle-center;
+    padding: 6px;
+    opacity: 0.7;
 }
 .whimshader-shader-graph-tool-panel {
     --whimshader-panel-tab-background: var(--unity-colors-default-background);

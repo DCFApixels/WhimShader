@@ -106,7 +106,7 @@ The planner comes from WhimTex: port-order sweeps, bounded crossing reduction an
 {"op":"preview","path":"Assets/Example.whimshader","node":"noise","output":"Out","size":256,"mode":"Image","channel":"RGBA","time":0}
 ```
 
-Or call `whimshader_preview --path Assets/Example.whimshader --node noise`. Pass an alias, short `#ID` or full node ID from inspection. `output` accepts a port name or numeric ID. Omit output/mode/channel to use the node's saved preview selection. Modes are `Image`, `Height`, `3D`; channels are `RGBA`, `RGB`, `R`, `G`, `B`, `A`. Size is 32–1024 square pixels (default 256); time is explicit seconds (default 0).
+Or call `whimshader_preview --path Assets/Example.whimshader --node noise`. Pass an alias, short `#ID` or full node ID from inspection. `output` accepts a port name or numeric ID. Omit output/mode/channel to use the node's saved preview selection. Modes are `Inherit`, `Image`, `Height` and `3D`. Inherit follows Shader Graph's preview preferences and connected inputs. The response gives the resolved mode. Channels are `RGBA`, `RGB`, `R`, `G`, `B` and `A`. Size is 32–1024 square pixels (default 256). Time is explicit seconds (default 0).
 
 Open the returned absolute `imagePath` with the agent's image viewer. PNGs are temporary files under `Temp/WhimShader/Previews`, not imported assets; they disappear when that folder is cleaned. A response also identifies the graph revision, node and output. RGBA PNGs preserve alpha; choose RGB for an opaque color view.
 

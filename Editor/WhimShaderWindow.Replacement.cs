@@ -247,6 +247,7 @@ namespace DCFApixels.WhimShader
             var entry = metadata.previews?.FirstOrDefault(p => p?.nodeId == previous.objectId);
             if (entry == null) return;
             entry.nodeId = next.objectId;
+            next.m_PreviewMode = entry.settings.NativeMode;
             entry.settings.outputSlotId = outputs.TryGetValue(entry.settings.outputSlotId, out int id)
                 ? id : WhimShaderNodePresentation.PreviewSlots(next).FirstOrDefault()?.id ?? 0;
         }

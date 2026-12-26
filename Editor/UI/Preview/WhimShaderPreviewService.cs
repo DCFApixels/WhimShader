@@ -32,6 +32,7 @@ namespace DCFApixels.WhimShader
         readonly WhimPreviewRenderer renderer = new();
         readonly WhimShaderPreviewProperties properties = new();
         readonly Dictionary<AbstractMaterialNode, Entry> entries = new();
+        readonly WhimShaderPreviewModes previewModes = new();
         readonly HashSet<AbstractMaterialNode> watched = new();
         readonly HashSet<AbstractMaterialNode> affected = new();
         // Reconnects, dynamic port changes and newly attached views can all
@@ -87,6 +88,8 @@ namespace DCFApixels.WhimShader
 
         internal void SetNodeSettings(AbstractMaterialNode node, WhimShaderNodePreviewSettings settings)
             => presentation.SetPreviewSettings(node, settings);
+        internal WhimShaderPreviewMode EffectiveMode(AbstractMaterialNode node) => node == null ? final.settings.mode :
+            entries.TryGetValue(node, out var entry) ? entry.settings.mode : previewModes.Resolve(node);
         internal void SetFinalPreviewSettings(WhimShaderNodePreviewSettings settings) => SetFinalSettings(settings);
         internal void SetEdgeConnectorListener(IEdgeConnectorListener listener) => presentation.SetEdgeConnectorListener(listener);
 
@@ -279,6 +282,7 @@ namespace DCFApixels.WhimShader
             void Forget(AbstractMaterialNode node)
             {
                 if (!watched.Remove(node)) return;
+                previewModes.Clear();
                 directNodes.Remove(node);
                 if (node is WhimShaderRerouteNode sw) reroutes.Remove(sw);
                 if (node is WhimShaderPassSwitchNode ps) passSwitches.Remove(ps);
@@ -307,6 +311,7 @@ namespace DCFApixels.WhimShader
         {
             if (!ReferenceEquals(final.node, graph.outputNode))
             { final.node = graph.outputNode; final.Invalidate(true); topologyDirty = settingsDirty = true; }
+            if (settingsDirty || topologyDirty || dirtyDependencies.Count != 0) previewModes.Clear();
             if (settingsDirty) RefreshSettings();
             if (topologyDirty)
             {
@@ -436,6 +441,13 @@ namespace DCFApixels.WhimShader
         {
             if (disposed) return;
             if (node is WhimShaderNodePresentationMetadata) { HasPresentationChanges = settingsDirty = true; return; }
+            if (scope == ModificationScope.Graph && entries.TryGetValue(node, out var preview) &&
+                preview.context.Settings.NativeMode != node.m_PreviewMode)
+            {
+                WhimShaderNodePresentationMetadata.InspectorChanged(node);
+                HasPresentationChanges = settingsDirty = true;
+                return;
+            }
             if (entries.TryGetValue(node, out var local) && (scope == ModificationScope.Layout || local.expanded != node.previewExpanded))
             {
                 geometryChanges.Add(local);
@@ -489,7 +501,7 @@ namespace DCFApixels.WhimShader
                 AddNode(context);
                 entry = entries[node];
             }
-            entry.SetSettings(settings);
+            entry.SetNodeSettings(settings);
         }
 
         void AddNode(WhimShaderNodePreviewContext context)
@@ -503,7 +515,7 @@ namespace DCFApixels.WhimShader
             var entry = new Entry(this, context.Node, false, context.Surface, context.DisplayImage, context);
             entries[context.Node] = entry;
             entry.WatchGeometry();
-            entry.SetSettings(WhimShaderNodePresentationMetadata.Read(context.Node));
+            entry.SetNodeSettings(context.Settings);
             dirtyDependencies.Add(entry);
         }
 
@@ -540,12 +552,14 @@ namespace DCFApixels.WhimShader
             final.SetSettings(state);
             finalPanel.SetState(final.settings, finalSlots);
             SelectStage(passPreview.stage);
-            foreach (var entry in entries.Values) entry.SetSettings(WhimShaderNodePresentationMetadata.Read(entry.node));
+            foreach (var entry in entries.Values) entry.SetNodeSettings(WhimShaderNodePresentationMetadata.Read(entry.node));
         }
 
         void BuildDependencies(Entry entry)
         {
             DependencyBuilds++;
+            if (!entry.isFinal && entry.context.Settings.mode == WhimShaderPreviewMode.Inherit)
+                entry.SetNodeSettings(entry.context.Settings);
             var dependencies = entry.dependencies;
             dependencies.Clear();
             // Use the same implicit custom-interpolator links as native compilation.
@@ -965,6 +979,7 @@ namespace DCFApixels.WhimShader
             }
             foreach (var entry in entries.Values) entry.Dispose();
             ClearQueue();
+            previewModes.Clear();
             entries.Clear(); final?.Dispose();
             while (spareTargets.Count != 0)
             {
@@ -1023,6 +1038,16 @@ namespace DCFApixels.WhimShader
                         if (element.resolvedStyle.display == DisplayStyle.None) return false;
                     return true;
                 }
+            }
+
+            internal void SetNodeSettings(WhimShaderNodePreviewSettings value)
+            {
+                context.Settings = value;
+                var requested = value.mode;
+                if (requested == WhimShaderPreviewMode.Inherit)
+                    value.mode = owner.previewModes.Resolve(node);
+                context.View?.SetMode(requested, value.mode);
+                SetSettings(value);
             }
 
             internal void SetSettings(WhimShaderNodePreviewSettings value)

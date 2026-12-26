@@ -115,7 +115,13 @@ namespace DCFApixels.WhimShader
                     var kind = node.tabs[i];
                     if (!tabsByKind.TryGetValue(kind, out var tab))
                     {
-                        tab = new Tab(kind == ShaderGraphPanelKind.ShaderSettings ? "Shader Settings" : kind.ToString()) { userData = kind }; tabsByKind.Add(kind, tab);
+                        string title = kind switch
+                        {
+                            ShaderGraphPanelKind.ShaderSettings => "Shader Settings",
+                            ShaderGraphPanelKind.NodeSettings => "Node Settings",
+                            _ => kind.ToString()
+                        };
+                        tab = new Tab(title) { userData = kind }; tabsByKind.Add(kind, tab);
                         tab.AddToClassList("whimshader-shader-graph-tab"); tab.contentContainer.AddToClassList("whimshader-shader-graph-panel-content");
                         tab.tabHeader.AddToClassList("whimshader-shader-graph-panel-title"); tab.Add(contents[kind]);
                         var retained = tab;

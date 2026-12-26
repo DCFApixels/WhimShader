@@ -28,7 +28,7 @@ namespace DCFApixels.WhimShader
         }
         [Serializable] sealed class PreviewResult
         {
-            public string subject, nodeId, mode, channel, heightChannel, error, details;
+            public string subject, nodeId, mode, effectiveMode, channel, heightChannel, error, details;
             public int outputSlotId, channelMask;
             public float heightScale;
             public bool pending, ownsShader, binding, visible, renderRequired, heightTexture, highlightOutOfRange;
@@ -121,12 +121,15 @@ namespace DCFApixels.WhimShader
         public static string Step(string mode, string channel, int outputSlotId = 4, string subject = "all")
         {
             var window = RequireFixture();
-            if (!Enum.TryParse(mode == "3D" ? "ThreeD" : mode, true, out WhimShaderPreviewMode parsedMode) || (int)parsedMode < 0 || (int)parsedMode > 2)
-                throw new ArgumentException("Mode must be Flat, Height or 3D.", nameof(mode));
+            if (!Enum.TryParse(mode == "3D" ? "ThreeD" : mode, true, out WhimShaderPreviewMode parsedMode) ||
+                (int)parsedMode < 0 || (int)parsedMode > (int)WhimShaderPreviewMode.Inherit)
+                throw new ArgumentException("Mode must be Inherit, Flat, Height or 3D.", nameof(mode));
             if (!Enum.TryParse(channel, true, out WhimShaderPreviewChannel parsedChannel) || (int)parsedChannel < 0 || (int)parsedChannel > 4)
                 throw new ArgumentException("Channel must be RGBA, R, G, B or A.", nameof(channel));
             subject = subject.ToLowerInvariant();
             ValidateSubject(subject);
+            if (parsedMode == WhimShaderPreviewMode.Inherit && subject is "all" or "final")
+                throw new ArgumentException("Inherit applies to node previews only.", nameof(subject));
             if (subject is "all" or "combine")
             {
                 if (outputSlotId < 4 || outputSlotId > 6) throw new ArgumentOutOfRangeException(nameof(outputSlotId), "Combine output IDs: RGBA=4, RGB=5, RG=6.");
@@ -250,6 +253,7 @@ namespace DCFApixels.WhimShader
                     (node.objectId == rgbaId || node.objectId == combineId || node.objectId == nativeId);
                 string key = node?.objectId ?? "final";
                 report.previews.Add(new PreviewResult { subject = subject, nodeId = key, mode = state.mode.ToString(), channel = state.channel.ToString(),
+                    effectiveMode = service.EffectiveMode(node).ToString(),
                     channelMask = state.EffectiveMask, heightChannel = state.heightChannel.ToString(), heightScale = state.heightScale,
                     heightTexture = state.heightTexture, highlightOutOfRange = state.highlightOutOfRange,
                     outputSlotId = state.outputSlotId, pending = pending, ownsShader = owns, binding = bound, visible = visible,

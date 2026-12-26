@@ -13,7 +13,7 @@ namespace DCFApixels.WhimShader
 {
     internal sealed class WhimShaderPreviewControls : VisualElement, IDisposable
     {
-        readonly ToolbarToggle imageModeButton, heightModeButton, threeDModeButton;
+        readonly ToolbarToggle inheritModeButton, imageModeButton, heightModeButton, threeDModeButton;
         readonly ToolbarButton heightSettingsButton;
         readonly HeightPreviewSettings heightState = new();
         HeightPreviewUI.SettingsPopup heightSettings;
@@ -36,10 +36,13 @@ namespace DCFApixels.WhimShader
                 if (e.relatedTarget is not VisualElement next || !Contains(next))
                     RemoveFromClassList("whimshader-node-preview-controls--focused");
             });
+            inheritModeButton = new ToolbarToggle { name = "node-preview-inherit", text = "A", tooltip = "Inherit" };
+            inheritModeButton.AddToClassList("whimshader-layer-preview-mode");
+            inheritModeButton.RegisterValueChangedCallback(_ => SetPreviewMode(WhimShaderPreviewMode.Inherit));
             imageModeButton = HeightPreviewUI.ModeButton(false, "node-preview-image", () => SetPreviewMode(WhimShaderPreviewMode.Flat));
             heightModeButton = HeightPreviewUI.ModeButton(true, "node-preview-height", () => SetPreviewMode(WhimShaderPreviewMode.Height));
             threeDModeButton = HeightPreviewUI.ModeButton(WhimShaderPreviewMode.ThreeD, "node-preview-3d", () => SetPreviewMode(WhimShaderPreviewMode.ThreeD));
-            Add(imageModeButton); Add(heightModeButton); Add(threeDModeButton);
+            Add(inheritModeButton); Add(imageModeButton); Add(heightModeButton); Add(threeDModeButton);
             heightSettingsButton = new ToolbarButton(() =>
             {
                 heightSettings?.editorWindow?.Close();
@@ -86,12 +89,26 @@ namespace DCFApixels.WhimShader
 
         void SetPreviewMode(WhimShaderPreviewMode value)
         {
-            if (state.mode == value) return;
+            if (state.mode == value) { UpdateViewControls(); return; }
             CloseSettings(); state.mode = value; UpdateViewControls(); changed?.Invoke(state);
+        }
+
+        internal void SetMode(WhimShaderPreviewMode requested, WhimShaderPreviewMode effective)
+        {
+            if (state.mode != requested)
+            {
+                CloseSettings();
+                state.mode = requested;
+                UpdateViewControls();
+            }
+            inheritModeButton.tooltip = requested != WhimShaderPreviewMode.Inherit
+                ? "Inherit preview mode from inputs"
+                : effective == WhimShaderPreviewMode.ThreeD ? "Inherit · 3D" : "Inherit · Image";
         }
 
         void UpdateViewControls()
         {
+            inheritModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Inherit);
             imageModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Flat);
             heightModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Height);
             threeDModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.ThreeD);

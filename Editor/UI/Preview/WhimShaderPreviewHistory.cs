@@ -73,6 +73,7 @@ namespace DCFApixels.WhimShader
                 var data = JObject.Parse(node.Serialize());
                 data.Remove("m_DrawState");
                 data.Remove("m_PreviewExpanded");
+                data.Remove("m_PreviewMode");
                 data.Remove("m_Group");
                 data["active"] = node.isActive;
                 data["valid"] = node.isValid;

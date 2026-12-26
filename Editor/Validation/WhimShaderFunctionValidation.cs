@@ -47,7 +47,7 @@ namespace DCFApixels.WhimShader
                 Require(fields.Count == 2 && fields[0].parent.Children().OfType<ReorderableSlotListView>().Count() == 2,
                     "The native inspector did not create its HLSL fields and port lists.");
 
-                WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(inspector);
+                WhimShaderNodeSettings.ProtectGeneratedFunctionSettings(inspector, inspector.Q("NodeSettingsContainer"));
                 Require(fields[0].enabledSelf && fields[0].style.display != DisplayStyle.None &&
                     fields[0].parent.Children().OfType<ReorderableSlotListView>().All(ports => ports.enabledSelf),
                     "The native Custom Function fields and ports must stay editable.");
@@ -216,8 +216,9 @@ namespace DCFApixels.WhimShader
             window.PreviewService.Editor.graphView.ClearSelection(); window.PreviewService.Editor.graphView.AddToSelection(view);
             var inspector = window.PreviewService.Editor.inspectorView;
             inspector.RefreshInspectables();
-            WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(inspector);
-            var wrapper = inspector.Q<HlslFunctionView>();
+            var settings = window.rootVisualElement.Q<WhimShaderNodeSettings>();
+            settings.Sync();
+            var wrapper = settings.Q<HlslFunctionView>();
             Require(wrapper is { enabledSelf: false } && wrapper.style.display == DisplayStyle.None, "Native inspector exposes the generated wrapper for editing.");
             window.SaveChanges();
             string path = "Assets/WhimShaderValidation/Custom Function.whimshader";

@@ -24,7 +24,6 @@ namespace DCFApixels.WhimShader
         readonly ScrollView definitions = new(ScrollViewMode.Vertical);
         readonly ScrollView inspectorRoot = new(ScrollViewMode.Vertical);
         readonly VisualElement inspector = new();
-        readonly Foldout selectedNodeInspector = new() { text = "Selected Node", value = true };
         readonly Dictionary<AbstractShaderProperty, List<Action>> refreshValues = new();
         readonly Dictionary<string, WhimShaderPropertyFields.Binding> propertyBindings = new();
         readonly Dictionary<string, Foldout> propertyBlocks = new();

@@ -31,6 +31,7 @@ namespace DCFApixels.WhimShader
         ShaderGraphPanelWorkspace workspace;
         WhimShaderParametersPanel parameterPanel;
         VisualElement settingsPanel;
+        WhimShaderNodeSettings nodeSettings;
         const double ValueInterval = .016, WireInterval = .15, NativeSyncInterval = .15;
         double nextUpdate, nextEdit, nextNativeData;
         bool deferredValues;
@@ -170,6 +171,8 @@ namespace DCFApixels.WhimShader
             }
             catalogProvider?.Dispose(); catalogProvider = null; nodePalette = null;
             workspace?.Dispose(); workspace = null;
+            nodeSettings = null;
+            settingsPanel = null;
             // In SG 17.7 PreviewManager.Dispose destroys per-node render data,
             // but its master placeholder lives outside that dictionary. Only
             // reclaim our private view's unused target if it survived disposal.
@@ -257,9 +260,7 @@ namespace DCFApixels.WhimShader
                 AddColorMode(toolbar);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
                 parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit, EditUniform);
-                DockContent(editor.inspectorView);
-                parameterPanel.SetSelectedNodeInspector(editor.inspectorView);
-                var inspector = parameterPanel.Inspector;
+                nodeSettings = new WhimShaderNodeSettings(editor.inspectorView);
                 var catalog = BuildCatalog();
                 BindClipboard();
                 BindMoves();
@@ -280,8 +281,9 @@ namespace DCFApixels.WhimShader
                 {
                     [ShaderGraphPanelKind.Parameters] = parameterPanel,
                     [ShaderGraphPanelKind.Nodes] = catalog,
-                    [ShaderGraphPanelKind.Inspector] = inspector,
-                    [ShaderGraphPanelKind.ShaderSettings] = settingsPanel
+                    [ShaderGraphPanelKind.Inspector] = parameterPanel.Inspector,
+                    [ShaderGraphPanelKind.ShaderSettings] = settingsPanel,
+                    [ShaderGraphPanelKind.NodeSettings] = nodeSettings
                 }, layout, SaveWorkspace);
                 CreateCodePanel();
                 editor.viewSettings.isBlackboardVisible = false;
@@ -337,17 +339,6 @@ namespace DCFApixels.WhimShader
             Select(saved >= 0 ? saved : manager.activeIndex, false);
         }
 
-        static void DockContent(VisualElement element)
-        {
-            element.RemoveFromHierarchy();
-            element.style.position = Position.Relative;
-            element.style.left = element.style.top = element.style.right = element.style.bottom = StyleKeyword.Auto;
-            element.style.width = element.style.height = StyleKeyword.Auto;
-            element.style.minWidth = 0; element.style.minHeight = 0;
-            element.style.flexGrow = 1;
-            element.AddToClassList("whimshader-docked-native");
-        }
-
         void FrameGraph()
         {
             if (editor == null) return;
@@ -400,7 +391,9 @@ namespace DCFApixels.WhimShader
             settingsPanel.Clear();
             pendingSettings = deferHidden && HiddenTab(settingsPanel);
             if (pendingSettings) return;
-            settingsPanel.Add(WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged));
+            var settings = WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged);
+            settingsPanel.Add(settings);
+            if (settings is ScrollView) settings.Add(nodeSettings.GraphSettings);
         }
 
         void RefreshReplacedGraph(bool refreshInputs = true)
@@ -623,7 +616,6 @@ namespace DCFApixels.WhimShader
                 if (undo || Graph.addedStickyNotes.Count != 0 || Graph.removedNotes.Any()) RefreshNotes();
                 deferredValues = false;
                 nextNativeData = valueEdit ? EditorApplication.timeSinceStartup + NativeSyncInterval : 0;
-                WhimShaderParametersPanel.ProtectGeneratedFunctionSettings(editor.inspectorView);
                 if (undo) parameterPanel?.Restore();
                 else if (inputs) { nodePalette?.Invalidate(); parameterPanel?.Refresh(); }
                 if (nodes || undo || Graph.addedNodes.Any() || Graph.removedNodes.Any())
@@ -641,6 +633,7 @@ namespace DCFApixels.WhimShader
                 // nothing to reconcile, but compilation, animation and selection still need ticks.
                 editor.inspectorView.HandleGraphChanges();
             }
+            nodeSettings.Sync();
             if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
             if (previewService?.InterpolatorEdited == true) nodePalette?.Invalidate();
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();

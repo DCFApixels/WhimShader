@@ -54,6 +54,7 @@ namespace DCFApixels.WhimShader
             loading.SetUpdating(updating && expanded);
         }
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots) => controls.SetState(value, slots);
+        internal void SetMode(WhimShaderPreviewMode requested, WhimShaderPreviewMode effective) => controls.SetMode(requested, effective);
         internal void SetUpdating(bool value) { updating = value; loading.SetUpdating(updating && expanded); }
         internal void RefreshTint() { if (loading.IsUpdating) Image.tintColor = new Color(.62f, .62f, .62f, 1); }
         public void Dispose() { controls.Dispose(); loading.SetUpdating(false); }

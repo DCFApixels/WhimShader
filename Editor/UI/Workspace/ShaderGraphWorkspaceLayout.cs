@@ -5,7 +5,7 @@ using UnityEngine;
 namespace DCFApixels.WhimShader
 {
     internal enum ShaderGraphPanelGrouping { Tabs = 0, Sections = 1, SideBySide = 3 }
-    internal enum ShaderGraphPanelKind { Parameters, Nodes, Inspector, ShaderSettings }
+    internal enum ShaderGraphPanelKind { Parameters, Nodes, Inspector, ShaderSettings, NodeSettings }
 
     [Serializable]
     internal sealed class ShaderGraphPanelLayoutNode
@@ -32,6 +32,8 @@ namespace DCFApixels.WhimShader
         // Child IDs keep the serialized layout flat, avoiding recursive inline serialization.
         public List<ShaderGraphPanelLayoutNode> treeNodes = new();
         public List<ShaderGraphPanelHostLayout> hosts = new();
+        [SerializeField] bool settingsLayoutInitialized;
+        static readonly Rect SettingsBounds = new(0, 0, 300, 220);
         public ShaderGraphPanelPlacement preview = new(new Rect(0, 0, 256, 276), ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom);
 
         internal ShaderGraphPanelLayoutNode Find(string id) => treeNodes.Find(n => n != null && n.id == id);
@@ -72,6 +74,9 @@ namespace DCFApixels.WhimShader
         {
             treeNodes.Clear(); hosts.Clear();
             var kinds = new List<ShaderGraphPanelKind>(available ?? (ShaderGraphPanelKind[])Enum.GetValues(typeof(ShaderGraphPanelKind)));
+            settingsLayoutInitialized = kinds.Contains(ShaderGraphPanelKind.NodeSettings);
+            bool separateSettings = kinds.Count > 1 && kinds.Remove(ShaderGraphPanelKind.NodeSettings);
+            bool pairSettings = separateSettings && kinds.Count > 1 && kinds.Remove(ShaderGraphPanelKind.ShaderSettings);
             ShaderGraphPanelLayoutNode root;
             if (kinds.Count > 1 && kinds.Remove(ShaderGraphPanelKind.Nodes))
             {
@@ -84,6 +89,37 @@ namespace DCFApixels.WhimShader
             else root = Tabs(kinds);
             hosts.Add(new ShaderGraphPanelHostLayout { root = root.id,
                 placement = new(new Rect(0, 0, 282, 560), ShaderGraphPanelAnchor.Left | ShaderGraphPanelAnchor.Top | ShaderGraphPanelAnchor.Bottom) });
+            if (pairSettings) AddPanel(ShaderGraphPanelKind.ShaderSettings, ShaderGraphPanelKind.NodeSettings);
+            else if (separateSettings) AddPanel(ShaderGraphPanelKind.NodeSettings);
+        }
+        void AddPanel(params ShaderGraphPanelKind[] kinds)
+        {
+            // Keep SG's InspectorView width, leaving space for the final preview below.
+            var bounds = Array.IndexOf(kinds, ShaderGraphPanelKind.NodeSettings) >= 0 ? SettingsBounds : new Rect(0, 0, 320, 400);
+            hosts.Add(new ShaderGraphPanelHostLayout { root = Tabs(kinds).id,
+                placement = new(bounds, ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Top) });
+        }
+        void UpgradeSettingsLayout()
+        {
+            // Only migrate the previous default grouping once. Users can still detach either tab.
+            settingsLayoutInitialized = true;
+            if (hosts.Count != 2) return;
+            var left = hosts.Find(h => h.placement.anchor == (ShaderGraphPanelAnchor.Left | ShaderGraphPanelAnchor.Top | ShaderGraphPanelAnchor.Bottom));
+            var right = hosts.Find(h => h.placement.anchor == (ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Top));
+            if (left == null || right == null || right.placement.bounds != SettingsBounds) return;
+            var split = Find(left.root);
+            var settings = Find(right.root);
+            if (split.grouping != ShaderGraphPanelGrouping.Sections || split.children.Count != 2 ||
+                settings.tabs.Count != 1 || settings.tabs[0] != ShaderGraphPanelKind.NodeSettings) return;
+            var top = Find(split.children[0]);
+            var bottom = Find(split.children[1]);
+            if (top.tabs.Count != 3 || top.tabs[0] != ShaderGraphPanelKind.Parameters ||
+                top.tabs[1] != ShaderGraphPanelKind.Inspector || top.tabs[2] != ShaderGraphPanelKind.ShaderSettings ||
+                bottom.tabs.Count != 1 || bottom.tabs[0] != ShaderGraphPanelKind.Nodes) return;
+            top.tabs.RemoveAt(2);
+            if (top.selected == ShaderGraphPanelKind.ShaderSettings) top.selected = ShaderGraphPanelKind.Parameters;
+            settings.tabs.Insert(0, ShaderGraphPanelKind.ShaderSettings);
+            settings.selected = ShaderGraphPanelKind.ShaderSettings;
         }
         internal void Validate(IEnumerable<ShaderGraphPanelKind> available = null)
         {
@@ -132,8 +168,8 @@ namespace DCFApixels.WhimShader
             hosts.RemoveAll(h => h.root == null);
             if (hosts.Count == 0) { Reset(registered); return; }
             foreach (var kind in registered)
-                if (!panels.Contains(kind)) hosts.Add(new ShaderGraphPanelHostLayout { root = Tabs(new[] { kind }).id,
-                    placement = new(new Rect(0, 0, 320, 400), ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Top) });
+                if (!panels.Contains(kind)) AddPanel(kind);
+            if (!settingsLayoutInitialized && registered.Contains(ShaderGraphPanelKind.NodeSettings)) UpgradeSettingsLayout();
             var reachable = new HashSet<string>();
             void Keep(string id)
             { if (!reachable.Add(id)) return; var n = Find(id); if (n.IsSplit) foreach (var child in n.children) Keep(child); }
