@@ -203,12 +203,9 @@ namespace DCFApixels.WhimShader
         internal WhimShaderNodePreviewSettings GetPreviewSettings(AbstractMaterialNode node) => WhimShaderNodePresentationMetadata.Read(node);
         internal void SetPreviewSettings(AbstractMaterialNode node, WhimShaderNodePreviewSettings settings)
         {
-            bool modeChanged = node.m_PreviewMode != settings.NativeMode;
             WhimShaderNodePresentationMetadata.Write(node, settings);
             changed?.Invoke();
             if (byModel.TryGetValue(node, out var binding)) binding.RefreshPreview();
-            if (modeChanged && editor.inspectorView.selection.Any(v => v is IShaderNodeView view && view.node == node))
-                editor.inspectorView.RefreshInspectables();
         }
 
         internal IEnumerable<WhimShaderNodePreviewContext> Previews => bindings.Values.Select(binding => binding.Preview).Where(context => context != null);

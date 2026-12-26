@@ -2,6 +2,7 @@
 // MIT; see ../Workspace/LICENSE.WhimTex.md. Rendering support is owned by the preview service.
 using System;
 using UnityEditor;
+using PropertyRow = UnityEditor.ShaderGraph.Drawing.PropertyRow;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -85,6 +86,56 @@ namespace DCFApixels.WhimShader
             return icon;
         }
 
+        internal sealed class Fields : VisualElement
+        {
+            readonly EnumField channel;
+            readonly FloatField scale = new() { name = "height-scale" };
+            readonly Toggle texture = new() { name = "height-texture" };
+            readonly Toggle range = new() { name = "height-highlight-range" };
+
+            internal Fields(HeightPreviewSettings state, Action<bool> changed, bool inspector)
+            {
+                channel = new EnumField(state.heightChannel) { name = "height-channel" };
+                AddField("Height Channel", channel);
+                AddField("Height Scale", scale);
+                AddField("Texture", texture);
+                AddField("Highlight Outside 0–1", range);
+                Refresh(state);
+                channel.RegisterValueChangedCallback(e => { state.heightChannel = (HeightPreviewRenderer.Channel)e.newValue; changed(true); });
+                scale.RegisterValueChangedCallback(e =>
+                {
+                    state.heightScale = float.IsFinite(e.newValue) ? Mathf.Clamp(e.newValue, -4, 4) : .25f;
+                    scale.SetValueWithoutNotify(state.heightScale); changed(true);
+                });
+                texture.RegisterValueChangedCallback(e => { state.heightTexture = e.newValue; changed(false); });
+                range.RegisterValueChangedCallback(e => { state.highlightOutOfRange = e.newValue; changed(false); });
+
+                void AddField<T>(string label, BaseField<T> field)
+                {
+                    if (inspector)
+                    {
+                        var row = new PropertyRow(new Label(label));
+                        row.Add(field);
+                        Add(row);
+                    }
+                    else
+                    {
+                        field.label = label;
+                        field.AddToClassList(BaseField<T>.alignedFieldUssClassName);
+                        Add(field);
+                    }
+                }
+            }
+
+            internal void Refresh(HeightPreviewSettings state)
+            {
+                channel.SetValueWithoutNotify(state.heightChannel);
+                scale.SetValueWithoutNotify(state.heightScale);
+                texture.SetValueWithoutNotify(state.heightTexture);
+                range.SetValueWithoutNotify(state.highlightOutOfRange);
+            }
+        }
+
         internal sealed class SettingsPopup : PopupWindowContent
         {
             private readonly HeightPreviewSettings state;
@@ -100,22 +151,7 @@ namespace DCFApixels.WhimShader
             {
                 var root = editorWindow.rootVisualElement;
                 root.style.paddingLeft = root.style.paddingRight = root.style.paddingTop = root.style.paddingBottom = 4;
-                var channel = new EnumField("Height Channel", state.heightChannel) { name = "height-channel" };
-                var scale = new FloatField("Height Scale") { name = "height-scale", value = state.heightScale };
-                var texture = new Toggle("Texture") { name = "height-texture", value = state.heightTexture };
-                var range = new Toggle("Highlight Outside 0–1") { name = "height-highlight-range", value = state.highlightOutOfRange };
-                foreach (var field in new VisualElement[] { channel, scale, texture, range })
-                {
-                    field.AddToClassList(BaseField<float>.alignedFieldUssClassName); root.Add(field);
-                }
-                channel.RegisterValueChangedCallback(e => { state.heightChannel = (HeightPreviewRenderer.Channel)e.newValue; changed(true); });
-                scale.RegisterValueChangedCallback(e =>
-                {
-                    state.heightScale = float.IsFinite(e.newValue) ? Mathf.Clamp(e.newValue, -4, 4) : .25f;
-                    scale.SetValueWithoutNotify(state.heightScale); changed(true);
-                });
-                texture.RegisterValueChangedCallback(e => { state.heightTexture = e.newValue; changed(false); });
-                range.RegisterValueChangedCallback(e => { state.highlightOutOfRange = e.newValue; changed(false); });
+                root.Add(new Fields(state, changed, inspector: false));
             }
         }
     }

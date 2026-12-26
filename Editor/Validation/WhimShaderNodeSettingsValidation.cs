@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using FloatField = UnityEngine.UIElements.FloatField;
 
 namespace DCFApixels.WhimShader
 {
@@ -35,8 +37,14 @@ namespace DCFApixels.WhimShader
 
             var add = new AddNode { previewExpanded = true };
             var sine = new SineNode { previewExpanded = false };
+            var normal = new NormalVectorNode { previewExpanded = false };
+            var combine = new CombineNode { previewExpanded = true };
             Graph.AddNode(add, usePreviewPref: false);
             Graph.AddNode(sine, usePreviewPref: false);
+            Graph.AddNode(normal, usePreviewPref: false);
+            Graph.AddNode(combine, usePreviewPref: false);
+            Graph.Connect(add.GetOutputSlots<MaterialSlot>().Single().slotReference, sine.GetSlotReference(0));
+            var finalBefore = WhimShaderNodePresentationMetadata.ReadFinal(Graph);
             Graph.ValidateGraph();
             CreateGUI();
             await Layout();
@@ -52,7 +60,8 @@ namespace DCFApixels.WhimShader
             var hint = nodeSettings.Q("node-settings-empty");
             var a = canvas.nodes.OfType<MaterialNodeView>().Single(v => v.node == add);
             var b = canvas.nodes.OfType<MaterialNodeView>().Single(v => v.node == sine);
-            List<EnumField> Previews() => fields.Query<EnumField>().ToList().Where(f => f.value is PreviewMode).ToList();
+            var c = canvas.nodes.OfType<MaterialNodeView>().Single(v => v.node == combine);
+            List<DropdownField> Previews() => fields.Query<DropdownField>("node-settings-preview").ToList();
             canvas.ClearSelection();
             await Layout();
             Verify(tabs.activeTab == tab && tab.label == "Node Settings" && panel.Bounds.width > 0 && nodeSettings.worldBound.height > 0 &&
@@ -63,32 +72,93 @@ namespace DCFApixels.WhimShader
             canvas.AddToSelection(a);
             await Layout();
             Verify(hint.resolvedStyle.display == DisplayStyle.None && Previews().Count == 1 &&
-                fields.Query<Label>().ToList().Any(l => l.text == "Precision"), "native Preview and Precision fields");
-            Previews().Single().value = PreviewMode.Preview3D;
+                fields.Query<Label>().ToList().Any(l => l.text == "Precision") &&
+                !fields.Query<EnumField>().ToList().Any(f => f.value is PreviewMode), "one Preview field alongside native Precision");
+            var image = a.Q<ToolbarToggle>("node-preview-image");
+            var mesh = a.Q<ToolbarToggle>("node-preview-3d");
+            var height = a.Q<ToolbarToggle>("node-preview-height");
+            Verify(a.Q<WhimShaderPreviewControls>().Query<ToolbarToggle>().ToList().Count == 3 &&
+                Previews().Single().value == "Inherit" && image.value && !mesh.value, "only three mode icons, Image inherited");
+            Previews().Single().value = "3D";
             await Layout();
-            Verify(add.m_PreviewMode == PreviewMode.Preview3D && previewService.EffectiveMode(add) == WhimShaderPreviewMode.ThreeD,
-                "native preview edits update the selected node");
-            a.Q<ToolbarToggle>("node-preview-inherit").value = true;
+            Verify(add.m_PreviewMode == PreviewMode.Preview3D && mesh.value && previewService.EffectiveMode(sine) == WhimShaderPreviewMode.ThreeD,
+                "inspector updates the toolbar and collapsed downstream node");
+            mesh.value = false;
             await Layout();
-            Verify(Previews().Single().value.Equals(PreviewMode.Inherit), "inline preview edits update the drawer");
+            Verify(Previews().Single().value == "Inherit" && image.value, "click pinned 3D to restore Inherit");
+            image.value = false;
+            await Layout();
+            Verify(Previews().Single().value == "Image (2D)" && image.value, "click inherited Image to pin it");
+            var wire = Graph.Connect(normal.GetSlotReference(0), add.GetInputSlots<MaterialSlot>().First().slotReference);
+            Graph.ValidateGraph();
+            await Layout();
+            Verify(wire != null && image.value && previewService.EffectiveMode(sine) == WhimShaderPreviewMode.Flat, "pinned image survives a 3D input");
+            image.value = false;
+            await Layout();
+            Verify(mesh.value && mesh.tooltip.Contains("Inherit") && Previews().Single().value == "Inherit" &&
+                previewService.EffectiveMode(sine) == WhimShaderPreviewMode.ThreeD, "restored inheritance follows the branch");
 
             panel.Placement.bounds.width = 232;
             panel.Place();
+            Previews().Single().value = "Height";
+            await Layout();
+            Verify(height.value && previewService.EffectiveMode(add) == WhimShaderPreviewMode.Height &&
+                previewService.EffectiveMode(sine) == WhimShaderPreviewMode.Flat, "Height is local and supplies 2D downstream");
+            fields.Q<EnumField>("height-channel").value = HeightPreviewRenderer.Channel.Luminance;
+            fields.Q<FloatField>("height-scale").value = .75f;
+            fields.Q<Toggle>("height-texture").value = false;
+            fields.Q<Toggle>("height-highlight-range").value = true;
+            await Layout();
+            var relief = WhimShaderNodePresentationMetadata.Read(add);
+            Verify(relief.heightChannel == HeightPreviewRenderer.Channel.Luminance && relief.heightScale == .75f &&
+                !relief.heightTexture && relief.highlightOutOfRange, "all height controls edit the same node settings");
+            var viewport = nodeSettings.contentViewport.worldBound;
+            var inputs = new VisualElement[] { Previews().Single(), fields.Q<EnumField>("height-channel"),
+                fields.Q<FloatField>("height-scale"), fields.Q<Button>("node-settings-channel-a") };
+            Verify(inputs.All(f => f.worldBound.width > 0 && f.worldBound.xMin >= viewport.xMin - 1 &&
+                f.worldBound.xMax <= viewport.xMax + 1), "preview fields fit at minimum panel width");
+            height.value = false;
+            await Layout();
+            Verify(Previews().Single().value == "Inherit" && mesh.value &&
+                fields.Q<HeightPreviewUI.Fields>().resolvedStyle.display == DisplayStyle.None, "unpin Height and hide its options");
+            Graph.RemoveEdge(wire);
+            Graph.ValidateGraph();
+            await Layout();
+            Verify(image.value && !mesh.value && Previews().Single().value == "Inherit", "disconnect switches inherited 3D back to Image");
             canvas.ClearSelection();
             canvas.AddToSelection(b);
             await Layout();
-            Previews().Single().value = PreviewMode.Preview2D;
+            Previews().Single().value = "Image (2D)";
             await Layout();
             Verify(add.m_PreviewMode == PreviewMode.Inherit && sine.m_PreviewMode == PreviewMode.Preview2D,
                 "selection changes rebind edits to the collapsed node");
-            var viewport = nodeSettings.contentViewport.worldBound;
-            var inputs = fields.Query<EnumField>().ToList();
-            Verify(inputs.Count >= 2 && inputs.All(f => f.worldBound.width > 0 &&
-                f.worldBound.xMin >= viewport.xMin - 1 && f.worldBound.xMax <= viewport.xMax + 1),
-                "native fields fit at minimum panel width");
             canvas.AddToSelection(a);
             await Layout();
             Verify(Previews().Count == 2, "multi-selection");
+            Previews().Single(p => p.value == "Inherit").value = "Height";
+            await Layout();
+            Verify(Previews().Count(p => p.value == "Height") == 1 && height.value &&
+                fields.Q<FloatField>("height-scale").value == .75f && sine.m_PreviewMode == PreviewMode.Preview2D,
+                "selected nodes keep independent modes and saved height controls");
+            canvas.ClearSelection();
+            canvas.AddToSelection(c);
+            await Layout();
+            var output = fields.Q<DropdownField>("node-settings-output");
+            output.index = 2;
+            await Layout();
+            var inline = c.Q<DropdownField>("preview-output");
+            Verify(inline.index == 2 && WhimShaderNodePresentationMetadata.Read(combine).outputSlotId == 6,
+                "inspector maps output to slot ID");
+            inline.index = 1;
+            await Layout();
+            Verify(fields.Q<DropdownField>("node-settings-output").index == 1, "inline output updates inspector");
+            var alpha = fields.Q<Button>("node-settings-channel-a");
+            using (var submit = NavigationSubmitEvent.GetPooled()) { submit.target = alpha; alpha.SendEvent(submit); }
+            await Layout();
+            Verify(WhimShaderNodePresentationMetadata.Read(combine).EffectiveMask == 7 &&
+                !alpha.ClassListContains("whimshader-channel-button--enabled"), "channel buttons edit the selected preview mask");
+            Verify(WhimShaderNodePresentationMetadata.ReadFinal(Graph).Equals(finalBefore) &&
+                previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0, "independent final preview, no GPU work");
             canvas.ClearSelection();
             await Layout();
             Verify(fields.childCount == 0 && hint.resolvedStyle.display == DisplayStyle.Flex, "deselection clears old drawers");

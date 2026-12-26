@@ -178,25 +178,26 @@ namespace DCFApixels.WhimShader
             graph.ValidateGraph();
             await layout();
             var controls = a.context.View.Q<WhimShaderPreviewControls>();
-            var inherit = controls.Q<ToolbarToggle>("node-preview-inherit");
-            Verify(inherit.value && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat,
+            var image = controls.Q<ToolbarToggle>("node-preview-image");
+            var threeD = controls.Q<ToolbarToggle>("node-preview-3d");
+            Verify(image.value && image.tooltip.Contains("Inherit") && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat,
                 "unconnected Inherit uses Image");
             var wire = graph.Connect(normal.GetOutputSlots<MaterialSlot>().First().slotReference,
                 still.GetInputSlots<MaterialSlot>().First().slotReference);
             graph.ValidateGraph();
             await layout();
             Verify(wire != null && !normal.previewExpanded && !sink.previewExpanded, "collapsed endpoints");
-            Verify(inherit.value && inherit.tooltip.Contains("3D") && EffectiveMode(still) == Mode.ThreeD, "Inherit toolbar shows 3D");
+            Verify(threeD.value && threeD.tooltip.Contains("Inherit") && !image.value && EffectiveMode(still) == Mode.ThreeD, "Inherit toolbar shows 3D");
             Verify(EffectiveMode(sink) == Mode.ThreeD, "inherit 3D through collapsed branch");
             int builds = DependencyBuilds;
             Complete(a);
             Complete(entries[sink]);
-            controls.Q<ToolbarToggle>("node-preview-image").value = true;
+            image.value = true;
             await layout();
-            Verify(still.m_PreviewMode == PreviewMode.Preview2D && !inherit.value &&
+            Verify(still.m_PreviewMode == PreviewMode.Preview2D && image.value &&
                 EffectiveMode(sink) == Mode.Flat && !a.codeDirty && !entries[sink].codeDirty && DependencyBuilds == builds,
                 "Image override updates downstream without rebuilding shaders or dependencies");
-            inherit.value = true;
+            image.value = false;
             await layout();
             Verify(still.m_PreviewMode == PreviewMode.Inherit && EffectiveMode(sink) == Mode.ThreeD, "resume Inherit");
             controls.Q<ToolbarToggle>("node-preview-height").value = true;
@@ -212,12 +213,12 @@ namespace DCFApixels.WhimShader
             await layout();
             Verify(controls.Q<ToolbarToggle>("node-preview-3d").value && EffectiveMode(sink) == Mode.ThreeD &&
                 WhimShaderNodePresentationMetadata.Read(still).mode == Mode.ThreeD, "native Inspector sync");
-            inherit.value = true;
+            threeD.value = false;
             await layout();
             graph.RemoveEdge(wire);
             graph.ValidateGraph();
             await layout();
-            Verify(inherit.value && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat &&
+            Verify(image.value && image.tooltip.Contains("Inherit") && EffectiveMode(still) == Mode.Flat && EffectiveMode(sink) == Mode.Flat &&
                 WhimShaderNodePresentationMetadata.Read(still).mode == Mode.Inherit, "disconnect restores Image without pinning it");
             Verify(RawRenderCount == 0 && DisplayRenderCount == 0 && ShaderBuildCount == 0 && OwnedTextureCount == 0,
                 "no preview GPU work");

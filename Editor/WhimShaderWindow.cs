@@ -260,7 +260,7 @@ namespace DCFApixels.WhimShader
                 AddColorMode(toolbar);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
                 parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit, EditUniform);
-                nodeSettings = new WhimShaderNodeSettings(editor.inspectorView);
+                nodeSettings = new WhimShaderNodeSettings(editor.inspectorView, this);
                 var catalog = BuildCatalog();
                 BindClipboard();
                 BindMoves();
@@ -420,6 +420,7 @@ namespace DCFApixels.WhimShader
 
         void OnCustomPassChanged()
         {
+            if (nodeSettings != null) nodeSettings.StagesDirty = true;
             // Render states and tags belong to the final shader. Port edits already
             // notify their downstream nodes through the normal topology callbacks.
             previewService?.RefreshPasses();
@@ -591,6 +592,7 @@ namespace DCFApixels.WhimShader
             bool valueEdit = previewService?.ValuesOnly == true && !forceGraphRefresh && !edges;
             localEdit = forceGraphRefresh = false;
             bool structure = undo || PendingStructure(nodes, inputs, edges);
+            if (structure) nodeSettings.StagesDirty = true;
             bool reconcile = structure || messages.nodeMessagesChanged || editor.inspectorView.doesInspectorNeedUpdate;
             // Uniform edits already reach our own MPB via the model callbacks. While
             // dragging, batch graph view work. Never delay topology.
@@ -633,12 +635,12 @@ namespace DCFApixels.WhimShader
                 // nothing to reconcile, but compilation, animation and selection still need ticks.
                 editor.inspectorView.HandleGraphChanges();
             }
-            nodeSettings.Sync();
             if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
             if (previewService?.InterpolatorEdited == true) nodePalette?.Invalidate();
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();
             UpdatePreviews();
+            nodeSettings.Sync();
             historyTiming?.Previews();
             Graph.ClearChanges();
             UpdateCodePanel();

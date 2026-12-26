@@ -71,7 +71,7 @@ namespace DCFApixels.WhimShader
             pass.includes = includes;
         }
 
-        const int MaxVertices = 24;
+        internal const int MaxVertices = 24;
         readonly WhimPrimitive primitive;
         readonly WhimStream stream;
         readonly ShaderStringBuilder builder;
@@ -102,13 +102,16 @@ namespace DCFApixels.WhimShader
             builder?.AppendLine("#endif");
         }
 
+        internal static int Measure(WhimGeometrySlot input)
+            => new WhimGeometryProgram(input.primitive, input.stream, null, GenerationMode.ForReals)
+                .Compile(input.owner, input.id, (int)input.copies);
+
         internal static void Validate(WhimGeometrySlot input)
         {
             if (input.owner.GetInputNodeFromSlot(input.id) is not WhimCommandNode) return;
             try
             {
-                new WhimGeometryProgram(input.primitive, input.stream, null, GenerationMode.ForReals)
-                    .Compile(input.owner, input.id, (int)input.copies);
+                Measure(input);
             }
             catch (InvalidOperationException error)
             {

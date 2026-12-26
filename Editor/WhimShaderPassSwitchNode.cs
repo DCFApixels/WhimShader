@@ -40,6 +40,7 @@ namespace DCFApixels.WhimShader
             internal readonly WhimCustomPass custom;
             Choice(int flag, WhimCustomPass custom) { this.flag = flag; this.custom = custom; }
             internal string Label => custom?.name ?? StandardLabel(flag);
+            internal string Key => custom?.id ?? flag.ToString();
             static string StandardLabel(int value) => StandardChoices.First(c => c.flag == value).label;
             public static implicit operator Choice(int flag) => new(flag, null);
             public static implicit operator Choice(WhimCustomPass pass) => new(0, pass);
@@ -88,6 +89,24 @@ namespace DCFApixels.WhimShader
         [SerializeField] List<Row> rows = new();
         [SerializeField] int nextId = 2;
         [SerializeField] bool geometry;
+        [SerializeField] string previewPass;
+        internal string PreviewPass => string.IsNullOrEmpty(previewPass) ? "1" : previewPass;
+        internal int PreviewInput
+        {
+            get
+            {
+                if (PreviewPass == "1") return Selected(1);
+                if (PreviewPass == "default") return Default;
+                foreach (var choice in Choices(owner))
+                    if (choice.Key == PreviewPass) return Selected(choice);
+                return Selected(1);
+            }
+        }
+        internal void SetPreviewPass(string key)
+        {
+            previewPass = key;
+            Dirty(ModificationScope.Layout);
+        }
         internal bool Geometry => geometry;
         public override bool hasPreview => !geometry;
         internal static WhimShaderPassSwitchNode ForGeometry()
@@ -161,19 +180,52 @@ namespace DCFApixels.WhimShader
         {
             if (!rows.Contains(row) || row.Only(flag) ||
                 (For(flag) is Row assigned && assigned != row)) return;
-            if (flag.custom != null) flag.custom.followName = false;
-            row.Toggle(flag);
-            FindSlot<MaterialSlot>(row.id).displayName = row.Label(owner);
-            Changed();
+            Assign(flag, row.Has(flag) ? Default : row.id);
         }
 
         internal void Forget(WhimCustomPass pass)
         {
+            if (PreviewPass == pass.id) previewPass = null;
             var row = For(pass);
             if (row == null) return;
             if (row.Only(pass)) Remove(row);
             else Toggle(row, pass);
         }
+
+        // A pass belongs to zero or one override. Moving it must not renumber the remaining sockets.
+        internal void Assign(Choice pass, int destination)
+        {
+            var previous = For(pass);
+            var target = rows.Find(r => r.id == destination);
+            if (destination == (previous?.id ?? Default) || (destination != Default && destination != NewInput && target == null)) return;
+            if (previous != null)
+            {
+                if (previous.Only(pass))
+                {
+                    if (destination == NewInput) return;
+                    rows.Remove(previous);
+                    RemoveSlot(previous.id);
+                }
+                else
+                {
+                    previous.Toggle(pass);
+                    FindSlot<MaterialSlot>(previous.id).displayName = previous.Label(owner);
+                }
+            }
+            if (destination == NewInput)
+            {
+                AddPass(pass);
+                return;
+            }
+            if (target != null)
+            {
+                if (pass.custom != null) pass.custom.followName = false;
+                target.Toggle(pass);
+                FindSlot<MaterialSlot>(target.id).displayName = target.Label(owner);
+            }
+            Changed();
+        }
+        internal const int NewInput = -1;
 
         internal void RefreshLabels()
         {
@@ -241,7 +293,7 @@ namespace DCFApixels.WhimShader
             readonly List<(WhimShaderPassSwitchNode node, MaterialSlot[] inputs)> switches = new();
 
             internal Generation(IEnumerable<WhimShaderPassSwitchNode> nodes, WhimSurfaceSubTarget target = null,
-                WhimPassPreview preview = default, GraphData geometryGraph = null)
+                WhimPassPreview preview = default, GraphData geometryGraph = null, bool nodePreview = false)
             {
                 this.target = target;
                 this.preview = preview;
@@ -249,7 +301,7 @@ namespace DCFApixels.WhimShader
                 foreach (var node in nodes)
                     switches.Add((node, node.GetInputSlots<MaterialSlot>().ToArray()));
                 if (target != null) target.passSwitches = this;
-                else Select("UniversalForwardOnly");
+                else Select(1, nodePreview);
             }
 
             internal static Generation Begin(GraphData graph, GenerationMode mode, WhimPassPreview preview = default, bool final = false)
@@ -258,7 +310,8 @@ namespace DCFApixels.WhimShader
                 var geometry = (final || !mode.IsPreview()) && graph.GetNodes<WhimGeometryStageNode>().Any() ? graph : null;
                 if (nodes.Length == 0 && geometry == null && preview.Id == null && !preview.Inspecting) return null;
                 bool perPass = !mode.IsPreview() || preview.Id != null || geometry != null || preview.Inspecting;
-                return new Generation(nodes, perPass ? WhimCustomPass.Target(graph) : null, preview, geometry);
+                return new Generation(nodes, perPass ? WhimCustomPass.Target(graph) : null, preview, geometry,
+                    nodePreview: !final && mode.IsPreview());
             }
 
             internal void Select(string lightMode)
@@ -270,12 +323,12 @@ namespace DCFApixels.WhimShader
                 Select(flag);
             }
 
-            internal void Select(Choice flag)
+            internal void Select(Choice flag, bool nodePreview = false)
             {
                 foreach (var (node, inputs) in switches)
                 {
                     Restore(node, inputs);
-                    node.generating = node.Selected(flag);
+                    node.generating = nodePreview ? node.PreviewInput : node.Selected(flag);
                     foreach (var input in inputs)
                         if (input.id != node.generating) WhimShaderRerouteNode.ParkInput(input);
                 }

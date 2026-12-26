@@ -17,6 +17,24 @@ namespace DCFApixels.WhimShader
         [SerializeField] BlockNode.CustomInterpolationType interpolation;
         [SerializeField] int fixedWidth;
         [SerializeField] string varyingName;
+        internal int FixedWidth => fixedWidth;
+        internal string VaryingName => varyingName ?? string.Empty;
+
+        internal void SetName(string value)
+        {
+            varyingName = string.IsNullOrWhiteSpace(value) ? null : NodeUtils.ConvertToValidHLSLIdentifier(value.Trim());
+            Dirty(ModificationScope.Graph);
+        }
+
+        internal void SetWidth(int width)
+        {
+            if (width == fixedWidth || width < 0 || width > 4) return;
+            // SG AddSlot replaces by ID, keeps wires and converts the previous value via CopyValuesFrom.
+            fixedWidth = width;
+            UpdateNodeAfterDeserialization();
+            owner?.ValidateGraph();
+            Dirty(ModificationScope.Topological);
+        }
 
         [EnumControl("Interpolation")]
         public BlockNode.CustomInterpolationType Interpolation
@@ -155,7 +173,7 @@ namespace DCFApixels.WhimShader
         {
             foreach (var node in graph.GetNodes<WhimVertexToFragmentNode>().ToArray())
                 if (node.FindOutputSlot<MaterialSlot>(Output).isConnected)
-                    node.Expose("WhimVarying_" + node.objectId);
+                    node.Expose(string.IsNullOrEmpty(node.varyingName) ? "WhimVarying_" + node.objectId : node.varyingName);
         }
     }
 }

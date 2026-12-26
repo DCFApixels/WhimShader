@@ -61,7 +61,18 @@ namespace DCFApixels.WhimShader
         {
             if (entry.isFinal && (passPreview.Id != null || passPreview.Inspecting))
                 return new WhimShaderPassSwitchNode.Generation(passSwitches, WhimCustomPass.Target(graph), passPreview);
-            return passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches);
+            return passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches, nodePreview: !entry.isFinal);
+        }
+
+        internal void PreviewPassChanged(WhimShaderPassSwitchNode node)
+        {
+            foreach (var entry in entries.Values)
+                if (entry.dependencies.Contains(node) || entry.node == node)
+                {
+                    dirtyDependencies.Add(entry);
+                    entry.Invalidate(true);
+                }
+            NextDelay = 0;
         }
 
         // Traverse from the roots separately per pass. Walking every input of every

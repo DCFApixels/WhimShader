@@ -13,7 +13,7 @@ namespace DCFApixels.WhimShader
 {
     internal sealed class WhimShaderPreviewControls : VisualElement, IDisposable
     {
-        readonly ToolbarToggle inheritModeButton, imageModeButton, heightModeButton, threeDModeButton;
+        readonly ToolbarToggle imageModeButton, heightModeButton, threeDModeButton;
         readonly ToolbarButton heightSettingsButton;
         readonly HeightPreviewSettings heightState = new();
         HeightPreviewUI.SettingsPopup heightSettings;
@@ -23,6 +23,13 @@ namespace DCFApixels.WhimShader
         readonly HashSet<DropdownField> openMenus = new();
         VisualElement surface;
         WhimShaderNodePreviewSettings state;
+        internal WhimShaderNodePreviewSettings State => state;
+        internal WhimShaderPreviewMode EffectiveMode { get; private set; }
+        internal IReadOnlyList<int> OutputIds => outputIds;
+        internal IReadOnlyList<string> OutputLabels => output.choices;
+        internal event Action StateChanged;
+
+        internal void Apply(WhimShaderNodePreviewSettings value) => changed?.Invoke(value);
 
         internal WhimShaderPreviewControls(Action<WhimShaderNodePreviewSettings> changed, bool hoverOnly = true)
         {
@@ -36,13 +43,10 @@ namespace DCFApixels.WhimShader
                 if (e.relatedTarget is not VisualElement next || !Contains(next))
                     RemoveFromClassList("whimshader-node-preview-controls--focused");
             });
-            inheritModeButton = new ToolbarToggle { name = "node-preview-inherit", text = "A", tooltip = "Inherit" };
-            inheritModeButton.AddToClassList("whimshader-layer-preview-mode");
-            inheritModeButton.RegisterValueChangedCallback(_ => SetPreviewMode(WhimShaderPreviewMode.Inherit));
             imageModeButton = HeightPreviewUI.ModeButton(false, "node-preview-image", () => SetPreviewMode(WhimShaderPreviewMode.Flat));
             heightModeButton = HeightPreviewUI.ModeButton(true, "node-preview-height", () => SetPreviewMode(WhimShaderPreviewMode.Height));
             threeDModeButton = HeightPreviewUI.ModeButton(WhimShaderPreviewMode.ThreeD, "node-preview-3d", () => SetPreviewMode(WhimShaderPreviewMode.ThreeD));
-            Add(inheritModeButton); Add(imageModeButton); Add(heightModeButton); Add(threeDModeButton);
+            Add(imageModeButton); Add(heightModeButton); Add(threeDModeButton);
             heightSettingsButton = new ToolbarButton(() =>
             {
                 heightSettings?.editorWindow?.Close();
@@ -89,29 +93,34 @@ namespace DCFApixels.WhimShader
 
         void SetPreviewMode(WhimShaderPreviewMode value)
         {
-            if (state.mode == value) { UpdateViewControls(); return; }
-            CloseSettings(); state.mode = value; UpdateViewControls(); changed?.Invoke(state);
+            // Clicking an inherited icon pins it. Clicking a pinned icon restores inheritance.
+            var next = state;
+            next.mode = state.mode == value ? WhimShaderPreviewMode.Inherit : value;
+            Apply(next);
         }
 
         internal void SetMode(WhimShaderPreviewMode requested, WhimShaderPreviewMode effective)
         {
-            if (state.mode != requested)
-            {
-                CloseSettings();
-                state.mode = requested;
-                UpdateViewControls();
-            }
-            inheritModeButton.tooltip = requested != WhimShaderPreviewMode.Inherit
-                ? "Inherit preview mode from inputs"
-                : effective == WhimShaderPreviewMode.ThreeD ? "Inherit · 3D" : "Inherit · Image";
+            if (state.mode == requested && EffectiveMode == effective) return;
+            if (state.mode != requested) CloseSettings();
+            state.mode = requested;
+            EffectiveMode = effective;
+            UpdateViewControls();
+            StateChanged?.Invoke();
         }
 
         void UpdateViewControls()
         {
-            inheritModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Inherit);
-            imageModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Flat);
+            bool inherit = state.mode == WhimShaderPreviewMode.Inherit;
+            imageModeButton.SetValueWithoutNotify(EffectiveMode == WhimShaderPreviewMode.Flat);
             heightModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.Height);
-            threeDModeButton.SetValueWithoutNotify(state.mode == WhimShaderPreviewMode.ThreeD);
+            threeDModeButton.SetValueWithoutNotify(EffectiveMode == WhimShaderPreviewMode.ThreeD);
+            imageModeButton.tooltip = !imageModeButton.value ? "Image" :
+                inherit ? "Inherit · Image (click to pin)" : "Image (click to inherit)";
+            threeDModeButton.tooltip = !threeDModeButton.value ? "3D" :
+                inherit ? "Inherit · 3D (click to pin)" : "3D (click to inherit)";
+            if (heightModeButton.enabledSelf)
+                heightModeButton.tooltip = heightModeButton.value ? "Height (click to inherit)" : "Height";
             heightSettingsButton.EnableInClassList("whimshader-hidden", state.mode != WhimShaderPreviewMode.Height);
             surface?.EnableInClassList("whimshader-node-preview--height", state.mode == WhimShaderPreviewMode.Height);
         }
@@ -188,6 +197,8 @@ namespace DCFApixels.WhimShader
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots = null)
         {
             if (state.mode != value.mode) CloseSettings();
+            if (value.mode != WhimShaderPreviewMode.Inherit) EffectiveMode = value.mode;
+            else if (state.mode != value.mode) EffectiveMode = WhimShaderPreviewMode.Flat;
             state = value; heightState.Read(value); UpdateViewControls();
             string channelText = value.EffectiveMask switch { 15 => "RGBA", 1 => "R", 2 => "G", 4 => "B", 8 => "A", _ => "Custom" };
             var current = slots?.ToList() ?? new List<MaterialSlot>();
@@ -203,8 +214,9 @@ namespace DCFApixels.WhimShader
             output.SetValueWithoutNotify(labels.Count > 1 ? labels[selected] : channelText);
             output.tooltip = "Preview output / channel: " + channelText;
             output.EnableInClassList("whimshader-hidden", labels.Count == 0);
+            StateChanged?.Invoke();
         }
 
-        public void Dispose() => CloseSettings();
+        public void Dispose() { StateChanged = null; CloseSettings(); }
     }
 }

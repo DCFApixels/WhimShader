@@ -817,6 +817,18 @@
     padding: 4px 6px 4px 3px;
     min-width: 0;
 }
+.whimshader-node-settings .whimshader-layer-preview-channels {
+    margin-left: 0;
+}
+.whimshader-node-settings .unity-button.whimshader-channel-button.whimshader-layer-preview-channel {
+    min-width: 0;
+    flex-shrink: 1;
+}
+.whimshader-node-settings .unity-base-field,
+.whimshader-node-settings .unity-base-field__input {
+    min-width: 0;
+    flex-shrink: 1;
+}
 .whimshader-node-settings #node-settings-empty {
     white-space: normal;
     -unity-text-align: middle-center;

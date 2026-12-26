@@ -79,7 +79,7 @@ namespace DCFApixels.WhimShader
             int? selected = node switch
             {
                 WhimShaderRerouteNode route => route.Selected,
-                WhimShaderPassSwitchNode pass => pass.Selected(WhimShaderPassSwitchNode.Flag("UniversalForwardOnly")),
+                WhimShaderPassSwitchNode pass => pass.PreviewInput,
                 _ => null
             };
             int start = edges.Count;

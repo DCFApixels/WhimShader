@@ -194,14 +194,7 @@ namespace DCFApixels.WhimShader
                     menu.AddItem(new GUIContent(path + "/" + ObjectNames.NicifyVariableName(value.ToString())),
                         current.Equals(value), () =>
                         {
-                            if (Graph != graph || graph.GetNodeFromId(input.owner.objectId) != input.owner ||
-                                input.owner.FindInputSlot<WhimGeometrySlot>(input.id) != input || current.Equals(value)) return;
-                            EditGraphStructure("Change Geometry " + path, () =>
-                            {
-                                write(value);
-                                input.owner.Dirty(ModificationScope.Graph);
-                                graph.ValidateGraph();
-                            });
+                            if (Graph == graph && !current.Equals(value)) EditGeometry(input, path, () => write(value));
                         });
             }
             if (input.owner.GetInputNodeFromSlot(input.id) is WhimShaderPassSwitchNode)
@@ -228,19 +221,36 @@ namespace DCFApixels.WhimShader
         {
             if (!Editable || Graph.isSubGraph) return;
             if (node is WhimVertexToFragmentNode inline)
-                menu.InsertAction(0, "Expose in Vertex", _ =>
-                {
-                    if (Graph?.GetNodeFromId(node.objectId) != node) return;
-                    vertexFolded = false;
-                    EditGraphStructure("Expose in Vertex", () => inline.Expose());
-                });
+                menu.InsertAction(0, "Expose in Vertex", _ => ExposeInterpolator(inline));
             var block = node is CustomInterpolatorNode reader ? reader.e_targetBlockNode : node as BlockNode;
             if (block?.isCustomBlock == true)
-                menu.InsertAction(0, "Inline Interpolator", _ =>
-                {
-                    if (Graph?.GetNodeFromId(block.objectId) == block)
-                        EditGraphStructure("Inline Interpolator", () => WhimVertexToFragmentNode.Inline(block, node as CustomInterpolatorNode));
-                });
+                menu.InsertAction(0, "Inline Interpolator", _ => InlineInterpolator(block, node as CustomInterpolatorNode));
+        }
+
+        void EditGeometry(WhimGeometrySlot input, string label, Action edit)
+        {
+            if (!Editable || input?.owner is not { } node || Graph.GetNodeFromId(node.objectId) != node ||
+                node.FindInputSlot<WhimGeometrySlot>(input.id) != input || node.GetInputNodeFromSlot(input.id) is WhimShaderPassSwitchNode) return;
+            EditGraphStructure("Change Geometry " + label, () =>
+            {
+                edit();
+                node.Dirty(ModificationScope.Graph);
+                nodeSettings.StagesDirty = true;
+                Graph.ValidateGraph();
+            });
+        }
+
+        void ExposeInterpolator(WhimVertexToFragmentNode inline)
+        {
+            if (!Editable || Graph.GetNodeFromId(inline.objectId) != inline) return;
+            vertexFolded = false;
+            EditGraphStructure("Expose in Vertex", () => inline.Expose());
+        }
+
+        void InlineInterpolator(BlockNode block, CustomInterpolatorNode reader)
+        {
+            if (Editable && Graph.GetNodeFromId(block.objectId) == block)
+                EditGraphStructure("Inline Interpolator", () => WhimVertexToFragmentNode.Inline(block, reader));
         }
     }
 }

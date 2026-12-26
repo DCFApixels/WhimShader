@@ -12,6 +12,37 @@ using UnityEngine.UIElements;
 
 namespace DCFApixels.WhimShader
 {
+    internal sealed class WhimShaderPreviewChannels : VisualElement
+    {
+        readonly Button[] buttons = new Button[4];
+        int mask;
+
+        internal WhimShaderPreviewChannels(string prefix, Action<int> toggle)
+        {
+            name = prefix + "-channels";
+            AddToClassList("whimshader-layer-preview-channels");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int bit = 1 << i;
+                string label = "RGBA"[i].ToString();
+                var button = new Button(() => toggle(bit))
+                { name = prefix + "-channel-" + label.ToLowerInvariant(), text = label };
+                button.AddToClassList("whimshader-channel-button");
+                button.AddToClassList("whimshader-layer-preview-channel");
+                buttons[i] = button;
+                Add(button);
+            }
+            this.AddManipulator(new ChannelDragManipulator(buttons, () => mask, toggle));
+        }
+
+        internal void SetMask(int value)
+        {
+            mask = value;
+            for (int i = 0; i < buttons.Length; i++)
+                buttons[i].EnableInClassList("whimshader-channel-button--enabled", (mask & (1 << i)) != 0);
+        }
+    }
+
     internal sealed class WhimShaderFinalPreviewPanel : ShaderGraphFloatingPanel, IDisposable
     {
         internal readonly Image Image;
@@ -21,7 +52,7 @@ namespace DCFApixels.WhimShader
         readonly PreviewLoadingIndicator loading;
         readonly Action savePlacement;
         readonly Action<WhimShaderNodePreviewSettings> changed;
-        readonly Button[] channelButtons = new Button[4];
+        readonly WhimShaderPreviewChannels channels;
         readonly ToolbarToggle imageModeButton, heightModeButton, meshModeButton;
         readonly ToolbarButton heightSettingsButton;
         readonly ToolbarButton meshSettingsButton;
@@ -84,19 +115,7 @@ namespace DCFApixels.WhimShader
                 });
                 HeaderControls.Add(output);
             }
-            var channels = new VisualElement { name = "layer-preview-channels" };
-            channels.AddToClassList("whimshader-layer-preview-channels");
-            string[] labels = { "R", "G", "B", "A" };
-            for (int i = 0; i < labels.Length; i++)
-            {
-                int bit = 1 << i;
-                var button = new Button(() => ToggleChannel(bit))
-                { name = "layer-preview-channel-" + labels[i].ToLowerInvariant(), text = labels[i] };
-                button.AddToClassList("whimshader-channel-button");
-                button.AddToClassList("whimshader-layer-preview-channel");
-                channelButtons[i] = button; channels.Add(button);
-            }
-            channels.AddManipulator(new ChannelDragManipulator(channelButtons, () => state.EffectiveMask, ToggleChannel));
+            channels = new WhimShaderPreviewChannels("layer-preview", ToggleChannel);
             HeaderControls.Add(channels); header.Add(HeaderControls); content.Add(header);
             mesh.RegisterValueChangedCallback(evt => MeshChanged?.Invoke(evt.newValue as Mesh));
             meshSettings.Add(mesh);
@@ -216,8 +235,7 @@ namespace DCFApixels.WhimShader
             bool threeD = state.mode == WhimShaderPreviewMode.ThreeD;
             meshSettingsButton.style.display = threeD ? DisplayStyle.Flex : DisplayStyle.None;
             meshSettings.style.display = threeD && showMeshSettings ? DisplayStyle.Flex : DisplayStyle.None;
-            for (int i = 0; i < channelButtons.Length; i++)
-                channelButtons[i].EnableInClassList("whimshader-channel-button--enabled", (state.EffectiveMask & (1 << i)) != 0);
+            channels.SetMask(state.EffectiveMask);
         }
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots)
         {
