@@ -85,6 +85,13 @@ namespace DCFApixels.WhimShader
             T Field<T>(string id) where T : VisualElement => nodeSettings.Q<T>(id) ??
                 throw new InvalidOperationException("Missing " + id + " after " + string.Join(", ", checks));
             DropdownField Choice(string name) => Field<DropdownField>(name);
+            string Info(string name) => Field<Label>("node-info-" + name).text;
+            async Task Inspect(AbstractMaterialNode node)
+            {
+                await SelectNode(node);
+                Field<Foldout>("node-information").value = true;
+                await Layout();
+            }
             PassSwitch Switch() => Graph.GetNodes<PassSwitch>().Single(n => !n.Geometry);
             WhimVertexToFragmentNode Varying() => Graph.GetNodes<WhimVertexToFragmentNode>().Single();
             WhimGeometrySlot Source() => WhimGeometryStack.Block(Graph).FindInputSlot<WhimGeometrySlot>(0);
@@ -120,7 +127,9 @@ namespace DCFApixels.WhimShader
                 () => Switch().Rows.Count == 2 && Switch().Selected(4) == PassSwitch.Default,
                 () => Switch().Rows.Count == 1 && Switch().Selected(4) == shadow);
             await Layout();
-            await SelectNode(Varying());
+            await Inspect(Varying());
+            Check(Info("stage") == "Vertex, Fragment" && Info("passes") == "Forward, OutlineTest",
+                "interpolator crosses both stages only in passes reading Color");
             Field<TextField>("varying-name").value = "Surface UV";
             await Layout();
             Check(!Varying().VaryingName.Contains(" "), "sanitize interpolator name");
@@ -134,7 +143,8 @@ namespace DCFApixels.WhimShader
             await Layout();
             var source = Generated();
             Check(source.Contains("IN.SurfaceUV") && source.Contains("noperspective"), "named interpolation in ShaderLab");
-            await SelectNode(Varying());
+            await Inspect(Varying());
+            Check(Info("outputs") == "Vector2", "fixed width is resolved after Undo/Redo");
             void Submit(string name)
             {
                 var button = Field<Button>(name);
@@ -145,6 +155,12 @@ namespace DCFApixels.WhimShader
             History("Expose in Vertex", () => Submit("expose-in-vertex"), Wired,
                 () => Graph.GetNodes<CustomInterpolatorNode>().Any(n => n.e_targetBlockNode?.customName == "SurfaceUV"));
             await Layout();
+            await Inspect(Graph.GetNodes<CustomInterpolatorNode>().Single());
+            Check(Info("stage") == "Fragment" && Info("passes") == "Forward, OutlineTest",
+                "exposed reader is fragment only");
+            await Inspect(Graph.GetNodes<UVNode>().Single());
+            Check(Info("stage") == "Vertex" && Info("passes") == "Forward, OutlineTest",
+                "reader reaches the vertex source through its named block");
             await SelectNode(Graph.GetNodes<CustomInterpolatorNode>().Single());
             Submit("inline-interpolator");
             await Layout();
@@ -184,6 +200,38 @@ namespace DCFApixels.WhimShader
             var viewport = nodeSettings.contentViewport.worldBound;
             Check(nodeSettings.Query<DropdownField>().ToList().Where(f => f.worldBound.width > 0).All(f =>
                 f.worldBound.xMax <= viewport.xMax + 1 && f.worldBound.xMin >= viewport.xMin - 1), "fields fit narrow panel");
+            var activeCustom = WhimCustomPass.Target(Graph).customPasses.Single();
+            geoSwitch.AddPass(activeCustom);
+            await Layout();
+            var activeRibbon = Graph.GetNodes<WhimAddRibbonNode>().Single();
+            await Inspect(activeRibbon);
+            Check(Info("stage") == "Geometry" && Info("outputs") == "Geometry" && Info("preview") == "None" &&
+                Info("passes").Contains("OutlineTest") && !Info("passes").Contains("Shadow Caster"),
+                "empty custom geometry override inherits the default generator");
+            viewport = nodeSettings.contentViewport.worldBound;
+            Check(Field<Foldout>("node-information").Query<Label>().ToList().Where(l => l.name?.StartsWith("node-info-") == true)
+                .All(l => l.worldBound.width > 0 && l.worldBound.xMin >= viewport.xMin - 1 && l.worldBound.xMax <= viewport.xMax + 1),
+                "Information fits narrow panel");
+            geoSwitch.Assign(activeCustom, branch.id);
+            await Layout();
+            Check(!Info("passes").Contains("OutlineTest"), "moving a pass updates a selected upstream generator");
+            await Inspect(line);
+            Check(Info("stage") == "Geometry" && Info("passes") == "Shadow Caster, OutlineTest",
+                "only the passes sharing the line input use it");
+            activeCustom.Rename(WhimCustomPass.Target(Graph).customPasses, "Gold Rim");
+            geoSwitch.RefreshLabels();
+            OnCustomPassChanged();
+            await Layout();
+            Check(Info("passes") == "Shadow Caster, Gold Rim", "renamed pass refreshes without reselection");
+            var mesh = new WhimSourceMeshNode();
+            Graph.AddNode(mesh);
+            Graph.Connect(mesh.GetSlotReference(0), branch.slotReference);
+            Graph.ValidateGraph();
+            await Layout();
+            Check(Info("stage") == "Unused" && Info("passes") == "None", "disconnected generator loses usage");
+            await Inspect(mesh);
+            Check(Info("stage") == "Source Mesh (bypass)" && Info("passes") == "Shadow Caster, Gold Rim",
+                "mesh bypass does not claim a geometry shader");
             Check(previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0, "no GPU preview work");
             return new { passed = checks.Count, checks };
         }

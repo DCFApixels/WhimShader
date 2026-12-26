@@ -835,6 +835,20 @@
     padding: 6px;
     opacity: 0.7;
 }
+.whimshader-node-settings #node-information > .unity-foldout__content {
+    margin-left: 0;
+}
+.whimshader-node-settings #node-information PropertyRow Label {
+    white-space: normal;
+    -unity-text-align: upper-left;
+}
+.whimshader-node-settings #node-information PropertyRow > #container > #content {
+    -unity-font-style: normal;
+    min-width: 0;
+}
+.whimshader-node-settings #node-information PropertyRow > #container > #label {
+    justify-content: flex-start;
+}
 .whimshader-shader-graph-tool-panel {
     --whimshader-panel-tab-background: var(--unity-colors-default-background);
     --whimshader-panel-tab-hover: var(--unity-colors-tab-background);

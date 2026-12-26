@@ -9,7 +9,7 @@ using Mode = DCFApixels.WhimShader.WhimShaderPreviewMode;
 
 namespace DCFApixels.WhimShader
 {
-    internal sealed class WhimShaderNodeSettings : ScrollView
+    internal sealed partial class WhimShaderNodeSettings : ScrollView
     {
         readonly InspectorView inspector;
         readonly WhimShaderWindow window;
@@ -41,18 +41,23 @@ namespace DCFApixels.WhimShader
             Add(fields);
         }
 
-        internal void Sync()
+        internal void Sync(bool informationChanged = false)
         {
+            informationChanged |= StagesDirty;
+            if (informationChanged) passUsage = null;
             // Native drawers can rebuild even with a stable selection (Undo, port edits).
             var first = fields.childCount == 0 ? null : fields[0];
             if (first == firstDrawer)
             {
                 if (StagesDirty)
                     foreach (var refresh in stageSections) refresh();
+                if (informationChanged)
+                    foreach (var refresh in informationSections) refresh();
                 StagesDirty = false;
                 return;
             }
             stageSections.Clear();
+            informationSections.Clear();
             StagesDirty = false;
             firstDrawer = first;
             empty.style.display = first == null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -70,12 +75,13 @@ namespace DCFApixels.WhimShader
                 var sheet = fields[index++];
                 if (item is not MaterialNodeView view) continue;
                 if (window.AddStageSettings(sheet, view) is { } refresh) stageSections.Add(refresh);
+                var controls = view.Q<WhimShaderPreviewControls>();
+                AddInformation(sheet, view.node, controls);
                 var native = sheet.Query<EnumField>().Where(f => f.value is PreviewMode).First();
                 var row = native?.GetFirstAncestorOfType<PropertyRow>();
                 if (row == null) continue;
                 var parent = row.parent;
                 int position = parent.IndexOf(row);
-                var controls = view.Q<WhimShaderPreviewControls>();
                 row.RemoveFromHierarchy();
                 if (controls != null && WhimShaderNodePresentation.SupportsPreview(view.node))
                     parent.Insert(position, new PreviewFields(controls));

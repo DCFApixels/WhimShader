@@ -75,6 +75,7 @@ namespace DCFApixels.WhimShader
         internal int PresentationPreviewCount => presentation.Previews.Count();
         internal string FinalError => final.error;
         internal bool HasNodeChanges { get; private set; }
+        internal bool HasCodeChanges { get; private set; }
         internal bool InterpolatorEdited { get; private set; }
         internal int EditVersion { get; private set; }
         internal bool ValuesOnly => HasNodeChanges && dirtyDependencies.Count == 0 && !topologyDirty && !settingsDirty && !reconcile && propertiesValid;
@@ -464,6 +465,7 @@ namespace DCFApixels.WhimShader
             EditVersion++;
             HasNodeChanges = true;
             bool code = scope == ModificationScope.Graph || scope == ModificationScope.Topological;
+            HasCodeChanges |= code;
             if (!code && node is PropertyNode { property: { } property })
                 changedProperties.Add(property);
             else propertiesDirty = true;
@@ -609,7 +611,7 @@ namespace DCFApixels.WhimShader
                 UpdatePassMarks(structure);
                 if (validationGuard?.SuspendDraws != true) Schedule();
             }
-            finally { edits.Clear(); InterpolatorEdited = HasNodeChanges = HasPresentationChanges = false; updating = false; }
+            finally { edits.Clear(); InterpolatorEdited = HasNodeChanges = HasCodeChanges = HasPresentationChanges = false; updating = false; }
         }
 
         readonly HashSet<AbstractMaterialNode> edits = new();

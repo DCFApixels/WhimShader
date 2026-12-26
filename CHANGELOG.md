@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Node Settings → Information** starts collapsed and shows the selected node's shader stages, passes, resolved precision, preview mode and output types. Hover over the stage or pass list to see which stages use the node in each pass. The analysis follows Pass Switch and Reroute selections, Geometry, custom passes and vertex interpolators.
 - **Shader Settings** and **Node Settings** share the panel above the final preview, with **Shader Settings** open by default. The detachable **Node Settings** tab follows the selection and shows Shader Graph's own controls for Precision, Preview and node-specific settings. Material defaults stay in **Inspector** and native graph options are under **Shader Settings → Graph Settings**.
 - Node previews inherit Image or 3D through collapsed branches, selected Reroute inputs and the selected preview pass on Pass Switch. The highlighted icon shows the resolved mode. Click a pinned icon again or choose **Inherit** in **Node Settings** to resume automatic selection. On-demand PNG previews use the same rule.
 - **Node Settings** now supports assigning and grouping Pass Switch inputs, selecting a pass for node previews, naming and typing Vertex To Fragment interpolators, and exposing or inlining them. Geometry settings show per-input topology, copies and the maximum emitted vertex count.

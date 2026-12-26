@@ -45,6 +45,7 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - **Parameters** defines graph inputs and Group, Foldout, Tabs and Tab organization.
 - **Inspector** edits parameter defaults.
 - **Node Settings** shows Unity Shader Graph's controls for the selected nodes, including Precision, Preview and node-specific fields. It shares the panel above the final preview with **Shader Settings**, which opens by default. Drag either tab to dock it elsewhere or split the panel.
+- Expand **Node Settings → Information** to see a node's shader stages, passes, resolved precision, preview mode and output types. Hover over the stage or pass list for a breakdown by pass. This read-only section starts collapsed. Each node remembers its foldout state while the window is open.
 - **Utility → Reroute** also appears first when dropping a wire from either an input or an output on empty canvas. A single input needs no selector. Drag another compatible output near the node and drop on **+** to add an alternative. Drop between rows to insert, or on a socket to replace its wire. A translucent extension appears only on the target. Dropping above the first input grows the node upward, and dropping below the last grows it downward. The output stays put until you release the wire.
 - Click a dot to select a source. Dragging a dot moves the node. Only the selected input contributes to previews and generated shaders. Compatible branches can carry numeric values, Boolean, matrices, textures, samplers and gradients. **Keep Selected Input** removes the alternatives in one undoable edit. Disconnecting the active source selects the nearest remaining row.
 - **Utility → Pass Switch** selects a numeric or color input when generating each URP pass. Right-click a compatible input port and choose **Insert Pass Switch → Shadow Caster** to keep the old connection on **Default** and provide a different value for shadows. For example, insert it before **Alpha** on a clipped material to simplify its shadow silhouette.
@@ -135,6 +136,8 @@ Select **Vertex To Fragment** and open **Node Settings** to name the interpolato
 Choose **Vertex → + → Custom Interpolator** to create a named output directly. Set its name, type and interpolation in **Node Settings**, then find the reader by name in Nodes or Create Node.
 
 Choose **Color Mode → Shader Stage** to trace geometry (purple), vertex (blue) and fragment (orange) work. Shared nodes have a split strip. Unused nodes are gray. Folding a stack section leaves its shader code active.
+
+**Information → Used in Passes** follows the active output blocks and routed inputs for each generated pass, independent of Preview Pass. A custom pass appears here even if the current renderer does not request its Light Mode. An empty override follows Default. Source Mesh indicates a geometry bypass. Sub Graphs show **By caller** for usage determined by the parent graph. These labels describe graph dependencies before GPU compiler optimizations.
 
 ### Geometry
 

@@ -590,6 +590,7 @@ namespace DCFApixels.WhimShader
             if (nodes || edges || inputs || (documentDirty && !local) || previewService?.HasNodeChanges == true)
                 InvalidateSource();
             bool valueEdit = previewService?.ValuesOnly == true && !forceGraphRefresh && !edges;
+            bool informationChanged = forceGraphRefresh || previewService?.HasCodeChanges == true;
             localEdit = forceGraphRefresh = false;
             bool structure = undo || PendingStructure(nodes, inputs, edges);
             if (structure) nodeSettings.StagesDirty = true;
@@ -640,7 +641,7 @@ namespace DCFApixels.WhimShader
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();
             UpdatePreviews();
-            nodeSettings.Sync();
+            nodeSettings.Sync(informationChanged);
             historyTiming?.Previews();
             Graph.ClearChanges();
             UpdateCodePanel();

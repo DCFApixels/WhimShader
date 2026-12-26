@@ -47,6 +47,41 @@ namespace DCFApixels.WhimShader
             BlockFields.SurfaceDescription.Smoothness,
         };
 
+        static readonly BlockFieldDescriptor[] MetaBlocks =
+        {
+            WhimSurfaceBlocks.BakedAlbedo, WhimSurfaceBlocks.BakedEmission,
+            BlockFields.SurfaceDescription.Alpha, BlockFields.SurfaceDescription.AlphaClipThreshold,
+        };
+
+        // Mirror the pass inclusion rules in URP 17.7 LitSubShader without running
+        // target setup, allocating shader descriptors or changing the live graph.
+        internal bool IncludesPass(WhimShaderPassSwitchNode.Choice pass) => pass.flag switch
+        {
+            2 => target.castShadows || target.allowMaterialOverride,
+            4 => target.needsDepthOnlyPass,
+            _ => true
+        };
+
+        internal bool UsesBlock(WhimShaderPassSwitchNode.Choice pass, BlockFieldDescriptor block)
+        {
+            if (block == WhimSurfaceBlocks.Geometry) return true;
+            if (block.shaderStage == ShaderStage.Vertex)
+            {
+                if (pass.flag != 16) return CoreBlockMasks.Vertex.Contains(block);
+                var motion = target.additionalMotionVectorMode == AdditionalMotionVectorMode.Custom
+                    ? CoreBlockMasks.CustomMotionVectorVertex : CoreBlockMasks.MotionVectorVertex;
+                return motion.Contains(block);
+            }
+            var mask = pass.flag switch
+            {
+                1 or 0 => FragmentBlocks, // Custom passes copy Forward.
+                8 => CoreBlockMasks.FragmentDepthNormals,
+                32 => MetaBlocks,
+                _ => CoreBlockMasks.FragmentAlphaOnly
+            };
+            return mask.Contains(block);
+        }
+
         internal static readonly BlockFieldDescriptor[] InitialBlocks =
         {
             BlockFields.VertexDescription.Position, WhimSurfaceBlocks.Color,
@@ -170,9 +205,7 @@ namespace DCFApixels.WhimShader
                     else if (pass.lightMode == "DepthNormals")
                         pass.lightMode = "DepthNormalsOnly";
                     else if (isMeta)
-                        pass.validPixelBlocks = new[] { WhimSurfaceBlocks.BakedAlbedo,
-                            WhimSurfaceBlocks.BakedEmission, BlockFields.SurfaceDescription.Alpha,
-                            BlockFields.SurfaceDescription.AlphaClipThreshold };
+                        pass.validPixelBlocks = MetaBlocks;
 
                     // Alpha may depend on a lighting node. Give auxiliary passes the same
                     // context and variants instead of silently substituting preview lighting.

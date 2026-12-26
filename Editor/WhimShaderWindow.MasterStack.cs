@@ -16,30 +16,52 @@ namespace DCFApixels.WhimShader
         const string StageMode = "Shader Stage";
         bool stageColors;
 
+        [Flags]
+        internal enum Stages { Unused = 0, Geometry = 1, Vertex = 2, Fragment = 4, SourceMesh = 8, Caller = 16 }
+
         // Local to WhimShader. Registering an IColorProvider would also alter
         // Unity's own Shader Graph menu in every project using the package.
-        internal static Dictionary<AbstractMaterialNode, int> StageUsage(GraphData graph)
+        internal static Dictionary<AbstractMaterialNode, Stages> StageUsage(GraphData graph,
+            WhimShaderPassSwitchNode.Choice? pass = null)
         {
-            var result = new Dictionary<AbstractMaterialNode, int>();
+            var result = new Dictionary<AbstractMaterialNode, Stages>();
+            var target = pass.HasValue ? WhimCustomPass.Target(graph) : null;
+            if (graph.isSubGraph) Visit(graph.outputNode, Stages.Caller);
             foreach (var block in graph.GetNodes<BlockNode>())
             {
                 if (!block.isActive || block.isCustomBlock) continue;
-                Visit(block, block.descriptor == WhimSurfaceBlocks.Geometry ? 1 :
-                    block.descriptor.shaderStage == ShaderStage.Vertex ? 2 : 4);
+                if (target != null && !target.UsesBlock(pass.Value, block.descriptor)) continue;
+                if (block.descriptor == WhimSurfaceBlocks.Geometry)
+                {
+                    var source = block.FindInputSlot<WhimGeometrySlot>(0);
+                    Visit(block, pass.HasValue && WhimGeometryStack.Select(source, pass.Value) == null
+                        ? Stages.SourceMesh : Stages.Geometry);
+                }
+                else Visit(block, block.descriptor.shaderStage == ShaderStage.Vertex ? Stages.Vertex : Stages.Fragment);
             }
             return result;
 
-            void Visit(AbstractMaterialNode node, int stage)
+            void Visit(AbstractMaterialNode node, Stages stage)
             {
                 if (node == null) return;
                 result.TryGetValue(node, out var mask);
                 if ((mask & stage) != 0) return;
                 result[node] = mask | stage;
-                if (node is CustomInterpolatorNode reader) Visit(reader.e_targetBlockNode, 2);
+                if (node is CustomInterpolatorNode reader) Visit(reader.e_targetBlockNode, Stages.Vertex);
                 if (node is WhimVertexToFragmentNode)
                 {
-                    stage = 2;
+                    stage = Stages.Vertex;
                     result[node] |= stage;
+                }
+                if (node is WhimShaderPassSwitchNode route && pass.HasValue)
+                {
+                    Visit(route.GetInputNodeFromSlot(route.Selected(pass.Value)), stage);
+                    return;
+                }
+                if (node is WhimShaderRerouteNode reroute)
+                {
+                    Visit(reroute.GetInputNodeFromSlot(reroute.Selected), stage);
+                    return;
                 }
                 foreach (var input in node.GetInputSlots<MaterialSlot>())
                     if (input.isConnected) Visit(node.GetInputNodeFromSlot(input.id), stage);
@@ -59,8 +81,8 @@ namespace DCFApixels.WhimShader
                     strip = new VisualElement { name = "whim-stage-strip", pickingMode = PickingMode.Ignore };
                     title.Add(strip);
                 }
-                usage.TryGetValue(view.node, out int mask);
-                if (strip.userData is int previous && previous == mask) continue;
+                usage.TryGetValue(view.node, out var mask);
+                if (strip.userData is Stages previous && previous == mask) continue;
                 strip.userData = mask;
                 strip.Clear();
                 void Part(string label)
@@ -70,9 +92,9 @@ namespace DCFApixels.WhimShader
                     strip.Add(part);
                 }
                 if (mask == 0) Part("Unused");
-                if ((mask & 1) != 0) Part("Geometry");
-                if ((mask & 2) != 0) Part("Vertex");
-                if ((mask & 4) != 0) Part("Fragment");
+                if ((mask & Stages.Geometry) != 0) Part("Geometry");
+                if ((mask & Stages.Vertex) != 0) Part("Vertex");
+                if ((mask & Stages.Fragment) != 0) Part("Fragment");
             }
         }
 

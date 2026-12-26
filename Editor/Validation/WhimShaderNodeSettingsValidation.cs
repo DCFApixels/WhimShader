@@ -71,6 +71,14 @@ namespace DCFApixels.WhimShader
 
             canvas.AddToSelection(a);
             await Layout();
+            Foldout Info() => fields.Q<Foldout>("node-information");
+            string Read(string id) => Info().Q<Label>("node-info-" + id)?.text;
+            Verify(Info() is { value: false, childCount: 0 }, "Information starts closed without building rows");
+            Info().value = true;
+            await Layout();
+            Verify(Read("stage") == "Unused" && Read("passes") == "None" &&
+                Read("precision") == "Inherit → " + add.concretePrecision && Read("preview") == "Inherit → Image (2D)" &&
+                Read("outputs") == "Dynamic Vector → Float", "disconnected node resolution");
             Verify(hint.resolvedStyle.display == DisplayStyle.None && Previews().Count == 1 &&
                 fields.Query<Label>().ToList().Any(l => l.text == "Precision") &&
                 !fields.Query<EnumField>().ToList().Any(f => f.value is PreviewMode), "one Preview field alongside native Precision");
@@ -81,6 +89,7 @@ namespace DCFApixels.WhimShader
                 Previews().Single().value == "Inherit" && image.value && !mesh.value, "only three mode icons, Image inherited");
             Previews().Single().value = "3D";
             await Layout();
+            Verify(Read("preview") == "3D", "Information follows explicit preview mode");
             Verify(add.m_PreviewMode == PreviewMode.Preview3D && mesh.value && previewService.EffectiveMode(sine) == WhimShaderPreviewMode.ThreeD,
                 "inspector updates the toolbar and collapsed downstream node");
             mesh.value = false;
@@ -97,6 +106,8 @@ namespace DCFApixels.WhimShader
             await Layout();
             Verify(mesh.value && mesh.tooltip.Contains("Inherit") && Previews().Single().value == "Inherit" &&
                 previewService.EffectiveMode(sine) == WhimShaderPreviewMode.ThreeD, "restored inheritance follows the branch");
+            Verify(Read("preview") == "Inherit → 3D" && Read("outputs") == "Dynamic Vector → Vector3",
+                "Information follows input type and inherited preview");
 
             panel.Placement.bounds.width = 232;
             panel.Place();
@@ -125,6 +136,8 @@ namespace DCFApixels.WhimShader
             Graph.ValidateGraph();
             await Layout();
             Verify(image.value && !mesh.value && Previews().Single().value == "Inherit", "disconnect switches inherited 3D back to Image");
+            Verify(Read("preview") == "Inherit → Image (2D)" && Read("outputs") == "Dynamic Vector → Float",
+                "disconnect refreshes Information without reselection");
             canvas.ClearSelection();
             canvas.AddToSelection(b);
             await Layout();
@@ -135,6 +148,8 @@ namespace DCFApixels.WhimShader
             canvas.AddToSelection(a);
             await Layout();
             Verify(Previews().Count == 2, "multi-selection");
+            Verify(fields.Query<Foldout>("node-information").ToList().Count(f => f.value) == 1,
+                "each selected node retains its own foldout state");
             Previews().Single(p => p.value == "Inherit").value = "Height";
             await Layout();
             Verify(Previews().Count(p => p.value == "Height") == 1 && height.value &&
@@ -143,6 +158,10 @@ namespace DCFApixels.WhimShader
             canvas.ClearSelection();
             canvas.AddToSelection(c);
             await Layout();
+            Info().value = true;
+            await Layout();
+            Verify(Read("outputs").Contains("RGBA · Vector4") && Read("outputs").Contains("RGB · Vector3") &&
+                Read("outputs").Contains("RG · Vector2"), "all visible ports have a named output type");
             var output = fields.Q<DropdownField>("node-settings-output");
             output.index = 2;
             await Layout();
