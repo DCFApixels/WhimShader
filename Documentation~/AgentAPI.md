@@ -35,7 +35,7 @@ The folder must exist. Create saves a new `.whimshader`, never overwrites, and s
 
 Node keys are persistent aliases, retained across save/reopen and Undo/Redo. Forward references are allowed. Full catalog paths disambiguate names; exact node names precede search synonyms. `vertex` and `fragment` are reserved.
 
-Use `dryRun:true` to validate a create request without writing a file. A create request with just `save:false` is rejected. A compatible source may feed both stages. A fragment-only dependency such as DDX or Rounded Polygon cannot drive Vertex, even through an intermediate node. Enum settings take defined numeric values. In a main graph, use `Utility/Vertex To Fragment` with ports `In` and `Out` to interpolate a vertex calculation on a fragment path. Its `interpolation` setting accepts 0 (Linear), 1 (No Perspective) or 2 (No Interpolation).
+Use `dryRun:true` to validate a create request without writing a file. A create request with just `save:false` is rejected. A compatible source may feed both stages. A fragment-only dependency such as DDX or Rounded Polygon cannot drive Vertex, even through an intermediate node. Enum settings take defined numeric values. In a main graph, declare named vertex outputs in `interpolators`. Each declaration specifies `width` (1–4) and optionally `interpolation` (`Linear`, `NoPerspective` or `NoInterpolation`). Connect its name in `vertex`. Any number of `Interpolators/<name>` nodes can read the value through their fragment-only `Out` port. Patch an existing declaration by its current key, e.g. `"interpolators":{"UV":{"name":"PetalUV","width":2}}`. All linked readers follow the rename. A node's `group` can reference an existing unique group title or be `null` to leave the group.
 
 After a rename, use Sessions to resolve the current path. Saving an open graph checks the last observed on-disk revision in addition to the in-memory `expectedRevision`. If the file was externally edited, replaced or removed, preserve local work with Save As or reopen the intended version before retrying.
 
@@ -53,9 +53,10 @@ The Geometry port type accepts connections only. Use the following structure to 
     "center": "Primitive Center",
     "blade": {"type": "Add Ribbon", "in": {"Root": "center.Position", "Width": 0.12, "Direction": [0, 0.6, 0], "Bend": [0.15, 0, 0]}},
     "uv": "UV",
-    "transfer": {"type": "Vertex To Fragment", "in": {"In": "uv"}}
+    "transfer": "Interpolators/RibbonUV"
   },
-  "vertex": {"Geometry": {"source": "blade", "primitive": 0, "stream": 0, "copies": 1}},
+  "interpolators": {"RibbonUV": {"width": 2}},
+  "vertex": {"RibbonUV": "uv", "Geometry": {"source": "blade", "primitive": 0, "stream": 0, "copies": 1}},
   "fragment": {"Color": "transfer"}
 }
 ~~~

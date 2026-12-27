@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEditor.Experimental.GraphView;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
@@ -64,15 +65,16 @@ namespace DCFApixels.WhimShader
             var normal = new NormalVectorNode();
             var sink = new SineNode();
             var uv = new UVNode();
-            var varying = new WhimVertexToFragmentNode();
+            var declaration = WhimInterpolators.Declare(Graph, "SurfaceUV", 4);
+            var varying = WhimInterpolators.Read(declaration, UnityEngine.Vector2.zero);
             var ribbon = new WhimAddRibbonNode();
-            foreach (var node in new AbstractMaterialNode[] { route, normal, sink, uv, varying, ribbon })
+            foreach (var node in new AbstractMaterialNode[] { route, normal, sink, uv, ribbon })
                 Graph.AddNode(node, usePreviewPref: false);
             var color = Graph.GetNodes<BlockNode>().Single(b => b.descriptor == WhimSurfaceBlocks.Color);
             Graph.Connect(normal.GetSlotReference(0), route.GetSlotReference(shadow));
             Graph.Connect(route.GetSlotReference(PassSwitch.Output), sink.GetSlotReference(0));
-            Graph.Connect(uv.GetSlotReference(0), varying.GetSlotReference(0));
-            Graph.Connect(varying.GetSlotReference(1), color.GetSlotReference(0));
+            Graph.Connect(uv.GetSlotReference(0), declaration.GetSlotReference(0));
+            Graph.Connect(varying.GetSlotReference(0), color.GetSlotReference(0));
             Graph.Connect(ribbon.GetSlotReference(0), WhimGeometryStack.Ensure(Graph).slotReference);
             Graph.ValidateGraph();
             CreateGUI();
@@ -93,7 +95,8 @@ namespace DCFApixels.WhimShader
                 await Layout();
             }
             PassSwitch Switch() => Graph.GetNodes<PassSwitch>().Single(n => !n.Geometry);
-            WhimVertexToFragmentNode Varying() => Graph.GetNodes<WhimVertexToFragmentNode>().Single();
+            CustomInterpolatorNode Varying() => Graph.GetNodes<CustomInterpolatorNode>().Single(n => n.FindOutputSlot<MaterialSlot>(0).isConnected);
+            BlockNode Declaration() => Varying().e_targetBlockNode;
             WhimGeometrySlot Source() => WhimGeometryStack.Block(Graph).FindInputSlot<WhimGeometrySlot>(0);
             string Generated() => WhimShaderRerouteNode.Generate(Graph, null, GenerationMode.ForReals,
                 "Hidden/WhimShader/Settings").generatedShader;
@@ -128,43 +131,45 @@ namespace DCFApixels.WhimShader
                 () => Switch().Rows.Count == 1 && Switch().Selected(4) == shadow);
             await Layout();
             await Inspect(Varying());
-            Check(Info("stage") == "Vertex, Fragment" && Info("passes") == "Forward, OutlineTest",
-                "interpolator crosses both stages only in passes reading Color");
-            Field<TextField>("varying-name").value = "Surface UV";
+            Check(Info("stage") == "Fragment" && Info("passes") == "Forward, OutlineTest",
+                "reader is fragment only in passes reading Color");
+            var pill = editor.graphView.Query<MaterialNodeView>().ToList().Single(v => v.node == Varying());
+            // Graph zoom affects worldBound. Compare the unscaled row against the native 24px port.
+            Check(pill.layout.height is > 0 and <= 36 && pill.Q<Label>("type").text == "SurfaceUV",
+                "compact reader with interpolator name, height " + pill.layout.height);
+            Check(nodePalette.Entries().Any(e => e.content.text == "SurfaceUV") &&
+                CreateNodeSearchTree().Any(e => e.content.text == "SurfaceUV"), "named reader in Nodes and Create Node");
+            ShowInterpolator(Declaration());
             await Layout();
-            Check(!Varying().VaryingName.Contains(" "), "sanitize interpolator name");
-            Field<TextField>("varying-name").value = "SurfaceUV";
+            Check(editor.graphView.selection.OfType<MaterialNodeView>().Any(v => v.node == Declaration()), "Show in Vertex");
+            EnumField Setting<T>() => nodeSettings.Query<EnumField>().ToList().Single(f => f.value is T);
+            Setting<BlockNode.CustomInterpolationType>().value = BlockNode.CustomInterpolationType.NoPerspective;
             await Layout();
-            Field<EnumField>("varying-interpolation").value = BlockNode.CustomInterpolationType.NoPerspective;
-            await Layout();
-            bool Wired() => Varying().GetInputNodeFromSlot(0) is UVNode && Varying().FindOutputSlot<MaterialSlot>(1).isConnected;
-            History("Change Interpolator Type", () => Choice("varying-type").index = 2,
-                () => Varying().FixedWidth == 0 && Wired(), () => Varying().FixedWidth == 2 && Wired());
+            bool Wired() => Declaration().GetInputNodeFromSlot(0) is UVNode && Varying().FindOutputSlot<MaterialSlot>(0).isConnected;
+            History("Change Block Type", () => Setting<BlockNode.CustomBlockType>().value = BlockNode.CustomBlockType.Vector2,
+                () => (int)Declaration().customWidth == 4 && Wired(), () => (int)Declaration().customWidth == 2 && Wired());
             await Layout();
             var source = Generated();
             Check(source.Contains("IN.SurfaceUV") && source.Contains("noperspective"), "named interpolation in ShaderLab");
             await Inspect(Varying());
             Check(Info("outputs") == "Vector2", "fixed width is resolved after Undo/Redo");
-            void Submit(string name)
-            {
-                var button = Field<Button>(name);
-                using var submit = NavigationSubmitEvent.GetPooled();
-                submit.target = button;
-                button.SendEvent(submit);
-            }
-            History("Expose in Vertex", () => Submit("expose-in-vertex"), Wired,
-                () => Graph.GetNodes<CustomInterpolatorNode>().Any(n => n.e_targetBlockNode?.customName == "SurfaceUV"));
-            await Layout();
-            await Inspect(Graph.GetNodes<CustomInterpolatorNode>().Single());
-            Check(Info("stage") == "Fragment" && Info("passes") == "Forward, OutlineTest",
-                "exposed reader is fragment only");
             await Inspect(Graph.GetNodes<UVNode>().Single());
             Check(Info("stage") == "Vertex" && Info("passes") == "Forward, OutlineTest",
                 "reader reaches the vertex source through its named block");
-            await SelectNode(Graph.GetNodes<CustomInterpolatorNode>().Single());
-            Submit("inline-interpolator");
+            History("Create Interpolator Reader", () => CreateReader(Declaration()),
+                () => Graph.GetNodes<CustomInterpolatorNode>().Count() == 1 && Wired(),
+                () => Graph.GetNodes<CustomInterpolatorNode>().Count(r => r.e_targetBlockNode == Declaration()) == 2 && Wired());
             await Layout();
-            Check(Wired() && Varying().FixedWidth == 2 && Varying().VaryingName == "SurfaceUV", "inline preserves type, name and wires");
+            await SelectNode(Declaration());
+            var nameField = nodeSettings.Query<TextField>().ToList().Single(t => t.value == "SurfaceUV");
+            nameField.Focus();
+            nameField.value = "PetalUV";
+            nameField.Blur();
+            await Layout();
+            Check(Graph.GetNodes<CustomInterpolatorNode>().All(n => n.customBlockNodeName == "PetalUV") &&
+                nodePalette.Entries().Any(e => e.content.text == "PetalUV") &&
+                !nodePalette.Entries().Any(e => e.content.text == "SurfaceUV") && Generated().Contains("IN.PetalUV"),
+                "rename refreshes both readers, Nodes and generated shader");
             await SelectNode(WhimGeometryStack.Block(Graph));
             Check(Field<Label>("geometry-vertices").text == "8 / 24", "source shows generator vertex bound");
             History("Change Geometry Copies", () => Choice("geometry-copies").index = 1,
@@ -232,6 +237,18 @@ namespace DCFApixels.WhimShader
             await Inspect(mesh);
             Check(Info("stage") == "Source Mesh (bypass)" && Info("passes") == "Shadow Caster, Gold Rim",
                 "mesh bypass does not claim a geometry shader");
+            var vertex = editor.graphView.Query<ContextView>().ToList().Single(v => v.contextData == Graph.vertexContext);
+            var menu = PrepareCreateNode(new NodeCreationContext { target = vertex }, null);
+            var entry = (SearchTreeEntry)menu.children.Single(c => c.text == "Custom Interpolator").data;
+            Check(CreateNodeChoice(entry.userData, UnityEngine.Vector2.zero, vertex), "Vertex add declaration");
+            await Layout();
+            var fresh = Graph.GetNodes<BlockNode>().Single(b => b.isCustomBlock && b.customName != "PetalUV");
+            var item = ReaderChoice(fresh);
+            Check(item != null && nodePalette.choices.Contains(item) && CreateNodeChoice(item, UnityEngine.Vector2.zero),
+                "Vertex drag resolves the same reader as the palette");
+            await Layout();
+            Check(Graph.GetNodes<CustomInterpolatorNode>().Single(r => r.e_targetBlockNode == fresh)
+                .FindOutputSlot<MaterialSlot>(0).stageCapability == ShaderStageCapability.Fragment, "reader is fragment-only");
             Check(previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0, "no GPU preview work");
             return new { passed = checks.Count, checks };
         }

@@ -106,7 +106,7 @@ namespace DCFApixels.WhimShader
                 ValidateRouteTypes(checks, guard);
                 ValidateInheritedPreviews(checks, guard);
                 guard?.Check();
-                ValidateVertexToFragment(checks, guard);
+                ValidateInterpolators(checks, guard);
                 ValidatePassSwitch(checks, guard);
                 guard?.Check();
                 ValidateLightingSources(guard);
@@ -185,7 +185,7 @@ namespace DCFApixels.WhimShader
             finally { UnityEngine.Object.DestroyImmediate(graph.owner); }
         }
 
-        static void ValidateVertexToFragment(List<string> checks, ValidationMemoryGuard guard)
+        static void ValidateInterpolators(List<string> checks, ValidationMemoryGuard guard)
         {
             var graph = WhimShaderURP.CreateGraph(false);
             try
@@ -210,19 +210,25 @@ namespace DCFApixels.WhimShader
                 AssertNoGraphErrors(graph, "Vertex ID via Vertex To Fragment");
                 checks.Add("Vertex ID crosses the stage boundary, DDX and backwards links are rejected");
 
+                WhimShaderStages.Prepare(graph);
+                var reader = graph.GetNodes<CustomInterpolatorNode>().Single();
+                var declaration = reader.e_targetBlockNode;
+                if (declaration.GetInputNodeFromSlot(0) != id || color.GetInputNodeFromSlot(0) != reader)
+                    throw new Exception("Legacy migration lost the producer or consumer.");
                 int width = 0;
                 foreach (var node in new AbstractMaterialNode[] { id, new Vector2Node(), new Vector3Node(), new Vector4Node() })
                 {
                     guard?.Check();
+                    declaration.customWidth = (BlockNode.CustomBlockType)(++width);
+                    input = declaration.FindInputSlot<MaterialSlot>(0);
                     if (node != id)
                     {
                         graph.AddNode(node);
                         graph.Connect(node.GetOutputSlots<MaterialSlot>().Single().slotReference, input.slotReference);
                     }
-                    width++;
-                    if (output.concreteValueType.GetChannelCount() != width)
+                    if (reader.FindOutputSlot<MaterialSlot>(0).concreteValueType.GetChannelCount() != width)
                         throw new Exception("Wrong Vertex To Fragment width " + width);
-                    bridge.Interpolation = width switch
+                    declaration.customInterpolation = width switch
                     {
                         1 => BlockNode.CustomInterpolationType.NoInterpolation,
                         2 => BlockNode.CustomInterpolationType.NoPerspective,
@@ -231,11 +237,11 @@ namespace DCFApixels.WhimShader
                     if (width == 4) continue;
                     var source = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
                         "WhimShader/Interpolation", true).generatedShader;
-                    if (!source.Contains("IN.WhimVarying_") || width == 1 && !source.Contains("nointerpolation") ||
+                    if (!source.Contains("IN." + declaration.customName) || width == 1 && !source.Contains("nointerpolation") ||
                         width == 2 && !source.Contains("noperspective"))
                         throw new Exception("Missing interpolator or qualifier at width " + width);
                 }
-                checks.Add("Vertex To Fragment adapts Float through Vector4 and generates all interpolation modes");
+                checks.Add("Migrated interpolators preserve links and support Float through Vector4 and all interpolation modes");
                 var normal = WhimSurfaceSubTarget.EnsureBlock(graph, BlockFields.VertexDescription.Normal);
                 var baked = WhimSurfaceSubTarget.EnsureBlock(graph, WhimSurfaceBlocks.BakedAlbedo);
                 WhimSurfaceSubTarget.SyncOutputs(graph);

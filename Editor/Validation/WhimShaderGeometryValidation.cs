@@ -36,13 +36,14 @@ namespace DCFApixels.WhimShader
             if (Source("Plain").Contains(pragma)) throw new Exception("Geometry stage leaked into a normal shader.");
             graph.activeTargets.OfType<UniversalTarget>().Single().renderFace = RenderFace.Both;
             Apply(graph, Parse(@"{
+                'interpolators':{'RibbonUV':{'width':4}},
                 'nodes':{
                     'center':'Primitive Center',
                     'blade':{'type':'Add Ribbon','in':{'Root':'center.Position','Width':0.5,
                         'Direction':[0,1.45,0],'Bend':[0.26,0,0]}},
-                    'uv':'UV', 'transfer':{'type':'Vertex To Fragment','in':{'In':'uv'}}
+                    'uv':'UV', 'transfer':'Interpolators/RibbonUV'
                 },
-                'vertex':{'Geometry':'blade'}, 'fragment':{'Color':'transfer'}
+                'vertex':{'Geometry':'blade','RibbonUV':'uv'}, 'fragment':{'Color':'transfer'}
             }"), new HashSet<string>());
             var commands = WhimGeometryStack.Block(graph).FindInputSlot<WhimGeometrySlot>(0);
             if (!commands.isConnected || commands.IsCompatibleWith(graph.GetNodes<WhimPrimitiveCenterNode>().Single().FindOutputSlot<MaterialSlot>(0)))

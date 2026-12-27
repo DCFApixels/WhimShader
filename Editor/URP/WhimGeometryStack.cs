@@ -28,29 +28,14 @@ namespace DCFApixels.WhimShader
             .Select(r => r.value).FirstOrDefault(b => b.descriptor == WhimSurfaceBlocks.Geometry);
 
         internal static bool NeedsGenerationCopy(AbstractMaterialNode node) =>
-            node is WhimVertexToFragmentNode or WhimGeometryStageNode ||
+            node is WhimGeometryStageNode ||
             node is BlockNode b && b.descriptor == WhimSurfaceBlocks.Geometry;
-
-        // MultiJson includes slot IDs in the revision. Two reads of the same old
-        // file must agree even before the upgrade has been saved to disk.
-        static void SetIds(AbstractMaterialNode node, string seed, string role)
-        {
-            node.OverrideObjectId(seed, role);
-            // JsonData caches the ID when the slot is added. Rebind the
-            // constructor's slots before attaching this node to the graph.
-            foreach (var slot in node.GetSlots<MaterialSlot>().ToArray())
-            {
-                node.RemoveSlot(slot.id);
-                slot.OverrideObjectId(node.objectId, "slot-" + slot.id);
-                node.AddSlot(slot);
-            }
-        }
 
         internal static void AddBlock(GraphData graph, BlockNode block, ContextData context, string migrationId = null)
         {
             bool source = block.descriptor == WhimSurfaceBlocks.Geometry;
             if (source) block.AddSlot(new WhimGeometrySlot(0, "Source", SlotType.Input), false, false);
-            if (migrationId != null) SetIds(block, migrationId, "geometry-block");
+            if (migrationId != null) WhimShaderStages.SetMigrationIds(block, migrationId, "geometry-block");
             graph.AddBlock(block, context, source ? 0 : -1);
         }
 
@@ -65,7 +50,7 @@ namespace DCFApixels.WhimShader
 
         static T Place<T>(GraphData graph, T node, Vector2 point, string seed) where T : AbstractMaterialNode
         {
-            SetIds(node, seed, node.GetType().Name);
+            WhimShaderStages.SetMigrationIds(node, seed, node.GetType().Name);
             var draw = node.drawState;
             draw.position = new Rect(point, Vector2.zero);
             node.drawState = draw;
@@ -179,7 +164,7 @@ namespace DCFApixels.WhimShader
                         return;
                     }
                     var stage = new WhimGeometryStageNode { Primitive = input.primitive, Stream = input.stream, Copies = input.copies };
-                    SetIds(stage, input.objectId, "geometry-adapter");
+                    WhimShaderStages.SetMigrationIds(stage, input.objectId, "geometry-adapter");
                     graph.AddNode(stage);
                     Connect(graph, graph.GetEdges(input.slotReference).Single().outputSlot.slot, stage.FindInputSlot<MaterialSlot>(1));
                     if (original != null) Connect(graph, original, stage.FindInputSlot<MaterialSlot>(2));

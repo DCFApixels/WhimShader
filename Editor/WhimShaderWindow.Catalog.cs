@@ -36,6 +36,7 @@ namespace DCFApixels.WhimShader
             editor.graphView.AddManipulator(portSnapper);
             editor.graphView.RegisterCallback<MouseDownEvent>(OnWireMouseDown, TrickleDown.TrickleDown);
             BindReroute();
+            BindInterpolatorGestures();
             BindOutputMenus();
             editor.graphView.RegisterCallback<ContextualMenuPopulateEvent>(ReplacementMenu);
             editor.graphView.nodeCreationRequest = request => OpenCreateNode(request);
@@ -164,6 +165,7 @@ namespace DCFApixels.WhimShader
         {
             var path = entry.title.ToArray();
             if (entry.node is PropertyNode property) path = new[] { "Parameters", property.property.displayName };
+            else if (entry.node is CustomInterpolatorNode reader) path = new[] { "Interpolators", reader.customBlockNodeName };
             else if (entry.node is SubGraphNode && path[0] != "Sub Graphs") path = new[] { "Sub Graphs" }.Concat(path).ToArray();
             if (entry.compatibleSlotId >= 0 && entry.node.FindSlot<MaterialSlot>(entry.compatibleSlotId) is { } slot)
                 path[^1] += " : " + slot.displayName;
@@ -173,7 +175,7 @@ namespace DCFApixels.WhimShader
         static float RootOrder(string root)
         {
             Color.RGBToHSV(ShaderGraphCatalogIcon.CategoryColor(root), out float hue, out float saturation, out _);
-            return root switch { "Parameters" => -3, "Input" or "Sampling" => -2, "UV" => -1.5f,
+            return root switch { "Parameters" => -3, "Interpolators" => -2.5f, "Input" or "Sampling" => -2, "UV" => -1.5f,
                 "Procedural" => -1, "Sub Graphs" => 2, "HLSL" => 3, _ => saturation == 0 ? 1 : hue };
         }
 
@@ -212,7 +214,7 @@ namespace DCFApixels.WhimShader
             {
                 SubGraphNode => "SubGraph",
                 CustomFunctionNode => "CustomFunction",
-                CustomInterpolatorNode or WhimVertexToFragmentNode => "CustomInterpolator",
+                CustomInterpolatorNode => "CustomInterpolator",
                 ColorNode => "ColorWheel",
                 SampleGradient => "SampleGradientAtT",
                 DropdownNode => "Dropdown",

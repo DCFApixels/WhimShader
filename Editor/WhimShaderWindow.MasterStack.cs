@@ -48,11 +48,6 @@ namespace DCFApixels.WhimShader
                 if ((mask & stage) != 0) return;
                 result[node] = mask | stage;
                 if (node is CustomInterpolatorNode reader) Visit(reader.e_targetBlockNode, Stages.Vertex);
-                if (node is WhimVertexToFragmentNode)
-                {
-                    stage = Stages.Vertex;
-                    result[node] |= stage;
-                }
                 if (node is WhimShaderPassSwitchNode route && pass.HasValue)
                 {
                     Visit(route.GetInputNodeFromSlot(route.Selected(pass.Value)), stage);
@@ -240,16 +235,6 @@ namespace DCFApixels.WhimShader
             menu.ShowAsContext();
         }
 
-        void InterpolatorMenu(DropdownMenu menu, AbstractMaterialNode node)
-        {
-            if (!Editable || Graph.isSubGraph) return;
-            if (node is WhimVertexToFragmentNode inline)
-                menu.InsertAction(0, "Expose in Vertex", _ => ExposeInterpolator(inline));
-            var block = node is CustomInterpolatorNode reader ? reader.e_targetBlockNode : node as BlockNode;
-            if (block?.isCustomBlock == true)
-                menu.InsertAction(0, "Inline Interpolator", _ => InlineInterpolator(block, node as CustomInterpolatorNode));
-        }
-
         void EditGeometry(WhimGeometrySlot input, string label, Action edit)
         {
             if (!Editable || input?.owner is not { } node || Graph.GetNodeFromId(node.objectId) != node ||
@@ -261,19 +246,6 @@ namespace DCFApixels.WhimShader
                 nodeSettings.StagesDirty = true;
                 Graph.ValidateGraph();
             });
-        }
-
-        void ExposeInterpolator(WhimVertexToFragmentNode inline)
-        {
-            if (!Editable || Graph.GetNodeFromId(inline.objectId) != inline) return;
-            vertexFolded = false;
-            EditGraphStructure("Expose in Vertex", () => inline.Expose());
-        }
-
-        void InlineInterpolator(BlockNode block, CustomInterpolatorNode reader)
-        {
-            if (Editable && Graph.GetNodeFromId(block.objectId) == block)
-                EditGraphStructure("Inline Interpolator", () => WhimVertexToFragmentNode.Inline(block, reader));
         }
     }
 }

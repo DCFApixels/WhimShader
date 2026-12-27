@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 
@@ -16,8 +17,24 @@ namespace DCFApixels.WhimShader
         internal static void Prepare(GraphData graph)
         {
             WhimGeometryStack.Migrate(graph);
+            WhimVertexToFragmentNode.Migrate(graph);
             WhimShaderNodePresentationMetadata.Prepare(graph);
             foreach (var node in graph.GetNodes<RoundedPolygonNode>()) Prepare(node);
+        }
+
+        // MultiJson includes slot IDs in the revision. Two reads of the same old
+        // file must agree even before the upgrade has been saved to disk.
+        internal static void SetMigrationIds(AbstractMaterialNode node, string seed, string role)
+        {
+            node.OverrideObjectId(seed, role);
+            // JsonData caches the ID when the slot is added. Rebind the
+            // constructor's slots before attaching this node to the graph.
+            foreach (var slot in node.GetSlots<MaterialSlot>().ToArray())
+            {
+                node.RemoveSlot(slot.id);
+                slot.OverrideObjectId(node.objectId, "slot-" + slot.id);
+                node.AddSlot(slot);
+            }
         }
 
         internal static bool Compatible(MaterialSlot a, MaterialSlot b)

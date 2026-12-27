@@ -72,8 +72,7 @@ namespace DCFApixels.WhimShader
             var stacks = canvas.Query<ContextView>().ToList();
             Verify(stacks.Count == 2 && stacks.All(s => s.Q<Button>("add-whim-output")?.worldBound.width > 0),
                 "Vertex and Fragment add buttons");
-            Verify(nodePalette.Entries().Any(e => e.userData is CatalogChoice { entry: { node: WhimVertexToFragmentNode } }),
-                "Vertex To Fragment in Nodes");
+            Verify(!nodePalette.Entries().Any(e => e.content.text == "Vertex To Fragment"), "no inline interpolator in Nodes");
             void Command(VisualElement target, string name, Vector2 at)
             {
                 var menu = new DropdownMenu();
@@ -239,16 +238,16 @@ namespace DCFApixels.WhimShader
             await Tick();
             Verify(sink.GetInputNodeFromSlot(sinkPort.slot.id) == texture, "delete a chain and restore texture source");
             var wireBefore = MultiJson.Serialize(graph);
-            Command(Port(0).connections.Single(), "Insert Vertex To Fragment", canvas.contentViewContainer.LocalToWorld(point));
+            Command(Port(0).connections.Single(), "Create Interpolator", canvas.contentViewContainer.LocalToWorld(point));
             await Tick();
-            var bridge = add.GetInputNodeFromSlot(0) as WhimVertexToFragmentNode;
-            Verify(bridge != null && bridge.GetInputNodeFromSlot(0) is WhimShaderRerouteNode &&
+            var bridge = add.GetInputNodeFromSlot(0) as CustomInterpolatorNode;
+            Verify(bridge != null && bridge.e_targetBlockNode.GetInputNodeFromSlot(0) is WhimShaderRerouteNode &&
                 other.GetInputNodeFromSlot(0) == value && canvas.GetNodeByGuid(bridge.objectId) != null,
-                "Vertex To Fragment splits only the chosen wire");
-            var mode = canvas.GetNodeByGuid(bridge.objectId).Q<EnumField>();
-            Verify(mode?.value is BlockNode.CustomInterpolationType.Linear, "Vertex To Fragment Linear default");
-            mode.value = BlockNode.CustomInterpolationType.NoPerspective;
-            Verify(bridge.Interpolation == BlockNode.CustomInterpolationType.NoPerspective, "native interpolation selector");
+                "Create Interpolator splits only the chosen wire");
+            Verify(bridge.e_targetBlockNode.customInterpolation == BlockNode.CustomInterpolationType.Linear, "Linear default");
+            Verify(nodePalette.Entries().Any(e => e.content.text == bridge.customBlockNodeName) &&
+                nodePalette.Entries().Any(e => e.content.text == "Interpolators"), "reader in Nodes");
+            bridge.e_targetBlockNode.customInterpolation = BlockNode.CustomInterpolationType.NoPerspective;
             var wireAfter = MultiJson.Serialize(graph);
             // Use SG's history action on a separate owner. Leave global Undo alone.
             var history = WhimShaderURP.CreateGraph();
@@ -277,9 +276,9 @@ namespace DCFApixels.WhimShader
                     history.owner.graphDataStore.Dispatch(new HandleUndoRedoAction { newGraphData = snapshot });
                     var upstream = history.GetNodes<AddNode>().Single().GetInputNodeFromSlot(0);
                     Verify(json == wireBefore ? upstream is WhimShaderRerouteNode :
-                        upstream is WhimVertexToFragmentNode restored &&
-                        restored.Interpolation == BlockNode.CustomInterpolationType.NoPerspective &&
-                        restored.GetInputNodeFromSlot(0) is WhimShaderRerouteNode, "Vertex To Fragment Undo/Redo");
+                        upstream is CustomInterpolatorNode restored &&
+                        restored.e_targetBlockNode.customInterpolation == BlockNode.CustomInterpolationType.NoPerspective &&
+                        restored.e_targetBlockNode.GetInputNodeFromSlot(0) is WhimShaderRerouteNode, "Create Interpolator Undo/Redo");
                 }
             }
             finally { DestroyImmediate(history.owner); }

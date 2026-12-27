@@ -25,6 +25,15 @@ namespace DCFApixels.WhimShader
             internal object choice;
         }
 
+        void StartPaletteDrag(object choice, string label, Vector2 position)
+        {
+            DragAndDrop.PrepareStartDrag();
+            var data = new NodePaletteDragData { palette = nodePalette, graph = Graph, choice = choice };
+            DragAndDrop.SetGenericData(NodePaletteDragKey, data);
+            DragAndDrop.StartDrag(label);
+            paletteDragPreview.Begin(data, position);
+        }
+
         private bool ReadNodePaletteDrag(out object choice)
         {
             choice = null;
@@ -347,13 +356,7 @@ namespace DCFApixels.WhimShader
                     var selected = item;
                     item = null; target.ReleasePointer(pointerId);
                     if (!palette.window.Editable || target.userData != selected) return;
-                    DragAndDrop.PrepareStartDrag();
-                    var data = new NodePaletteDragData
-                    { palette = palette, graph = palette.window.Graph, choice = selected.choice };
-                    DragAndDrop.SetGenericData(NodePaletteDragKey, data);
-                    DragAndDrop.StartDrag(selected.label);
-                    palette.window.paletteDragPreview.Begin(data, e.position);
-
+                    palette.window.StartPaletteDrag(selected.choice, selected.label, e.position);
                     e.StopImmediatePropagation();
                 }
                 private void Up(PointerUpEvent e)

@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+- **Vertex → Custom Interpolator** now pairs a named vertex output with compact Fragment readers. Drag the name onto the canvas, pick it from **Interpolators** or choose **Create Interpolator** on a wire. Node Settings, highlighting, navigation and the compact graph API share the same declaration. Existing **Vertex To Fragment** nodes migrate on load. **Lumen Bloom** demonstrates the new workflow with generated petals and the Gold Rim pass.
+
 - **Node Settings** now controls the workflow, normal space, specular highlights, environment reflections and clear coat of each **Unity PBR** node. **Scene Lighting** can hide groups of unused outputs while keeping connected ports visible.
 - **Custom Function → Signature** shares the node's draft, port ordering and compile checks. **Reroute Inputs** lets you name branches and switch the active input without moving wires.
 - Clicking a parameter name on the canvas now selects the parameter node. Hovering or clicking its label no longer highlights or selects a connected branch.
 - **Node Settings → Information** starts collapsed and shows the selected node's shader stages, passes, resolved precision, preview mode and output types. Hover over the stage or pass list to see which stages use the node in each pass. The analysis follows Pass Switch and Reroute selections, Geometry, custom passes and vertex interpolators.
 - **Shader Settings** and **Node Settings** share the panel above the final preview, with **Shader Settings** open by default. The detachable **Node Settings** tab follows the selection and shows Shader Graph's own controls for Precision, Preview and node-specific settings. Material defaults stay in **Inspector** and native graph options are under **Shader Settings → Graph Settings**.
 - Node previews inherit Image or 3D through collapsed branches, selected Reroute inputs and the selected preview pass on Pass Switch. The highlighted icon shows the resolved mode. Click a pinned icon again or choose **Inherit** in **Node Settings** to resume automatic selection. On-demand PNG previews use the same rule.
-- **Node Settings** now supports assigning and grouping Pass Switch inputs, selecting a pass for node previews, naming and typing Vertex To Fragment interpolators, and exposing or inlining them. Geometry settings show per-input topology, copies and the maximum emitted vertex count.
+- **Node Settings** now supports assigning and grouping Pass Switch inputs, selecting a pass for node previews, and editing named vertex interpolators. Geometry settings show per-input topology, copies and the maximum emitted vertex count.
 - **Node Settings** and the node toolbar share preview modes, output selection, channel masks and height controls. The final preview stays independent.
 
 - Choose a **Mesh** in the final preview's **3D → ⋮** menu. The graph remembers the mesh for all 3D previews. Clearing the field restores the sphere. Switching meshes reuses compiled preview shaders.
@@ -18,14 +20,14 @@
 - **Custom Passes** gained **Straight Alpha**, **Premultiplied Input** and **Add** blend modes to preserve the blend factors of imported shaders.
 - Geometry passes declare the geometry shader requirement explicitly. Single-copy generation omits the redundant loop, removing the warnings from Lumen Bloom.
 
-- Added the **Lumen Bloom** example graph showing generated petals, Vertex To Fragment and a separate Gold Rim pass.
+- Added the **Lumen Bloom** example graph showing generated petals, the PetalUV interpolator and a separate Gold Rim pass.
 - Added an optional **Geometry** section to the Master Stack. Drop a geometry output on Vertex or choose **Vertex → + → Geometry**. Existing Geometry Stage graphs migrate on load, keeping Position expressions and pass assignments. Folding a section only changes its presentation.
 - **Pass Switch** now routes geometry with per-input topology and copies. Empty overrides inherit Default. **Source Mesh** explicitly bypasses generation in a selected pass.
-- **Expose in Vertex** and **Inline Interpolator** switch between Vertex To Fragment and named custom interpolators. Their readers appear in Nodes and Create Node. The optional **Shader Stage** color mode marks geometry, vertex, fragment and shared branches.
+- The optional **Shader Stage** color mode marks geometry, vertex, fragment and shared branches.
 - Added six primitive inputs, eight generators and strip controls, **Merge**, **Transform Geometry**, **Subdivide**, **Extrude**, **Geometry Branch** and **Iteration**. Each input primitive can emit up to 24 vertices including copies. Geometry requires hardware geometry shader support.
 
 - New graphs start with **Position** in Vertex and **Color** and **Alpha** in Fragment. The **+** menus show only supported outputs that are still available. Enabling Alpha Clipping adds its threshold. Disabling it keeps connected or edited thresholds.
-- Added **Utility → Vertex To Fragment** for Float through Vector4. Right-click a compatible wire and choose **Insert Vertex To Fragment** to move the upstream calculation to the vertex stage on that connection. The node supports Linear, No Perspective and No Interpolation. Pass Switch can restrict interpolation to individual passes.
+- Custom interpolators support Float through Vector4. Interpolation options include Linear, No Perspective and No Interpolation. Pass Switch can restrict interpolation to individual passes.
 
 - Merged **Switcher** into **Utility → Reroute**. Dropping either end of a wire on empty canvas puts **Reroute** first in the menu. Existing standalone Switcher nodes have no migration.
 - Drag a compatible wire near a Reroute to see a translucent row on that node. Drop above or below to extend the node in that direction while keeping the existing inputs in place. Drop between inputs to insert a branch. The output stays put until you release the wire.

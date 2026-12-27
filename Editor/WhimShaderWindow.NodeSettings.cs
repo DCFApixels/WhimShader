@@ -39,8 +39,8 @@ namespace DCFApixels.WhimShader
                 sheet.Add(signature);
                 return null;
             }
-            var block = node is CustomInterpolatorNode reader ? reader.e_targetBlockNode : node as BlockNode;
-            if (node is not (PassSwitch or WhimVertexToFragmentNode or WhimCommandNode or WhimSourceMeshNode or WhimLightingNode) &&
+            var block = node as BlockNode ?? InterpolatorOf(node);
+            if (node is not (PassSwitch or WhimCommandNode or WhimSourceMeshNode or WhimLightingNode) &&
                 block?.isCustomBlock != true && block?.descriptor != WhimSurfaceBlocks.Geometry) return null;
 
             var section = new VisualElement { name = "whim-stage-settings" };
@@ -67,10 +67,12 @@ namespace DCFApixels.WhimShader
                     PassSettings(section, route);
                     if (route.Geometry) GeometryFields(section, route.GetInputSlots<WhimGeometrySlot>());
                 }
-                else if (node is WhimVertexToFragmentNode inline) InterpolatorFields(section, view, inline);
                 else if (block?.isCustomBlock == true)
-                    section.Add(new Button(() => InlineInterpolator(block, node as CustomInterpolatorNode))
-                        { text = "Inline Interpolator", name = "inline-interpolator" });
+                    section.Add(new Button(() =>
+                    {
+                        if (node is CustomInterpolatorNode) ShowInterpolator(block);
+                        else CreateReader(block);
+                    }) { text = node is CustomInterpolatorNode ? "Show in Vertex" : "Create Reader", name = "interpolator-action" });
                 else if (block != null) GeometryFields(section, block.GetInputSlots<WhimGeometrySlot>());
                 else GeometryFields(section, GeometryConsumers(node));
             }
@@ -232,37 +234,6 @@ namespace DCFApixels.WhimShader
                 });
             }
             group.Add(PassButton(node, () => { nextUpdate = 0; }, CustomPassAdded));
-        }
-
-        void InterpolatorFields(VisualElement section, MaterialNodeView view, WhimVertexToFragmentNode node)
-        {
-            bool Current() => Editable && Graph.GetNodeFromId(node.objectId) == node;
-            var nameField = new TextField { name = "varying-name", value = node.VaryingName, isDelayed = true,
-                tooltip = "Optional interpolator name. Leave empty to generate a unique name." };
-            nameField.RegisterValueChangedCallback(e =>
-            {
-                if (!Current() || e.newValue == node.VaryingName) return;
-                EditGraphStructure("Name Interpolator", () => node.SetName(e.newValue));
-                nameField.SetValueWithoutNotify(node.VaryingName);
-            });
-            StageRow(section, "Name", nameField);
-            StageChoice(section, "varying-type", "Type", new List<string> { "Auto", "Float", "Vector2", "Vector3", "Vector4" },
-                node.FixedWidth, width =>
-                {
-                    if (Current() && node.FixedWidth != width)
-                        EditGraphStructure("Change Interpolator Type", () => node.SetWidth(width));
-                });
-            var interpolation = new EnumField(node.Interpolation) { name = "varying-interpolation" };
-            var inline = view.Query<EnumField>().Where(f => f.value is BlockNode.CustomInterpolationType).First();
-            inline?.SetValueWithoutNotify(node.Interpolation);
-            interpolation.RegisterValueChangedCallback(e =>
-            {
-                if (!Current() || e.newValue.Equals(node.Interpolation)) return;
-                EditGraphStructure("Change Interpolation", () => node.Interpolation = (BlockNode.CustomInterpolationType)e.newValue);
-                inline?.SetValueWithoutNotify(node.Interpolation);
-            });
-            StageRow(section, "Interpolation", interpolation);
-            section.Add(new Button(() => ExposeInterpolator(node)) { text = "Expose in Vertex", name = "expose-in-vertex" });
         }
 
         // A generator can feed several outputs with different topology and copy counts.

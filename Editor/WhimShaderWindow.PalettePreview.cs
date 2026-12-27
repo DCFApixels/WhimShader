@@ -62,7 +62,7 @@ namespace DCFApixels.WhimShader
                         WhimShaderNodePresentation.ApplyStyles(overlay);
                     }
                     var listener = new CatalogEdgeListener(window);
-                    if (model is PropertyNode)
+                    if (model is PropertyNode or CustomInterpolatorNode)
                     {
                         // Match PropertyNodeView without subscribing a temporary view to the property.
                         var port = ShaderPort.Create(model.GetOutputSlots<MaterialSlot>().First(), listener);
@@ -101,7 +101,7 @@ namespace DCFApixels.WhimShader
                         preview.SetState(WhimShaderNodePresentationMetadata.Read(model), WhimShaderNodePresentation.PreviewSlots(model));
                         view.EnableInClassList("whimshader-shader-graph-node--preview", expanded);
                     }
-                    if (model is not PropertyNode) { view.RefreshPorts(); view.RefreshExpandedState(); }
+                    if (model is not (PropertyNode or CustomInterpolatorNode)) { view.RefreshPorts(); view.RefreshExpandedState(); }
                     IgnoreInput(overlay);
                     view.RegisterCallback<GeometryChangedEvent>(Geometry);
                     root.Add(overlay);

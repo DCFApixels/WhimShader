@@ -36,7 +36,7 @@ namespace DCFApixels.WhimShader
             WhimShaderURPValidation.OutlineGraph(Graph);
             var tint = Graph.GetNodes<Vector3Node>().Single();
             var colorWire = Graph.GetEdges(tint.GetSlotReference(Vector3Node.OutputSlotId)).Single();
-            var bridge = InsertVertexToFragment(Graph, colorWire, Vector2.zero);
+            var bridge = WhimInterpolators.Insert(Graph, colorWire, Vector2.zero);
             if (bridge == null) throw new Exception("Could not interpolate the Outline tint.");
             WhimShaderNodePresentationMetadata.WriteFinal(Graph,
                 new WhimShaderNodePreviewSettings { mode = WhimShaderPreviewMode.ThreeD });

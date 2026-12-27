@@ -39,7 +39,7 @@ namespace DCFApixels.WhimShader {
                 "Color" or "Artistic" or "Filter" or "Normal" => new Color32(219,119,59,255),
                 "Channel" => new Color32(151,209,61,255),
                 "Geometry" => GeometryColor,
-                "Input" or "Sampling" or "Parameters" or "Properties" => new Color32(203,48,34,255),
+                "Input" or "Sampling" or "Parameters" or "Interpolators" or "Properties" => new Color32(203,48,34,255),
                 "Math" => new Color32(75,146,243,255), "Procedural" => new Color32(156,79,255,255),
                 "UV" => new Color32(8,215,139,255), _ => new Color32(174,174,174,255)
             };
@@ -67,7 +67,7 @@ namespace DCFApixels.WhimShader {
                 "Channel" => WhimShaderIcons.Kind.Split, "Logic" => WhimShaderIcons.Kind.Logic,
                 "Color" or "Adjustment" or "Adjustments" or "Conversion" or "Mapping" or "Selection" or "Mixing" or "Alpha" or "Generation" => WhimShaderIcons.Kind.Color,
                 "Filter" => WhimShaderIcons.Kind.Filter, "Normal" => WhimShaderIcons.Kind.Normal, "Lighting" => WhimShaderIcons.Kind.Light,
-                "Input" or "Parameters" => WhimShaderIcons.Kind.Input, "Sampling" => WhimShaderIcons.Kind.Texture,
+                "Input" or "Parameters" or "Interpolators" => WhimShaderIcons.Kind.Input, "Sampling" => WhimShaderIcons.Kind.Texture,
                 "Loop" => WhimShaderIcons.Kind.Loop, _ => WhimShaderIcons.Kind.Graph
             };
         }

@@ -197,7 +197,7 @@ namespace DCFApixels.WhimShader
             var vertex = editor.graphView.Q(className: "whim-stack-Vertex");
             Check(header.worldBound.yMax <= vertex.worldBound.yMin + 1, "non-overlapping Geometry and Vertex");
             var code = Generate(bloom);
-            Check(code.Contains(pragma) && code.Contains("WhimGoldRim") && code.Contains("IN.WhimVarying_"),
+            Check(code.Contains(pragma) && code.Contains("WhimGoldRim") && code.Contains("IN." + bloom.GetNodes<CustomInterpolatorNode>().Single().customBlockNodeName),
                 "Lumen Bloom shader and interpolator");
             Compile(code);
             Check(code.Contains("#pragma require geometry"), "explicit geometry capability");
@@ -242,49 +242,36 @@ namespace DCFApixels.WhimShader
             finally { if (sheet != null) DestroyImmediate(sheet); }
             Check(beforeStage == MultiJson.Serialize(bloom), "preview stages do not edit graph");
             var saved = MultiJson.Serialize(bloom);
-            var live = bloom.GetNodes<WhimVertexToFragmentNode>().Single();
-            var expose = new DropdownMenu();
-            InterpolatorMenu(expose, live);
-            expose.MenuItems().OfType<DropdownMenuAction>().Single(a => a.name == "Expose in Vertex").Execute();
-            await Layout();
             var activeReader = bloom.GetNodes<CustomInterpolatorNode>().Single();
             Check(nodePalette.Entries().Any(e => e.content.text == activeReader.customBlockNodeName) &&
                 activeReader.e_targetBlockNode?.isCustomBlock == true, "named reader in Nodes");
             var fold = new DropdownMenu();
             InterpolatorMenu(fold, activeReader);
-            fold.MenuItems().OfType<DropdownMenuAction>().Single(a => a.name == "Inline Interpolator").Execute();
+            fold.MenuItems().OfType<DropdownMenuAction>().Single(a => a.name == "Show in Vertex").Execute();
             await Layout();
-            Check(!bloom.GetNodes<CustomInterpolatorNode>().Any() &&
-                bloom.GetNodes<WhimVertexToFragmentNode>().Count() == 1, "inline command on reader");
+            Check(editor.graphView.selection.OfType<MaterialNodeView>().Any(v => v.node == activeReader.e_targetBlockNode),
+                "reader reveals its declaration");
             var copy = WhimShaderApi.Clone(null, saved);
             try
             {
                 Check(WhimGeometryStack.Block(copy)?.GetInputNodeFromSlot(0) is WhimAddRibbonNode &&
                     !saved.Contains("WhimGeometryStageNode") && Generate(copy, custom.id).Contains(pragma),
                     "reopen migrated graph and preview Gold Rim");
-                var inline = copy.GetNodes<WhimVertexToFragmentNode>().Single();
-                inline.Interpolation = BlockNode.CustomInterpolationType.NoPerspective;
-                var consumers = copy.GetEdges(inline.GetSlotReference(1)).Count();
-                var width = inline.FindOutputSlot<MaterialSlot>(1).concreteValueType.GetChannelCount();
-                var named = inline.Expose("PetalUV");
-                Check((int)named.customWidth == width && Generate(copy).Contains("IN.PetalUV"), "expose named PetalUV");
-                var reader = new CustomInterpolatorNode();
-                reader.ConnectToCustomBlock(named);
-                copy.AddNode(reader);
+                var named = copy.GetNodes<CustomInterpolatorNode>().Single().e_targetBlockNode;
+                named.customInterpolation = BlockNode.CustomInterpolationType.NoPerspective;
+                named.customName = "PetalUV";
+                copy.ValidateGraph();
+                var compact = MultiJson.Serialize(copy);
+                var reader = WhimInterpolators.Read(named, Vector2.zero);
                 var sine = new SineNode();
                 copy.AddNode(sine);
                 copy.Connect(reader.GetSlotReference(0), sine.GetInputSlots<MaterialSlot>().First().slotReference);
                 var exposed = MultiJson.Serialize(copy);
-                inline = WhimVertexToFragmentNode.Inline(named);
-                Check(copy.GetEdges(inline.GetSlotReference(1)).Count() == consumers + 1 &&
-                    Generate(copy).Contains("noperspective"), "inline multiple readers and preserve interpolation");
-                var compact = MultiJson.Serialize(copy);
+                Restore(copy, compact);
+                Check(copy.GetNodes<CustomInterpolatorNode>().Count() == 1 && Generate(copy).Contains("IN.PetalUV"), "Undo reader");
                 Restore(copy, exposed);
                 Check(copy.GetNodes<CustomInterpolatorNode>().Count(n => n.e_targetBlockNode?.customName == "PetalUV") == 2 &&
-                    Generate(copy).Contains("IN.PetalUV"), "Undo inline");
-                Restore(copy, compact);
-                Check(copy.GetNodes<WhimVertexToFragmentNode>().Single().Interpolation == BlockNode.CustomInterpolationType.NoPerspective &&
-                    Generate(copy).Contains("noperspective"), "Redo inline");
+                    Generate(copy).Contains("noperspective"), "Redo reader");
                 var root = WhimGeometryStack.Block(copy).FindInputSlot<WhimGeometrySlot>(0);
                 var pass = WhimCustomPass.Target(copy).customPasses.Single(p => p.id == custom.id);
                 var route = InsertPassSwitch(copy, root, pass, Vector2.zero);

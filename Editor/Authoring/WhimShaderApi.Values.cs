@@ -81,15 +81,13 @@ namespace DCFApixels.WhimShader
             token is JObject obj && obj.Count > 0 && obj.Properties().All(p => new[] { "x", "y", "z", "w", "r", "g", "b", "a" }.Contains(p.Name) && p.Value.Type is JTokenType.Float or JTokenType.Integer);
         static JObject Configuration(AbstractMaterialNode node)
         {
-            if (node is PropertyNode or SubGraphNode or CustomFunctionNode or BlockNode or WhimShaderPassSwitchNode) return new JObject();
-            if (node is WhimVertexToFragmentNode bridge) return new JObject { ["interpolation"] = (int)bridge.Interpolation };
+            if (node is PropertyNode or SubGraphNode or CustomFunctionNode or BlockNode or WhimShaderPassSwitchNode or CustomInterpolatorNode) return new JObject();
             return new JObject(JObject.Parse(JsonUtility.ToJson(node)).Properties().Where(p => !BaseFields.Contains(p.Name) && Simple(p.Value)).Select(p => new JProperty(p.Name, p.Value)));
         }
         // JsonUtility represents enum settings as integers. Use the pinned SG types,
         // including fields with different domains on different nodes.
         static Type SettingEnum(AbstractMaterialNode node, string field) => field switch
         {
-            "interpolation" when node is WhimVertexToFragmentNode => typeof(BlockNode.CustomInterpolationType),
             "m_Space" or "m_InputSpace" or "m_NormalOutputSpace" => typeof(CoordinateSpace),
             "m_HueMode" => typeof(HueMode),
             "m_BlendMode" when node is NormalBlendNode => typeof(NormalBlendMode),
@@ -159,7 +157,7 @@ namespace DCFApixels.WhimShader
         {
             JObject Slots(bool output) => new((output ? node.GetOutputSlots<MaterialSlot>() : node.GetInputSlots<MaterialSlot>()).Where(s => !s.hidden).Select(s =>
                 new JProperty(s.RawDisplayName(), new JObject { ["id"] = s.id, ["type"] = s is WhimGeometrySlot ? "Geometry" : s.valueType.ToString(), ["stage"] = s.stageCapability.ToString(), ["default"] = output ? null : Value(s) })));
-            return new JObject { ["type"] = node.name, ["in"] = Slots(false), ["out"] = Slots(true),
+            return new JObject { ["type"] = node is CustomInterpolatorNode ci ? "Interpolators/" + ci.customBlockNodeName : node.name, ["in"] = Slots(false), ["out"] = Slots(true),
                 ["settings"] = new JObject(Configuration(node).Properties().Select(p => new JProperty(p.Name.StartsWith("m_") ? p.Name.Substring(2) : p.Name, p.Value))) };
         }
         static JObject Snapshot(GraphData graph, string path, bool details, JArray ids)
@@ -185,7 +183,7 @@ namespace DCFApixels.WhimShader
                     }
                     continue;
                 }
-                if (!details) { nodes[Id(n)] = n.name; continue; }
+                if (!details) { nodes[Id(n)] = n is CustomInterpolatorNode ci ? "Interpolators/" + ci.customBlockNodeName : n.name; continue; }
                 var detail = Describe(n); detail.Remove("out");
                 detail["in"] = new JObject(n.GetInputSlots<MaterialSlot>().Where(s => !s.hidden && !s.isConnected && !s.isDefaultValue).Select(s => new JProperty(s.RawDisplayName(), Value(s))));
                 if (n is PropertyNode pn) detail["property"] = pn.property.referenceName;
@@ -196,6 +194,11 @@ namespace DCFApixels.WhimShader
                 Id(slot.node) + "." + slot.node.FindSlot<MaterialSlot>(slot.slotId).RawDisplayName();
             var result = new JObject { ["path"] = path, ["revision"] = Revision(graph), ["nodes"] = nodes,
                 ["edges"] = new JArray(graph.edges.Where(e => selected == null || selected.Contains(e.outputSlot.node.objectId) || selected.Contains(e.inputSlot.node.objectId)).Select(e => new JArray(EndpointName(e.outputSlot), EndpointName(e.inputSlot)))) };
+            var interpolators = new JObject();
+            foreach (var block in graph.GetNodes<BlockNode>().Where(b => b.isCustomBlock))
+                interpolators[block.customName] = new JObject { ["width"] = (int)block.customWidth,
+                    ["interpolation"] = block.customInterpolation.ToString() };
+            if (interpolators.Count > 0) result["interpolators"] = interpolators;
             if (details) result["parameters"] = new JArray(graph.properties.Select(p => new JObject { ["id"] = p.objectId, ["name"] = p.displayName, ["reference"] = p.referenceName, ["type"] = p.GetPropertyTypeString(), ["value"] = ReadProperty(p) }));
             return result;
         }

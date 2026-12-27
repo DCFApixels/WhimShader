@@ -126,19 +126,17 @@ Use **Node Settings → Outputs** to hide unused Scene Lighting groups. Connecte
 
 In world space, **Scene Lighting → Main Direction** points from the surface toward the light, as expected by a diffuse dot product. **Main Light Direction** follows the incoming ray in the opposite direction. Preview lighting uses Shader Graph's key light and the direction from each surface point toward the camera. Node previews approximate the BRDF. The exported shader uses the scene lights and URP shading.
 
-### Vertex To Fragment
+### Custom interpolators
 
-A shared branch normally runs in each stage that uses it. In a main graph, add **Utility → Vertex To Fragment** or right-click a compatible numeric wire and choose **Insert Vertex To Fragment**. Only that wire changes. Its upstream branch runs per vertex and the rasterizer passes the result to Fragment. WhimShader creates the native interpolator during generation. The graph keeps a single visible node.
+Add **Vertex → + → Custom Interpolator**. Set its **Name**, **Type** (Float through Vector4) and **Interpolation** in **Node Settings**. Connect a vertex calculation to this row. Drag its name onto the canvas or pick **Interpolators → name** in Nodes or Create Node. Each reader uses the same interpolated value in Fragment. Hover to highlight the matching nodes, or double-click a reader to reveal the declaration in Vertex.
 
-For example, connect **UV → Tiling And Offset → Vertex To Fragment → Sample Texture 2D**. The UV transform runs per vertex and the texture sample stays in Fragment. Float and Vector2–4 inputs set the output width automatically. Fragment-only operations such as DDX and Unity PBR cannot feed the input. Use Pass Switch downstream to restrict the transfer to specific passes.
+For example, connect **UV → Tiling And Offset** to **Vertex → SurfaceUV**. Connect the **SurfaceUV** reader to **Sample Texture 2D**. The UV transform runs per vertex and the texture sample stays in Fragment. Fragment-only operations such as DDX and Unity PBR cannot feed Vertex. Use Pass Switch downstream to restrict the transfer to specific passes.
 
-**Linear** applies perspective correction. **No Perspective** interpolates in screen space. **No Interpolation** gives the whole triangle a single vertex value. Nonlinear functions may look different on coarse meshes. Individual node previews show the input directly. Use the final 3D preview to see interpolation across triangles. The number of interpolators available depends on the target platform.
+To convert an existing branch, right-click a compatible numeric wire and choose **Create Interpolator**. WhimShader infers its initial type from the source and changes only that wire. Older **Vertex To Fragment** nodes migrate on load, preserving their connections and interpolation mode. Save the graph to keep the new representation on disk.
+
+**Linear** applies perspective correction. **No Perspective** interpolates in screen space. **No Interpolation** gives the whole triangle a single vertex value. Nonlinear functions may look different on coarse meshes. Use the final 3D preview to see interpolation across triangles. The number of interpolators available depends on the target platform.
 
 The target is forward-only, including when used in a deferred renderer. It emits shadow, depth, depth-normal, motion-vector, meta, scene-selection and picking passes where applicable. Optional **Baked Albedo / Baked Emission** inputs describe lightmapping separately from the final lit Color; **Normal (World) / Smoothness** describe the depth-normal output. A PBR result is not treated as an albedo for baking.
-
-Select **Vertex To Fragment** and open **Node Settings** to name the interpolator, choose **Auto** or a fixed type from Float to Vector4, and set interpolation. **Auto** follows the input. **Expose in Vertex** creates a named block and its reader. **Inline Interpolator** on the block or any reader combines all its readers into one node, keeping their connections and the declared type. Both actions also appear in the node context menu.
-
-Choose **Vertex → + → Custom Interpolator** to create a named output directly. Set its name, type and interpolation in **Node Settings**, then find the reader by name in Nodes or Create Node.
 
 Choose **Color Mode → Shader Stage** to trace geometry (purple), vertex (blue) and fragment (orange) work. Shared nodes have a split strip. Unused nodes are gray. Folding a stack section leaves its shader code active.
 
@@ -146,7 +144,7 @@ Choose **Color Mode → Shader Stage** to trace geometry (purple), vertex (blue)
 
 ### Geometry
 
-Copy [Lumen Bloom.whimshader](Documentation~/Examples/Lumen%20Bloom.whimshader) into your project's Assets folder. Apply it to a triangulated sphere with smooth normals. Each triangle grows one curved petal. Vertex To Fragment carries UV coordinates for the petal gradient and the gold edge mask. To draw the **Gold Rim** pass in URP, add a Render Objects feature after opaque rendering, set Pass Names to `WhimGoldRim` and leave material override off.
+Copy [Lumen Bloom.whimshader](Documentation~/Examples/Lumen%20Bloom.whimshader) into your project's Assets folder. Apply it to a triangulated sphere with smooth normals. Each triangle grows one curved petal. The **PetalUV** row in Vertex passes each generated vertex’s ribbon coordinates to the **PetalUV** reader in Fragment for the petal gradient and the gold edge mask. To draw the **Gold Rim** pass in URP, add a Render Objects feature after opaque rendering, set Pass Names to `WhimGoldRim` and leave material override off.
 
 To grow one blade of grass per triangle, connect **Primitive Center.Position** to **Add Ribbon.Root**, then drop **Add Ribbon.Out** on the **Vertex** header. You can also choose **Vertex → + → Geometry** and connect the generator to **Source**. Use the Geometry header menu to set Input, Output and Copies. **Vertex.Position** remains available for deformation. Render both faces to see the ribbon from either side. Use the final 3D preview to inspect the generated shape.
 
@@ -162,7 +160,7 @@ Existing Geometry Stage files migrate when opened. Save the graph to keep the ne
 
 The input topology must match the draw. The default is triangle input and triangle strip output. A geometry-enabled pass requires a graphics API with geometry shader support. WhimShader limits each source primitive to 24 output vertices including all copies, with up to 128 expanded commands. Large interpolator payloads may hit a device limit sooner.
 
-The geometry shader reads the original mesh attributes, evaluates generation inputs using the first corner as the base and runs the usual vertex blocks on each emitted vertex. Vertex To Fragment interpolates the results. Additional UV channels and source vertex ID come from the first corner. Motion Vectors reuse the current generated shape for the previous frame, so changes to generation parameters alone do not provide accurate deformation velocity. Expand renderer bounds to cover geometry growing outside the original mesh.
+The geometry shader reads the original mesh attributes, evaluates generation inputs using the first corner as the base and runs the usual vertex blocks on each emitted vertex. The rasterizer interpolates named vertex outputs for Fragment. Additional UV channels and source vertex ID come from the first corner. Motion Vectors reuse the current generated shape for the previous frame, so changes to generation parameters alone do not provide accurate deformation velocity. Expand renderer bounds to cover geometry growing outside the original mesh.
 
 ## Gradients and curves
 

@@ -142,10 +142,10 @@ namespace DCFApixels.WhimShader
                 return PreviewCore((string)request["path"], (string)request["node"], (string)request["output"],
                     (int?)request["size"] ?? 256, (string)request["mode"], (string)request["channel"], (float?)request["time"] ?? 0);
             }
-            Keys(request, "op", "path", "expectedRevision", "nodes", "parameters", "edges", "fragment", "vertex", "remove", "disconnect", "layout", "save", "dryRun", "shaderSettings", "ids", "details");
+            Keys(request, "op", "path", "expectedRevision", "nodes", "parameters", "interpolators", "edges", "fragment", "vertex", "remove", "disconnect", "layout", "save", "dryRun", "shaderSettings", "ids", "details");
             string op = (string)request["op"] ?? "inspect", path = AssetPath((string)request["path"]);
             Require(new[] { "inspect", "create", "patch", "arrange" }.Contains(op), "op must be inspect, create, patch, arrange or preview.");
-            if (op == "arrange") Require(!new[] { "nodes", "edges", "parameters", "remove", "disconnect", "vertex", "fragment", "shaderSettings" }.Any(k => request[k] != null), "arrange only changes positions; use patch for graph edits.");
+            if (op == "arrange") Require(!new[] { "nodes", "edges", "parameters", "interpolators", "remove", "disconnect", "vertex", "fragment", "shaderSettings" }.Any(k => request[k] != null), "arrange only changes positions; use patch for graph edits.");
             bool create = op == "create", dryRun = (bool?)request["dryRun"] ?? false;
             if (create)
             {
@@ -288,12 +288,50 @@ namespace DCFApixels.WhimShader
 
         static void Apply(GraphData graph, JObject request, HashSet<string> moving)
         {
-            foreach (string key in new[] { "nodes", "parameters", "vertex", "fragment", "shaderSettings" })
+            foreach (string key in new[] { "nodes", "parameters", "interpolators", "vertex", "fragment", "shaderSettings" })
                 if (request[key] != null) Require(request[key] is JObject, key + " must be an object.");
             foreach (string key in new[] { "edges", "remove", "disconnect", "ids" })
                 if (request[key] != null) Require(request[key] is JArray, key + " must be an array.");
             if (request["shaderSettings"] is JObject settings) Settings(graph, settings);
             if (request["parameters"] is JObject parameters) Parameters(graph, parameters);
+            if (request["interpolators"] is JObject declarations)
+            {
+                Require(!graph.isSubGraph, "Interpolators require a Vertex stack.");
+                foreach (var item in declarations.Properties())
+                {
+                    Require(item.Value is JObject && item.Name.Length != 0 &&
+                        NodeUtils.ConvertToValidHLSLIdentifier(item.Name) == item.Name, "Expected a named interpolator.");
+                    var spec = (JObject)item.Value;
+                    Keys(spec, "name", "width", "interpolation");
+                    var block = graph.vertexContext.blocks.Select(b => b.value).FirstOrDefault(b =>
+                        b.isCustomBlock && b.customName == item.Name);
+                    string name = (string)spec["name"] ?? item.Name;
+                    Require(name.Length > 0 && NodeUtils.ConvertToValidHLSLIdentifier(name) == name &&
+                        !graph.vertexContext.blocks.Any(b => b.value != block && b.value.descriptor.name == name),
+                        "Invalid or duplicate Vertex output " + name);
+                    Require(spec["width"]?.Type == JTokenType.Integer || spec["width"] == null && block != null,
+                        "Interpolator width must be 1..4.");
+                    int width = (int?)spec["width"] ?? (int)block.customWidth;
+                    Require(width >= 1 && width <= 4, "Interpolator width must be 1..4.");
+                    Require(Enum.TryParse((string)spec["interpolation"] ?? block?.customInterpolation.ToString() ?? "Linear",
+                        out BlockNode.CustomInterpolationType mode) && Enum.IsDefined(typeof(BlockNode.CustomInterpolationType), mode),
+                        "Unknown interpolation mode.");
+                    if (block == null) WhimInterpolators.Declare(graph, name, width, mode);
+                    else
+                    {
+                        if (block.customName != name)
+                        {
+                            var readers = graph.GetNodes<CustomInterpolatorNode>().Where(r => r.e_targetBlockNode == block).ToArray();
+                            block.customName = name;
+                            foreach (var reader in readers) reader.ConnectToCustomBlock(block);
+                        }
+                        if ((int)block.customWidth != width) block.customWidth = (BlockNode.CustomBlockType)width;
+                        if (block.customInterpolation != mode) block.customInterpolation = mode;
+                        block.Dirty(ModificationScope.Topological);
+                        graph.ValidateGraph();
+                    }
+                }
+            }
             if (request["remove"] is JArray removed)
                 foreach (string id in removed) { var n = Resolve(graph, id); Require(n.canDeleteNode && n is not BlockNode, "Cannot remove protected node: " + id); graph.RemoveNode(n); }
             if (request["nodes"] != null) Require(request["nodes"] is JObject, "nodes must be an object keyed by short aliases.");
@@ -305,7 +343,7 @@ namespace DCFApixels.WhimShader
                 {
                     var spec = item.Value is JValue { Type: JTokenType.String } ? new JObject { ["type"] = item.Value } : item.Value as JObject;
                     Require(spec != null, "Node '" + item.Name + "' must be a type name or object.");
-                    Keys(spec, "type", "property", "in", "settings", "position", "expanded", "preview", "function");
+                    Keys(spec, "type", "property", "in", "settings", "position", "expanded", "preview", "function", "group");
                     foreach (string key in new[] { "in", "settings", "function" })
                         if (spec[key] != null) Require(spec[key] is JObject, item.Name + "." + key + " must be an object.");
                     var n = Names(graph).TryGetValue(item.Name, out var existing) ? graph.GetNodeFromId(existing) : NativeReference(graph, item.Name);
@@ -330,6 +368,11 @@ namespace DCFApixels.WhimShader
                     if (spec["function"] is JObject function) Function(n, function);
                     WhimShaderStages.Prepare(n);
                     var draw = n.drawState;
+                    if (spec["group"] != null)
+                    {
+                        string title = (string)spec["group"];
+                        graph.SetGroup(n, title == null ? null : graph.groups.Single(g => g.title == title));
+                    }
                     if (spec["expanded"] != null) draw.expanded = (bool)spec["expanded"];
                     if (spec["position"] != null) { var v = Numbers(spec["position"], 2); draw.position = new Rect(new Vector2(v[0], v[1]), draw.position.size); }
                     n.drawState = draw;
@@ -346,7 +389,7 @@ namespace DCFApixels.WhimShader
         // candidate still owns validation, layout, cycle checks and the full-replacement fallback.
         static bool CanApplyLocally(GraphData graph, GraphData candidate, JObject request)
         {
-            if (request["shaderSettings"] != null || request["remove"] != null ||
+            if (request["shaderSettings"] != null || request["interpolators"] != null || request["remove"] != null ||
                 request["nodes"] is JObject nodes && !OnlyInputs(nodes)) return false;
             if (request["parameters"] is not JObject parameters) return true;
             if (graph.properties.Count() != candidate.properties.Count()) return false;
@@ -398,7 +441,8 @@ namespace DCFApixels.WhimShader
         {
             Require(!graph.isSubGraph, "Sub Graph outputs are addressed through their output node.");
             var context = stage == "vertex" ? graph.vertexContext : graph.fragmentContext;
-            var block = context.blocks.Select(b => b.value).FirstOrDefault(b => Normalize(b.descriptor.displayName) == Normalize(name) || Normalize(b.descriptor.name) == Normalize(name));
+            var block = context.blocks.Select(b => b.value).FirstOrDefault(b => b.isCustomBlock && b.customName == name) ??
+                context.blocks.Select(b => b.value).FirstOrDefault(b => Normalize(b.descriptor.displayName) == Normalize(name) || Normalize(b.descriptor.name) == Normalize(name));
             if (block == null)
             {
                 var descriptor = WhimSurfaceSubTarget.SupportedBlocks.FirstOrDefault(d =>

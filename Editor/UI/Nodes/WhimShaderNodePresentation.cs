@@ -215,7 +215,7 @@ namespace DCFApixels.WhimShader
         // WhimTex ShaderGraphNodes.CanHaveNodePreview excludes Parameter/Split/Reroute and constants.
         // Native hasPreview supplies the corresponding eligibility for its larger node catalogue.
         internal static bool SupportsPreview(AbstractMaterialNode node) => node != null && node.hasPreview &&
-            node is not (BlockNode or PropertyNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
+            node is not (BlockNode or PropertyNode or CustomInterpolatorNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
         internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
             !slot.hidden && slot is not WhimGeometrySlot && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
 
@@ -315,7 +315,8 @@ namespace DCFApixels.WhimShader
                     if (redirect) RemoveSkin("Styles/RedirectNode");
                 }
                 else if (!block) changes.Class(view, "whimshader-shader-graph-node");
-                if (view is PropertyNodeView)
+                if (Model is CustomInterpolatorNode) changes.Class(view, "whimshader-interpolator");
+                if (view is PropertyNodeView || Model is CustomInterpolatorNode)
                 {
                     changes.Class(view, "whimshader-shader-graph-parameter-node");
                     changes.Class(view.Q("icon"), "whimshader-presentation-hidden");
@@ -525,8 +526,12 @@ namespace DCFApixels.WhimShader
                     badge = new Label { name = "port-metadata", pickingMode = PickingMode.Ignore, enableRichText = false };
                     badge.AddToClassList("whimshader-shader-graph-port-metadata"); labelArea.Add(badge);
                     // The property title sits inside ShaderPort. Ignoring it lets the edge connector capture the press.
-                    if (port.slot?.owner is PropertyNode)
+                    if (port.slot?.owner is PropertyNode or CustomInterpolatorNode or BlockNode { isCustomBlock: true })
                     {
+                        if (port.slot.owner is BlockNode)
+                            labelArea.tooltip = "Drag onto the canvas to create a reader.";
+                        else if (port.slot.owner is CustomInterpolatorNode)
+                            labelArea.tooltip = "Double-click to show the interpolator in Vertex.";
                         var picking = label.pickingMode;
                         label.pickingMode = PickingMode.Ignore;
                         labelArea.pickingMode = PickingMode.Position;
@@ -562,7 +567,7 @@ namespace DCFApixels.WhimShader
                 port.portColor = geometry ? (Color)ShaderGraphCatalogIcon.GeometryColor : WhimShaderNodeDrawing.PortColor(type);
                 if (label != null && !redirect)
                 {
-                    label.text = port.slot.RawDisplayName() +
+                    label.text = port.slot.owner is CustomInterpolatorNode reader ? reader.customBlockNodeName : port.slot.RawDisplayName() +
                         (port.slot.owner is UnityPBRNode lighting && !lighting.Uses(port.slot.id) ? " (off)" : "");
                     badge.text = geometry ? "geo" : port.slot is ColorRGBMaterialSlot or ColorRGBAMaterialSlot || port.slot.owner is ColorNode ||
                         port.slot.owner is PropertyNode property && property.property is ColorShaderProperty ? "col" : WhimShaderNodeDrawing.PortTypeLabel(type);
@@ -619,11 +624,11 @@ namespace DCFApixels.WhimShader
 
             void PressProperty(MouseDownEvent evt)
             {
-                if (evt.button == 0 && port.node is PropertyNodeView node)
-                    WhimShaderNodeBranches.ForwardNodePress(node, evt);
+                if (evt.button == 0 && port.node != null)
+                    WhimShaderNodeBranches.ForwardNodePress(port.node, evt);
             }
             bool OverConnector(Vector2 point) => port.ContainsPoint(port.WorldToLocal(point)) &&
-                !(port.slot?.owner is PropertyNode && labelArea != null && labelArea.worldBound.Contains(point));
+                !(port.slot?.owner is PropertyNode or CustomInterpolatorNode or BlockNode { isCustomBlock: true } && labelArea != null && labelArea.worldBound.Contains(point));
             void Enter(PointerEnterEvent evt) { hovered = OverConnector(evt.position); connector?.MarkDirtyRepaint(); }
             void Move(PointerMoveEvent evt) { hovered = OverConnector(evt.position); connector?.MarkDirtyRepaint(); }
             void Leave(PointerLeaveEvent evt) { hovered = false; connector?.MarkDirtyRepaint(); }
