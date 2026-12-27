@@ -201,10 +201,10 @@ namespace DCFApixels.WhimShader
                 rootVisualElement.AddToClassList("whimshader-theme");
                 rootVisualElement.AddToClassList("whimshader-native");
                 rootVisualElement.EnableInClassList("whimshader-shader-graph--light", !EditorGUIUtility.isProSkin);
-                foreach (string file in new[] { "Workspace/ShaderGraphWorkspace.uss", "WhimShaderWindow.uss", "WhimShaderNative.uss", "WhimShaderHost.uss" })
+                foreach (string file in new[] { "WhimShaderTheme.uss", "Workspace/ShaderGraphWorkspace.uss", "WhimShaderWindow.uss", "WhimShaderNative.uss", "WhimShaderHost.uss" })
                 {
                     var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(PackagePath + "/Editor/UI/" + file);
-                    if (sheet != null) rootVisualElement.styleSheets.Add(sheet);
+                    if (sheet != null && !rootVisualElement.styleSheets.Contains(sheet)) rootVisualElement.styleSheets.Add(sheet);
                 }
                 if (Graph == null)
                 {

@@ -55,7 +55,7 @@ namespace DCFApixels.WhimShader
             inspectorRoot.AddToClassList("whimshader-parameters-panel"); inspectorRoot.name = "whimshader-parameter-inspector";
             inspectorRoot.Add(inspector);
             var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Packages/com.dcfapixels.whimshader/Editor/UI/Parameters/WhimShaderParameters.uss");
-            if (sheet != null) { styleSheets.Add(sheet); inspectorRoot.styleSheets.Add(sheet); graphView.styleSheets.Add(sheet); }
+            if (sheet != null) { styleSheets.Add(sheet); inspectorRoot.styleSheets.Add(sheet); }
             var toolbar = new UnityEditor.UIElements.Toolbar();
             toolbar.AddToClassList("whimshader-shader-graph-parameter-toolbar");
             var add = new ToolbarMenu { name = "graph-add-parameter" };

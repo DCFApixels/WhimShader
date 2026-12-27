@@ -1,0 +1,50 @@
+/* Shared theme values extracted from WhimTexSplitView.uss.
+   Load before WhimShaderWindow.uss; add whimshader-theme to the window root. */
+.whimshader-theme {
+    --whimshader-icon: #d2d2d2;
+    --whimshader-neutral-33: #333333;
+    --ws-canvas: rgb(32, 32, 32);
+    --ws-node-surface: rgba(46, 46, 46, 0.8);
+    --ws-field-surface: rgba(63, 63, 63, 0.8);
+    --ws-field-border: rgba(25, 25, 25, 0.8);
+    --ws-badge: rgba(128, 128, 128, 0.16);
+    --ws-highlight: rgb(68, 192, 255);
+    --ws-highlight-fill: rgba(68, 192, 255, 0.4);
+    --ws-highlight-width: 2px;
+    --ws-error: rgb(225, 90, 80);
+    --ws-stage-geometry: #ad84db;
+    --ws-stage-vertex: #5790c6;
+    --ws-stage-fragment: #ca8543;
+    --ws-stage-unused: #858585;
+    /* GraphView ShaderPort and PortInputView, Editor 6000.7 */
+    --ws-port-height: 24px;
+    --ws-port-font: 11px;
+    --ws-connector: 8px;
+    --ws-connector-outset: -4px;
+    --ws-gap: 4px;
+    --ws-field-height: 21px;
+    --ws-field-width: 232px;
+    --ws-stub-width: 16px;
+    --ws-badge-radius: 3px;
+    --ws-field-radius: 2px;
+    --ws-reroute-radius: 8px;
+    /* GraphView Pill #node-border in Unity 6000.7 */
+    --ws-pill-radius: 12px;
+    --ws-grip: rgb(128, 128, 128);
+    --ws-grip-hover: rgb(100, 175, 235);
+    --ws-divider: rgba(0, 0, 0, 0.45);
+    --whimshader-panel-tab-background: var(--unity-colors-default-background);
+    --whimshader-panel-tab-hover: var(--unity-colors-tab-background);
+    --whimshader-panel-tab-active: var(--unity-colors-window-background);
+    --whimshader-panel-tab-border: var(--unity-colors-default-border);
+    --whimshader-panel-tab-text: rgb(160, 160, 160);
+    --whimshader-panel-tab-active-text: rgb(240, 240, 240);
+}
+.whimshader-theme.whimshader-shader-graph--light {
+    --ws-canvas: rgb(170, 170, 170);
+    --ws-field-surface: rgba(194, 194, 194, 0.95);
+    --whimshader-panel-tab-background: var(--unity-colors-tab-background);
+    --whimshader-panel-tab-hover: var(--unity-colors-button-background-hover);
+    --whimshader-panel-tab-text: var(--unity-colors-label-text);
+    --whimshader-panel-tab-active-text: var(--unity-colors-label-text);
+}

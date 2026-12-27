@@ -1,0 +1,97 @@
+/* Adapted from WhimTex ShaderGraphWindow.uss. MIT, see ../Workspace/LICENSE.WhimTex.md. */
+/* Native RedirectNode.uss spacing, with a narrower body and a 24px port row. */
+.node.whimshader-shader-graph-reroute {
+    width: 48px;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: var(--ws-reroute-radius);
+}
+.whimshader-shader-graph-reroute #node-border {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: var(--ws-reroute-radius);
+}
+.whimshader-shader-graph-reroute #selection-border {
+    margin: 0;
+    border-radius: var(--ws-reroute-radius);
+}
+.whimshader-shader-graph-reroute #node-border #contents #top #input,
+.whimshader-shader-graph-reroute #node-border #contents #top #output {
+    width: 50%;
+    padding: 0;
+    justify-content: center;
+}
+.whimshader-shader-graph-reroute #top {
+    height: auto;
+    align-items: stretch;
+}
+.whimshader-shader-graph-reroute .port {
+    width: 100%;
+    flex-grow: 0;
+    flex-shrink: 0;
+    height: var(--ws-port-height);
+    padding: 0;
+    margin: 0;
+    align-items: center;
+}
+.whimshader-shader-graph-reroute #connector {
+    margin-top: 0;
+    margin-bottom: 0;
+    align-self: center;
+}
+.whimshader-shader-graph-reroute .input > #connector {
+    margin-left: 6px;
+    margin-right: 0;
+}
+.whimshader-shader-graph-reroute .output > #connector {
+    margin-left: 0;
+    margin-right: 6px;
+}
+/* WhimTex removes these from RerouteView. Keep the native containers for rebinding. */
+.whimshader-shader-graph-reroute #title,
+.whimshader-shader-graph-reroute #titleContainer,
+.whimshader-shader-graph-reroute #divider,
+.whimshader-shader-graph-reroute #extension { display: none; }
+
+.whimshader-reroute #reroute-choice {
+    position: absolute; left: 16px; height: var(--ws-port-height); width: 16px;
+    justify-content: center; align-items: center;
+}
+.whimshader-reroute #reroute-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
+.whimshader-reroute #reroute-choice:hover #reroute-dot,
+.whimshader-reroute #reroute-choice.whimshader-selected #reroute-dot { border-color: rgb(235,235,235); }
+/* The ghost continues the two panels without affecting the node's measured height. */
+.whimshader-reroute #reroute-gap {
+    position: absolute; left: 0; right: 0; flex-direction: row; overflow: hidden;
+    background-color: rgba(108, 188, 235, 0.13);
+    border-width: 1px; border-color: rgba(151, 209, 244, 0.4);
+}
+.whimshader-reroute-above #reroute-gap {
+    border-top-left-radius: var(--ws-reroute-radius); border-top-right-radius: var(--ws-reroute-radius); border-bottom-width: 0;
+}
+.whimshader-reroute-below #reroute-gap {
+    border-bottom-left-radius: var(--ws-reroute-radius); border-bottom-right-radius: var(--ws-reroute-radius); border-top-width: 0;
+}
+.node.whimshader-reroute-above #node-border, .node.whimshader-reroute-above #selection-border {
+    border-top-left-radius: 0; border-top-right-radius: 0;
+}
+.node.whimshader-reroute-below #node-border, .node.whimshader-reroute-below #selection-border {
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+}
+.whimshader-reroute #reroute-ghost-input, .whimshader-reroute #reroute-ghost-output {
+    width: 50%; opacity: 0.55; justify-content: center;
+}
+.whimshader-reroute #reroute-ghost-socket {
+    width: var(--ws-connector); height: var(--ws-connector); margin-left: 5px; border-width: 1px; border-radius: 4px;
+}
+.whimshader-reroute #reroute-ghost-plus {
+    position: absolute; top: 0; bottom: 0; left: 0; right: 0; padding: 0; margin: 0;
+    -unity-text-align: middle-center; font-size: 13px; color: rgba(207, 235, 255, 0.92);
+}
+.whimshader-native .whimshader-reroute-inactive { opacity: 0.3; }
+.whimshader-native .whimshader-reroute-inactive:hover,
+.whimshader-native .whimshader-reroute-inactive.selected { opacity: 0.85; }

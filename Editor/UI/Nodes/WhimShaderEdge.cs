@@ -75,7 +75,7 @@ namespace DCFApixels.WhimShader
                 {
                     float outset = port?.node switch
                     {
-                        PropertyNodeView => 20,
+                        IShaderNodeView n when WhimShaderPill.Supports(n.node) => 20,
                         MaterialNodeView { node: not WhimShaderRerouteNode } => 12,
                         _ => 0
                     };

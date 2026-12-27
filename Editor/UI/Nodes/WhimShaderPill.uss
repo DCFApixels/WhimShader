@@ -1,0 +1,46 @@
+/* One GraphView Pill for property and interpolator readers, including palette drags.
+   Leave its theme, sliced texture, shape and selection to the native template. */
+.whimshader-pill #title, .whimshader-pill #input,
+.whimshader-pill #divider, .whimshader-pill #extension,
+.whimshader-pill #controls, .whimshader-pill #dropdowns,
+.whimshader-pill #preview, .whimshader-pill #previewContainer {
+    display: none;
+}
+.whimshader-pill #pill #node-border {
+    padding-right: 0;
+}
+.whimshader-pill #contents #top #output {
+    background-color: transparent;
+    flex-grow: 1;
+}
+.whimshader-pill #node-border .whimshader-shader-graph-port {
+    height: var(--ws-port-height);
+    padding-left: var(--ws-gap);
+    padding-right: var(--ws-gap);
+}
+.whimshader-pill #node-border #connector {
+    width: var(--ws-connector);
+    height: var(--ws-connector);
+    margin-left: var(--ws-gap);
+}
+.whimshader-pill .whimshader-shader-graph-port-label {
+    align-self: stretch;
+}
+.whimshader-pill #node-border ShaderPort > #port-label > #type {
+    height: auto;
+    margin-top: 0;
+}
+.whimshader-pill .whimshader-shader-graph-port-metadata {
+    font-size: var(--ws-port-font);
+}
+.whimshader-node-presentation .whimshader-pill > #disabledOverlay {
+    border-radius: var(--ws-pill-radius);
+}
+/* The native Pill skin is local to each node. Target its selection
+   border as well as the corresponding Vertex block. */
+.whimshader-node-presentation .whimshader-pill-highlight #pill #selection-border,
+.whimshader-node-presentation .whimshader-pill-highlight #selection-border {
+    background-color: var(--ws-highlight-fill);
+    border-color: var(--ws-highlight);
+    border-width: var(--ws-highlight-width);
+}

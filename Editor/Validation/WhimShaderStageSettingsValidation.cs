@@ -249,8 +249,88 @@ namespace DCFApixels.WhimShader
             await Layout();
             Check(Graph.GetNodes<CustomInterpolatorNode>().Single(r => r.e_targetBlockNode == fresh)
                 .FindOutputSlot<MaterialSlot>(0).stageCapability == ShaderStageCapability.Fragment, "reader is fragment-only");
+            await ValidatePills(Declaration(), Layout, Check);
             Check(previewService.RawRenderCount == 0 && previewService.ShaderBuildCount == 0, "no GPU preview work");
             return new { passed = checks.Count, checks };
+        }
+
+        async Task ValidatePills(BlockNode declaration, Func<Task> layout, Action<bool, string> check)
+        {
+            // Match both the text and slot type to catch differences in intrinsic width, too.
+            var property = new Vector2ShaderProperty { displayName = declaration.customName };
+            Graph.AddGraphInput(property);
+            var parameter = new PropertyNode();
+            Graph.AddNode(parameter, usePreviewPref: false);
+            parameter.property = property;
+            Graph.ValidateGraph();
+            var canvas = editor.graphView;
+            canvas.ClearSelection();
+            await layout();
+            var reference = canvas.Query<PropertyNodeView>().ToList().Single(v => v.node == parameter);
+            var reader = canvas.Query<MaterialNodeView>().ToList().Single(v => v.node is CustomInterpolatorNode r &&
+                r.e_targetBlockNode == declaration && !r.FindOutputSlot<MaterialSlot>(0).isConnected);
+
+            void Compare(VisualElement other, string state)
+            {
+                var image = reference.Q("node-border").resolvedStyle.backgroundImage.texture;
+                check(image != null && other.Q<Pill>("pill") != null &&
+                    other.Q("node-border").resolvedStyle.backgroundImage.texture == image &&
+                    other.Q("output").resolvedStyle.backgroundColor.a == 0, state + " native pill and transparent outlet");
+                check(reference.layout.size == other.layout.size && reference.layout.height > 0,
+                    $"{state} pill {other.layout.size} vs {reference.layout.size}");
+                foreach (string id in new[] { "selection-border", "node-border", "top", "output", "port-label", "type", "port-metadata", "connector" })
+                {
+                    var a = reference.Q(id);
+                    var b = other.Q(id);
+                    var x = a.resolvedStyle;
+                    var y = b.resolvedStyle;
+                    if (a.layout != b.layout || x.backgroundColor != y.backgroundColor || x.borderTopLeftRadius != y.borderTopLeftRadius ||
+                        x.borderTopColor != y.borderTopColor || x.borderTopWidth != y.borderTopWidth || x.fontSize != y.fontSize ||
+                        x.unityBackgroundImageTintColor != y.unityBackgroundImageTintColor || x.color != y.color || x.opacity != y.opacity)
+                        throw new InvalidOperationException($"{state} #{id} differs: {a.layout} vs {b.layout}, {x.backgroundColor} vs {y.backgroundColor}");
+                }
+                check(other.Q<Label>("type").text == property.displayName && other.Q<Label>("port-metadata").text == "2",
+                    state + " matching name, type, connector and selection");
+            }
+
+            Compare(reader, "Idle");
+            foreach (VisualElement element in new VisualElement[] { reference, reader })
+            {
+                using var enter = MouseEnterEvent.GetPooled();
+                enter.target = element;
+                element.SendEvent(enter);
+            }
+            await layout();
+            Compare(reader, "Hover");
+            var hover = reader.Q("selection-border").resolvedStyle;
+            check(reader.ClassListContains(WhimShaderPill.HighlightClass) && reference.ClassListContains(WhimShaderPill.HighlightClass) &&
+                hover.backgroundColor.a > 0 && hover.borderTopWidth > 0,
+                $"hover fill {hover.backgroundColor} outline {hover.borderTopWidth} reader {reader.ClassListContains(WhimShaderPill.HighlightClass)} parameter {reference.ClassListContains(WhimShaderPill.HighlightClass)}");
+            foreach (VisualElement element in new VisualElement[] { reference, reader })
+            {
+                using var leave = MouseLeaveEvent.GetPooled();
+                leave.target = element;
+                element.SendEvent(leave);
+            }
+            canvas.AddToSelection(reference);
+            canvas.AddToSelection(reader);
+            await layout();
+            Compare(reader, "Selected");
+            check(reader.selected && reference.selected && !reader.ClassListContains(WhimShaderPill.HighlightClass) &&
+                !reference.ClassListContains(WhimShaderPill.HighlightClass), "selection independent of hover");
+            canvas.ClearSelection();
+            await layout();
+            var choices = nodePalette.Entries().Select(e => e.userData).OfType<CatalogChoice>();
+            var parameterChoice = choices.First(c => c.entry.node is PropertyNode p && p.property == property);
+            using var ghost = new PaletteDragPreview(this);
+            foreach (var choice in new[] { parameterChoice, ReaderChoice(declaration) })
+            {
+                ghost.Begin(new NodePaletteDragData { palette = nodePalette, graph = Graph, choice = choice }, canvas.worldBound.center);
+                await layout();
+                check(ghost.View?.panel != null, "detached pill mounted");
+                Compare(ghost.View, "Drag " + choice.entry.node.GetType().Name);
+                ghost.Clear();
+            }
         }
     }
 }

@@ -42,7 +42,7 @@ namespace DCFApixels.WhimShader
             if (hovered) hoveredProperty = id;
             else if (hoveredProperty == id) hoveredProperty = null;
             foreach (var pair in nodeHover)
-                pair.Key.EnableInClassList("whimshader-parameter-node-hover", (pair.Key.node as PropertyNode)?.property?.objectId == hoveredProperty && hoveredProperty != null);
+                pair.Key.EnableInClassList(WhimShaderPill.HighlightClass, (pair.Key.node as PropertyNode)?.property?.objectId == hoveredProperty && hoveredProperty != null);
             foreach (var element in definitions.Query<Foldout>(className: "whimshader-parameter-block").ToList())
             {
                 var item = layout?.Find(element.name.Substring("parameter-item-".Length));
@@ -79,7 +79,7 @@ namespace DCFApixels.WhimShader
             public void Dispose()
             {
                 view.UnregisterCallback<MouseEnterEvent>(Enter); view.UnregisterCallback<MouseLeaveEvent>(Leave);
-                view.RemoveFromClassList("whimshader-parameter-node-hover");
+                view.RemoveFromClassList(WhimShaderPill.HighlightClass);
             }
         }
     }

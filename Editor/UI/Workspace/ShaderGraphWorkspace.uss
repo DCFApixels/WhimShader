@@ -1,15 +1,4 @@
-/* Shared theme and menu rules extracted from WhimTexSplitView.uss.
-   Load before WhimShaderWindow.uss; add whimshader-theme to the window root. */
-.whimshader-theme {
-    --whimshader-surface: #383838;
-    --whimshader-surface-light: #c4c4c4;
-    --whimshader-header: #454545;
-    --whimshader-header-light: #d0d0d0;
-    --whimshader-icon: #d2d2d2;
-    --whimshader-neutral-33: #333333;
-    --whimshader-hover-overlay: rgba(128, 128, 128, 0.25);
-}
-
+/* Menu controls adapted from WhimTexSplitView.uss. */
 .unity-toolbar-menu.whimshader-layer-menu-button {
     --menu-hover: rgba(255, 255, 255, 0.12);
     --menu-pressed: rgba(255, 255, 255, 0.2);

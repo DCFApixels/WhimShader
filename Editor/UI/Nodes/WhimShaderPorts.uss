@@ -1,0 +1,181 @@
+/* Adapted from WhimTex ShaderGraphWindow.uss. MIT, see ../Workspace/LICENSE.WhimTex.md. */
+.whimshader-shader-graph #node-border .whimshader-shader-graph-port--resource #connector,
+.whimshader-shader-graph #node-border .whimshader-shader-graph-port--resource #connector #cap,
+.whimshader-shader-graph #node-border .whimshader-shader-graph-port--boolean #connector,
+.whimshader-shader-graph #node-border .whimshader-shader-graph-port--boolean #connector #cap,
+.whimshader-shader-graph-parameter-header .whimshader-shader-graph-port--resource #connector,
+.whimshader-shader-graph-parameter-header .whimshader-shader-graph-port--resource #cap,
+.whimshader-shader-graph-parameter-header .whimshader-shader-graph-port--boolean #connector,
+.whimshader-shader-graph-parameter-header .whimshader-shader-graph-port--boolean #cap {
+    border-radius: 0;
+}
+.whimshader-shader-graph-port--boolean #connector {
+    rotate: 45deg;
+    scale: 0.8 0.8;
+}
+.whimshader-shader-graph-port > #connector {
+    overflow: visible;
+}
+.whimshader-shader-graph-port {
+    /* Native ShaderPort.uss row metrics in Unity 6000.7. */
+    height: var(--ws-port-height);
+    align-items: center;
+    padding-left: var(--ws-gap);
+    padding-right: var(--ws-gap);
+}
+.whimshader-shader-graph-port-label {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+.whimshader-shader-graph-port-metadata {
+    flex-shrink: 0;
+    margin-left: 0;
+    margin-right: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: var(--ws-badge-radius);
+    background-color: var(--ws-badge);
+    color: var(--unity-colors-label-text);
+    opacity: 0.82;
+    -unity-text-align: middle-center;
+}
+.whimshader-shader-graph-port-metadata--following {
+    margin-left: 2px;
+}
+.whimshader-shader-graph-node #node-border .port.input {
+    padding-left: 0;
+}
+.whimshader-shader-graph-node #node-border .port.output {
+    padding-right: 0;
+}
+/* Center the native 8px connector on the inner edge of the node border. */
+.whimshader-shader-graph-node #node-border .port.input > #connector {
+    margin-left: var(--ws-connector-outset);
+}
+.whimshader-shader-graph-node #node-border .port.output > #connector {
+    margin-right: var(--ws-connector-outset);
+}
+.whimshader-shader-graph-port-row {
+    flex-direction: row;
+    overflow: visible;
+}
+.whimshader-shader-graph-node #input,
+.whimshader-shader-graph-node #output,
+.whimshader-shader-graph-node #contents,
+.whimshader-shader-graph-node #top,
+.whimshader-shader-graph-node #node-border,
+.whimshader-shader-graph-node #collapsible-area {
+    overflow: visible;
+}
+.whimshader-node-presentation PortInputView.whimshader-shader-graph-port-value {
+    /* Native PortInputView.uss layout in Unity 6000.7. */
+    position: absolute;
+    left: -236px;
+    width: var(--ws-field-width);
+    padding: 0;
+    height: var(--ws-port-height);
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+}
+.whimshader-node-presentation PortInputView > #container.whimshader-shader-graph-value-fields {
+    /* Unity 6000.7 Vector field: 17px input + 1px top/bottom spacing + 1px plaque borders. */
+    height: var(--ws-field-height);
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    background-color: var(--ws-field-surface);
+    border-color: var(--ws-field-border);
+    border-width: 1px;
+    border-radius: var(--ws-field-radius);
+    padding: 0 var(--ws-gap);
+    margin-right: var(--ws-stub-width);
+}
+.whimshader-shader-graph-value-fields > .unity-base-field,
+.whimshader-shader-graph-value-fields > .unity-button {
+    margin: 0;
+}
+.whimshader-shader-graph-value-fields > .unity-float-field {
+    /* Measured Vector2Field X component in Unity 6000.7: label 17 + input 28. */
+    width: 45px;
+}
+.whimshader-shader-graph-value-fields > .unity-color-field {
+    /* Native ColorRGBASlotControlView.uss width in Unity 6000.7. */
+    width: 41px;
+}
+.whimshader-shader-graph-value-fields > .whimshader-shader-graph-resource-value {
+    /* Compact resource swatches; height and contents use native field styles. */
+    width: 108px;
+    min-width: 0;
+}
+/* Match the scalar's native X component: label 17 + input 28, inter-component spacing 4. */
+.whimshader-shader-graph-value-fields > .unity-vector2-field {
+    width: 94px;
+}
+.whimshader-shader-graph-value-fields > .unity-vector3-field {
+    width: 143px;
+}
+.whimshader-shader-graph-value-fields > .unity-vector4-field {
+    width: 192px;
+}
+.whimshader-shader-graph-value-fields .unity-composite-field__field {
+    margin-left: var(--ws-gap);
+    margin-right: 0;
+}
+.whimshader-shader-graph-value-fields .unity-composite-field__field--first {
+    margin-left: 0;
+}
+.whimshader-shader-graph-value-fields .unity-composite-field__field-spacer {
+    display: none;
+}
+.whimshader-shader-graph-value-fields .unity-base-field__input {
+    margin-left: 0;
+    margin-right: 0;
+}
+.whimshader-shader-graph-uv-mode {
+    width: 74px;
+}
+.whimshader-shader-graph-uv-vector3 .whimshader-shader-graph-uv-mode {
+    /* Native Vector3Field in Unity 6000.7: two flex shares and the 4px X/Y gap. */
+    width: auto;
+    min-width: 0;
+    flex-basis: var(--ws-gap);
+    flex-grow: 2;
+}
+.whimshader-shader-graph-value-stub {
+    position: absolute;
+    right: 0;
+    width: var(--ws-stub-width);
+    height: 1px;
+    top: 11px;
+}
+/* Native ShaderPort's label moves into WhimTex's label+type-badge row.
+   Retain ShaderPort.uss label metrics now that #type is no longer its direct child. */
+.whimshader-node-presentation ShaderPort > #port-label > #type {
+    font-size: var(--ws-port-font);
+    height: 16px;
+    padding-left: 0; padding-right: 0;
+    margin-left: var(--ws-gap); margin-right: 0;
+    margin-top: var(--ws-gap); margin-bottom: 0;
+}
+/* WhimTex's native-vector budget: 17px label + 28px text, with 4px component gap.
+   Retain the native controls and their draggers/callbacks; adjust only their existing wrappers. */
+.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiFloatSlotControlView > #dummy,
+.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiIntegerSlotControlView > #dummy {
+    width: 17px;
+    flex-shrink: 0;
+}
+.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiFloatSlotControlView > .unity-base-field,
+.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiIntegerSlotControlView > .unity-base-field {
+    width: 28px;
+    margin: 0;
+    flex-shrink: 0;
+}
+.whimshader-node-presentation .whimshader-shader-graph-value-fields #dummy.whimshader-value-component-following {
+    margin-left: var(--ws-gap);
+}

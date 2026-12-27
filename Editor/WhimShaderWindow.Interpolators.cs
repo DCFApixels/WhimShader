@@ -68,7 +68,7 @@ namespace DCFApixels.WhimShader
                 canvas.Query<MaterialNodeView>().ForEach(v =>
                 {
                     if (InterpolatorOf(v.node) == block)
-                        v.EnableInClassList("whimshader-shader-graph-parameter-highlight", active);
+                        v.EnableInClassList(WhimShaderPill.HighlightClass, active);
                 });
             }
             canvas.RegisterCallback<MouseEnterEvent>(e => { if (e.target is MaterialNodeView) Highlight(e.target, true); }, TrickleDown.TrickleDown);

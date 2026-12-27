@@ -1,7 +1,60 @@
-/* Native-container bridge for the unchanged WhimTex visual stylesheet in ../WhimShaderWindow.uss.
-   Copyright (c) 2026 Mikhail. MIT; see ../Workspace/LICENSE.WhimTex.md.
-   Dimensions below come from WhimTex ShaderGraphWindow.uss, not new node metrics. */
-
+/* Adapted from WhimTex ShaderGraphWindow.uss.
+   Copyright (c) 2026 Mikhail. MIT, see ../Workspace/LICENSE.WhimTex.md. */
+.whimshader-shader-graph-node {
+    min-width: 0;
+    overflow: visible;
+}
+.whimshader-shader-graph-node.whimshader-shader-graph-node--preview {
+    min-width: 174px;
+}
+.whimshader-shader-graph-node #extension {
+    /* Native GraphView Node.uss: #contents > #top > #output (Unity 6000.7). */
+    background-color: var(--ws-node-surface);
+}
+.whimshader-shader-graph-function-actions { flex-direction: row; flex-wrap: wrap; }
+/* Default code editor width; content scrolls instead of sizing the node. */
+.whimshader-shader-graph-function { width: 200px; }
+.whimshader-shader-graph-function-port { flex-direction: column; }
+.whimshader-shader-graph-function-port > .unity-base-field { min-width: 0; }
+.whimshader-shader-graph-function-port > .unity-button { flex-shrink: 0; }
+.whimshader-shader-graph-function-signature { white-space: normal; opacity: 0.65; }
+.whimshader-shader-graph-function-code-foldout > .unity-foldout__content { margin-left: 0; }
+.whimshader-shader-graph-function-resize { position: absolute; right: 1px; bottom: 1px; margin: 0; opacity: 0.6; cursor: resize-up-left; }
+.whimshader-shader-graph-node--error #node-border {
+    border-color: var(--ws-error);
+    border-width: 2px;
+}
+.whimshader-shader-graph-node-field {
+    min-width: 0;
+}
+.whimshader-shader-graph-node-field > .unity-base-field__label {
+    min-width: 0;
+    flex-shrink: 1;
+}
+.whimshader-shader-graph-branch-highlight #node-border {
+    border-color: rgba(128, 180, 205, 0.7);
+}
+.edge.whimshader-shader-graph-branch-highlight { --edge-width: 3; }
+.whimshader-shader-graph-message {
+    position: absolute;
+    left: 100%;
+    top: 4px;
+    margin-left: 4px;
+    width: 16px;
+    height: 16px;
+    overflow: visible;
+}
+.whimshader-shader-graph-message > #message-icon { width: 16px; height: 16px; }
+.whimshader-shader-graph-message-popup {
+    position: absolute;
+    left: 100%;
+    top: 0;
+    margin-left: 4px;
+    min-width: 180px;
+    width: 320px;
+    white-space: normal;
+}
+.whimshader-parked-input { opacity: 0.55; }
 .whimshader-node-presentation .whimshader-presentation-hidden { display: none; }
 .whimshader-node-presentation .whimshader-node-options {
     background-color: transparent;
@@ -28,61 +81,17 @@
 .whimshader-category-colors #title {
     border-bottom-color: #AEAEAE;
 }
-/* Preserve native disabled indication after removing only MaterialNodeView's visual skin. */
-.whimshader-node-presentation MaterialNodeView > #disabledOverlay {
+/* Match Shader Graph 17.7 PropertyNodeView.uss for both native node classes. */
+.whimshader-node-presentation .whimshader-shader-graph-node > #disabledOverlay {
     position: absolute;
-    left: 4px; right: 4px; top: 4px; bottom: 4px;
-    border-radius: 4px;
+    left: var(--ws-gap); right: var(--ws-gap); top: var(--ws-gap); bottom: var(--ws-gap);
+    border-radius: var(--ws-gap);
+    background-color: rgba(32, 32, 32, 0);
 }
-.whimshader-node-presentation MaterialNodeView.disabled > #disabledOverlay {
+.whimshader-node-presentation .whimshader-shader-graph-node.disabled > #disabledOverlay {
     background-color: rgba(32, 32, 32, 0.5);
 }
-.whimshader-node-presentation MaterialNodeView.disabled:hover > #disabledOverlay {
+.whimshader-node-presentation .whimshader-shader-graph-node.disabled:hover > #disabledOverlay,
+.whimshader-node-presentation .whimshader-pill.disabled:checked > #disabledOverlay {
     background-color: rgba(32, 32, 32, 0.25);
-}
-
-/* Native ShaderPort's label moves into WhimTex's label+type-badge row.
-   Retain ShaderPort.uss label metrics now that #type is no longer its direct child. */
-.whimshader-node-presentation ShaderPort > #port-label > #type {
-    font-size: 11px;
-    height: 16px;
-    padding-left: 0; padding-right: 0;
-    margin-left: 4px; margin-right: 0;
-    margin-top: 4px; margin-bottom: 0;
-}
-.whimshader-node-presentation PropertyNodeView #node-border ShaderPort > #port-label > #type {
-    height: auto;
-    margin-top: 0;
-}
-.whimshader-node-presentation PortInputView.whimshader-shader-graph-port-value {
-    left: -236px;
-    width: 232px;
-    height: 24px;
-    padding: 0;
-}
-.whimshader-node-presentation PortInputView > #container.whimshader-shader-graph-value-fields {
-    height: 21px;
-    padding: 0 4px;
-    margin-right: 16px;
-}
-/* WhimTex's native-vector budget: 17px label + 28px text, with 4px component gap.
-   Retain the native controls and their draggers/callbacks; adjust only their existing wrappers. */
-.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiFloatSlotControlView > #dummy,
-.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiIntegerSlotControlView > #dummy {
-    width: 17px;
-    flex-shrink: 0;
-}
-.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiFloatSlotControlView > .unity-base-field,
-.whimshader-node-presentation .whimshader-shader-graph-value-fields MultiIntegerSlotControlView > .unity-base-field {
-    width: 28px;
-    margin: 0;
-    flex-shrink: 0;
-}
-.whimshader-node-presentation .whimshader-shader-graph-value-fields #dummy.whimshader-value-component-following {
-    margin-left: 4px;
-}
-
-.whimshader-preview-controls--always-visible,
-.whimshader-preview-controls--always-visible > .whimshader-shader-graph-preview-output {
-    visibility: visible;
 }

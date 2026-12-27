@@ -62,16 +62,12 @@ namespace DCFApixels.WhimShader
                         WhimShaderNodePresentation.ApplyStyles(overlay);
                     }
                     var listener = new CatalogEdgeListener(window);
-                    if (model is PropertyNode or CustomInterpolatorNode)
+                    if (WhimShaderPill.Supports(model))
                     {
                         // Match PropertyNodeView without subscribing a temporary view to the property.
                         var port = ShaderPort.Create(model.GetOutputSlots<MaterialSlot>().First(), listener);
                         bindings.Add(port.Dispose);
                         view = new TokenNode(null, port);
-                        view.styleSheets.Add(Resources.Load<StyleSheet>("Styles/PropertyNodeView"));
-                        view.AddToClassList("whimshader-shader-graph-parameter-node");
-                        view.Q("icon")?.AddToClassList("whimshader-presentation-hidden");
-                        view.Q("title-label")?.RemoveFromHierarchy();
                         Bind(port);
                     }
                     else
@@ -83,9 +79,9 @@ namespace DCFApixels.WhimShader
                     view.capabilities = 0;
                     view.style.position = Position.Relative;
                     overlay.Add(view);
-                    view.AddToClassList("whimshader-shader-graph-node");
-                    view.mainContainer.style.overflow = StyleKeyword.Null;
-                    view.Q("selection-border")?.SendToBack();
+                    var frame = new WhimShaderNodePresentation.Changes();
+                    bindings.Add(frame.Restore);
+                    WhimShaderNodePresentation.BindFrame(view, model, frame);
                     if (model is WhimShaderCustomFunctionNode function)
                     {
                         var code = new WhimShaderFunctionEditor(function, view, null);
@@ -101,7 +97,7 @@ namespace DCFApixels.WhimShader
                         preview.SetState(WhimShaderNodePresentationMetadata.Read(model), WhimShaderNodePresentation.PreviewSlots(model));
                         view.EnableInClassList("whimshader-shader-graph-node--preview", expanded);
                     }
-                    if (model is not (PropertyNode or CustomInterpolatorNode)) { view.RefreshPorts(); view.RefreshExpandedState(); }
+                    if (!WhimShaderPill.Supports(model)) { view.RefreshPorts(); view.RefreshExpandedState(); }
                     IgnoreInput(overlay);
                     view.RegisterCallback<GeometryChangedEvent>(Geometry);
                     root.Add(overlay);

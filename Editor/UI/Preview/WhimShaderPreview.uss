@@ -9,8 +9,8 @@
     padding-right: 6px;
     border-top-width: 1px;
     border-bottom-width: 1px;
-    border-top-color: rgba(0, 0, 0, 0.45);
-    border-bottom-color: rgba(0, 0, 0, 0.45);
+    border-top-color: var(--ws-divider);
+    border-bottom-color: var(--ws-divider);
     -unity-font-style: bold;
     cursor: resize-vertical;
 }
@@ -20,7 +20,7 @@
     margin-left: 4px;
     border-top-width: 1px;
     border-bottom-width: 1px;
-    border-color: rgb(128, 128, 128);
+    border-color: var(--ws-grip);
 }
 .whimshader-output-preview-surface {
     flex-grow: 1;
@@ -131,7 +131,6 @@
     cursor: arrow;
 }
 
-.whimshader-hidden { display: none; }
 .whimshader-pass-inactive { opacity: 0.36; }
 .whimshader-pass-inactive:hover, .whimshader-pass-inactive.selected,
 .whimshader-pass-inactive.whimshader-shader-graph-branch-highlight { opacity: 1; }

@@ -8,9 +8,9 @@
 }
 .whim-stack-header > Label { flex-grow: 1; -unity-font-style: bold; }
 .whim-stack-header > Button { padding-left: 4px; padding-right: 4px; margin: 1px; }
-.whim-stack-Geometry { border-left-color: #ad84db; }
-.whim-stack-Vertex { border-left-color: #5790c6; }
-.whim-stack-Fragment { border-left-color: #ca8543; }
+.whim-stack-Geometry { border-left-color: var(--ws-stage-geometry); }
+.whim-stack-Vertex { border-left-color: var(--ws-stage-vertex); }
+.whim-stack-Fragment { border-left-color: var(--ws-stage-fragment); }
 #whim-stage-strip {
     position: absolute;
     left: 0;
@@ -20,10 +20,10 @@
     flex-direction: row;
 }
 #whim-stage-strip > VisualElement { flex-grow: 1; }
-.whim-stage-Geometry { background-color: #ad84db; }
-.whim-stage-Vertex { background-color: #5790c6; }
-.whim-stage-Fragment { background-color: #ca8543; }
-.whim-stage-Unused { background-color: #858585; }
+.whim-stage-Geometry { background-color: var(--ws-stage-geometry); }
+.whim-stage-Vertex { background-color: var(--ws-stage-vertex); }
+.whim-stage-Fragment { background-color: var(--ws-stage-fragment); }
+.whim-stage-Unused { background-color: var(--ws-stage-unused); }
 /* Footer and grip from WhimTexSplitView.uss. Keep the native Foldout toggle. */
 .whimshader-generated-source { flex-shrink: 0; margin: 0; overflow: hidden; }
 .whimshader-generated-source > Toggle {
@@ -34,7 +34,7 @@
     padding-left: 6px;
     padding-right: 6px;
     border-top-width: 1px;
-    border-top-color: rgba(0,0,0,0.45);
+    border-top-color: var(--ws-divider);
 }
 .whimshader-generated-source > Toggle > .unity-toggle__input { flex-grow: 0; }
 .whimshader-code-grip {
@@ -45,68 +45,13 @@
     margin-right: 4px;
     border-top-width: 1px;
     border-bottom-width: 1px;
-    border-color: rgb(128,128,128);
+    border-color: var(--ws-grip);
     cursor: resize-vertical;
 }
-.whimshader-code-grip:hover { border-color: rgb(100,175,235); }
+.whimshader-code-grip:hover { border-color: var(--ws-grip-hover); }
 .whimshader-compile-status { flex-shrink: 1; -unity-text-align: middle-right; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .whimshader-diagnostics { flex-shrink: 0; margin: 0; }
 .whimshader-diagnostics .unity-help-box { flex-shrink: 0; }
 .whimshader-diagnostics .whimshader-diagnostic-link { cursor: link; }
 .whimshader-diagnostics .whimshader-diagnostic-link:hover { background-color: rgba(80,150,220,0.2); }
 .whimshader-diagnostics .whimshader-pass { -unity-font-style: bold; }
-
-/* WhimTex removes these from RerouteView. Keep the native containers for rebinding. */
-.whimshader-shader-graph-reroute #title,
-.whimshader-shader-graph-reroute #titleContainer,
-.whimshader-shader-graph-reroute #divider,
-.whimshader-shader-graph-reroute #extension { display: none; }
-
-/* Only real ports contribute to the height of a Reroute. */
-.node.whimshader-shader-graph-reroute.whimshader-reroute { height: auto; }
-.whimshader-reroute #node-border #contents #top { height: auto; align-items: stretch; }
-.whimshader-reroute #node-border .port { height: 24px; flex-grow: 0; flex-shrink: 0; }
-.whimshader-reroute #reroute-choice {
-    position: absolute; left: 16px; height: 24px; width: 16px;
-    justify-content: center; align-items: center;
-}
-.whimshader-reroute #reroute-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
-.whimshader-reroute #reroute-choice:hover #reroute-dot,
-.whimshader-reroute #reroute-choice.whimshader-selected #reroute-dot { border-color: rgb(235,235,235); }
-/* The ghost continues the two panels without affecting the node's measured height. */
-.whimshader-reroute #reroute-gap {
-    position: absolute; left: 0; right: 0; flex-direction: row; overflow: hidden;
-    background-color: rgba(108, 188, 235, 0.13);
-    border-width: 1px; border-color: rgba(151, 209, 244, 0.4);
-}
-.whimshader-reroute-above #reroute-gap {
-    border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-width: 0;
-}
-.whimshader-reroute-below #reroute-gap {
-    border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; border-top-width: 0;
-}
-.node.whimshader-reroute-above #node-border, .node.whimshader-reroute-above #selection-border {
-    border-top-left-radius: 0; border-top-right-radius: 0;
-}
-.node.whimshader-reroute-below #node-border, .node.whimshader-reroute-below #selection-border {
-    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
-}
-.whimshader-reroute #reroute-ghost-input, .whimshader-reroute #reroute-ghost-output {
-    width: 50%; opacity: 0.55; justify-content: center;
-}
-.whimshader-reroute #reroute-ghost-socket {
-    width: 8px; height: 8px; margin-left: 5px; border-width: 1px; border-radius: 4px;
-}
-.whimshader-reroute #reroute-ghost-plus {
-    position: absolute; top: 0; bottom: 0; left: 0; right: 0; padding: 0; margin: 0;
-    -unity-text-align: middle-center; font-size: 13px; color: rgba(207, 235, 255, 0.92);
-}
-.whimshader-native .whimshader-reroute-inactive { opacity: 0.3; }
-.whimshader-native .whimshader-reroute-inactive:hover,
-.whimshader-native .whimshader-reroute-inactive.selected { opacity: 0.85; }
-.whimshader-catalog { background-color: rgba(0,0,0,0.09); padding-left: 3px; }
-.whimshader-catalog-row { flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; background-color: rgb(56,56,56); padding-right: 3px; }
-.whimshader-catalog-row:hover { background-color: rgb(48,48,48); }
-.whimshader-catalog-group { background-color: rgba(0,0,0,0); }
-.whimshader-catalog-stripe { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; }
-.whimshader-catalog-row > Label { flex-shrink: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -91,9 +91,13 @@ namespace DCFApixels.WhimShader
         {
             host.AddToClassList("whimshader-shader-graph");
             host.AddToClassList("whimshader-node-presentation");
-            foreach (string path in new[] { Root + "WhimShaderWindow.uss", Root + "Preview/WhimShaderPreview.uss", Root + "Nodes/WhimShaderNodePresentation.uss" })
+            foreach (string file in new[]
             {
-                var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(path);
+                "WhimShaderNodePresentation.uss", "WhimShaderPorts.uss", "WhimShaderPill.uss",
+                "WhimShaderReroute.uss", "WhimShaderNodePreview.uss"
+            })
+            {
+                var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(Root + "Nodes/" + file);
                 if (sheet == null || host.styleSheets.Contains(sheet)) continue;
                 host.styleSheets.Add(sheet);
                 installed?.Add(sheet);
@@ -215,7 +219,7 @@ namespace DCFApixels.WhimShader
         // WhimTex ShaderGraphNodes.CanHaveNodePreview excludes Parameter/Split/Reroute and constants.
         // Native hasPreview supplies the corresponding eligibility for its larger node catalogue.
         internal static bool SupportsPreview(AbstractMaterialNode node) => node != null && node.hasPreview &&
-            node is not (BlockNode or PropertyNode or CustomInterpolatorNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
+            !WhimShaderPill.Supports(node) && node is not (BlockNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
         internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
             !slot.hidden && slot is not WhimGeometrySlot && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);
 
@@ -253,7 +257,7 @@ namespace DCFApixels.WhimShader
         }
 
         // Records only presentation changes, so disposal never destroys native views or controls.
-        sealed class Changes
+        internal sealed class Changes
         {
             readonly List<Action> undo = new();
             readonly HashSet<VisualElement> moved = new();
@@ -262,6 +266,11 @@ namespace DCFApixels.WhimShader
             {
                 if (element == null || element.ClassListContains(value)) return;
                 element.AddToClassList(value); Record(() => element.RemoveFromClassList(value));
+            }
+            internal void RemoveClass(VisualElement element, string value)
+            {
+                if (!element.ClassListContains(value)) return;
+                element.RemoveFromClassList(value); Record(() => element.AddToClassList(value));
             }
             internal void Name(VisualElement element, string value)
             {
@@ -278,6 +287,24 @@ namespace DCFApixels.WhimShader
                 if (index < 0) parent.Add(element); else parent.Insert(Math.Min(index, parent.childCount), element);
             }
             internal void Restore() { for (int i = undo.Count - 1; i >= 0; --i) undo[i](); undo.Clear(); }
+        }
+
+        // Apply exactly the same frame to a live GraphView node and its palette preview.
+        internal static void BindFrame(Node view, AbstractMaterialNode model, Changes changes)
+        {
+            if (model is not BlockNode) changes.Class(view, "whimshader-shader-graph-node");
+            if (WhimShaderPill.Supports(model)) WhimShaderPill.Bind(view, changes);
+            var container = view.mainContainer;
+            var overflow = container.style.overflow;
+            container.style.overflow = StyleKeyword.Null;
+            changes.Record(() => container.style.overflow = overflow);
+            var border = view.Q("selection-border");
+            if (border == null) return;
+            var parent = border.parent;
+            int index = parent.IndexOf(border);
+            if (index == 0) return;
+            border.SendToBack();
+            changes.Record(() => parent.Insert(Math.Min(index, parent.childCount), border));
         }
 
         sealed class Binding : IDisposable
@@ -306,33 +333,14 @@ namespace DCFApixels.WhimShader
                 metadata = Model is WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata;
                 block = Model is BlockNode; redirect = view is RedirectNodeView;
                 if (metadata) { changes.Class(view, "whimshader-presentation-hidden"); return; }
-                bool compact = redirect;
-                if (compact)
+                if (redirect)
                 {
                     // WhimTex RerouteView starts with a plain GraphView Node. The general node
                     // class moves ports onto the border and lets its children paint outside.
                     changes.Class(view, "whimshader-shader-graph-reroute");
-                    if (redirect) RemoveSkin("Styles/RedirectNode");
+                    RemoveSkin("Styles/RedirectNode");
                 }
-                else if (!block) changes.Class(view, "whimshader-shader-graph-node");
-                if (Model is CustomInterpolatorNode) changes.Class(view, "whimshader-interpolator");
-                if (view is PropertyNodeView || Model is CustomInterpolatorNode)
-                {
-                    changes.Class(view, "whimshader-shader-graph-parameter-node");
-                    changes.Class(view.Q("icon"), "whimshader-presentation-hidden");
-                }
-                if (!compact)
-                {
-                    var overflow = view.mainContainer.style.overflow;
-                    view.mainContainer.style.overflow = StyleKeyword.Null;
-                    changes.Record(() => view.mainContainer.style.overflow = overflow);
-                    var border = view.Q("selection-border");
-                    if (border != null)
-                    {
-                        var parent = border.parent; int index = parent.IndexOf(border);
-                        border.SendToBack(); changes.Record(() => parent.Insert(Math.Min(index, parent.childCount), border));
-                    }
-                }
+                else BindFrame(view, Model, changes);
                 if (material != null && !block)
                 {
                     // Inherit the same GraphView Node styling used by WhimTex; discard only the native
@@ -526,7 +534,7 @@ namespace DCFApixels.WhimShader
                     badge = new Label { name = "port-metadata", pickingMode = PickingMode.Ignore, enableRichText = false };
                     badge.AddToClassList("whimshader-shader-graph-port-metadata"); labelArea.Add(badge);
                     // The property title sits inside ShaderPort. Ignoring it lets the edge connector capture the press.
-                    if (port.slot?.owner is PropertyNode or CustomInterpolatorNode or BlockNode { isCustomBlock: true })
+                    if (WhimShaderPill.Supports(port.slot?.owner) || port.slot?.owner is BlockNode { isCustomBlock: true })
                     {
                         if (port.slot.owner is BlockNode)
                             labelArea.tooltip = "Drag onto the canvas to create a reader.";
