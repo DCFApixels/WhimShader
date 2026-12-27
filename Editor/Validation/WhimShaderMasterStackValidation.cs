@@ -206,8 +206,8 @@ namespace DCFApixels.WhimShader
             var stages = rootVisualElement.Q<DropdownField>("preview-stage");
             Check(stages.choices.SequenceEqual(new[] { "Geometry", "Vertex", "Fragment" }), "geometry preview available");
             var beforeStage = MultiJson.Serialize(bloom);
-            var passMenu = rootVisualElement.Q<DropdownField>("preview-pass");
-            passMenu.value = "Combined";
+            var passMenu = PreviewPassMenu();
+            SelectPassItem(passMenu, "Combined");
             string stagePath = Path.GetFullPath($"Temp/WhimShader/Previews/stages-{monitor}.png");
             Texture2D sheet = null;
             try
@@ -217,7 +217,7 @@ namespace DCFApixels.WhimShader
                     string stage = stages.choices[column];
                     stages.value = stage;
                     var frame = await PreviewService.DrawPassForValidation();
-                    Check(frame != null && stages.value == stage && passMenu.value == "Combined", stage + " stage preview");
+                    Check(frame != null && stages.value == stage && passMenu.text == "Combined", stage + " stage preview");
                     ReadPreviewColumn(frame, ref sheet, column);
                 }
                 sheet.Apply(false, false);

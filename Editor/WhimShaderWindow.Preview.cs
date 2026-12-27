@@ -23,7 +23,7 @@ namespace DCFApixels.WhimShader
             var viewport = rootVisualElement.Q("whimshader-body") ?? editor.parent;
             if (viewport == null) return;
             layout.Validate();
-            previewService = new WhimShaderPreviewService(Graph, editor, viewport, layout.preview,
+            previewService = new WhimShaderPreviewService(Graph, editor, viewport, layout,
                 SaveWorkspace,
                 () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); }, diagnostics);
             previewService.SourceInvalidated = () => InvalidateSource();

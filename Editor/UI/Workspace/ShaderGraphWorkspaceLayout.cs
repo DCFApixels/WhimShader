@@ -34,6 +34,8 @@ namespace DCFApixels.WhimShader
         public List<ShaderGraphPanelHostLayout> hosts = new();
         [SerializeField] bool settingsLayoutInitialized;
         static readonly Rect SettingsBounds = new(0, 0, 300, 220);
+        // An absent field in an existing workspace keeps highlighting enabled.
+        public bool hidePassBranches;
         public ShaderGraphPanelPlacement preview = new(new Rect(0, 0, 256, 276), ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom);
 
         internal ShaderGraphPanelLayoutNode Find(string id) => treeNodes.Find(n => n != null && n.id == id);

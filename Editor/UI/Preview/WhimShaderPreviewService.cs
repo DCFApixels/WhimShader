@@ -121,7 +121,7 @@ namespace DCFApixels.WhimShader
         }
 
         internal WhimShaderPreviewService(GraphData graph, GraphEditorView editor, VisualElement viewport,
-            ShaderGraphPanelPlacement placement, Action savePlacement, Action changed, WhimShaderDiagnostics diagnostics = null)
+            ShaderGraphWorkspaceLayout layout, Action savePlacement, Action changed, WhimShaderDiagnostics diagnostics = null)
         {
             this.graph = graph; this.editor = editor; this.viewport = viewport; this.changed = changed;
             this.diagnostics = diagnostics;
@@ -130,9 +130,14 @@ namespace DCFApixels.WhimShader
             sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(WhimShaderWindow.PackagePath + "/Editor/UI/Preview/WhimShaderPreview.uss");
             addedSheet = sheet != null && !viewport.styleSheets.Contains(sheet);
             if (addedSheet) viewport.styleSheets.Add(sheet);
-            finalPanel = new WhimShaderFinalPreviewPanel(placement, graph.isSubGraph, SetFinalSettings, savePlacement);
+            finalPanel = new WhimShaderFinalPreviewPanel(layout, graph.isSubGraph, SetFinalSettings, savePlacement);
             final = new Entry(this, graph.outputNode, true, finalPanel.Surface, finalPanel.Image);
             finalPanel.PassChanged = SelectPreviewPass;
+            finalPanel.HighlightChanged = () =>
+            {
+                marksDirty = true;
+                NextDelay = 0;
+            };
             finalPanel.MeshChanged = SelectMesh;
             finalPanel.StageChanged = SelectStage;
             finalPanel.SetMesh(graph.previewData.serializedMesh.mesh);
@@ -473,6 +478,9 @@ namespace DCFApixels.WhimShader
             HasNodeChanges = true;
             bool code = scope == ModificationScope.Graph || scope == ModificationScope.Topological;
             HasCodeChanges |= code;
+            // A route can change outside the currently previewed pass.
+            if (code && node is WhimShaderPassSwitchNode or WhimShaderRerouteNode or UnityPBRNode or BlockNode or CustomInterpolatorNode)
+                marksDirty = true;
             if (!code && node is PropertyNode { property: { } property })
                 changedProperties.Add(property);
             else propertiesDirty = true;

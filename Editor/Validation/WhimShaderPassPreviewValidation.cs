@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Serialization;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -14,6 +15,12 @@ namespace DCFApixels.WhimShader
     {
         public static Task<object> CheckPassPreview(string monitor) =>
             CheckGraphView(monitor, "Pass Preview", host => host.CheckPassImages(monitor));
+
+        ToolbarMenu PreviewPassMenu() => rootVisualElement.Q<ToolbarMenu>("preview-pass") ??
+            throw new InvalidOperationException("Pass selector is missing.");
+
+        static void SelectPassItem(ToolbarMenu menu, string label) =>
+            menu.menu.MenuItems().OfType<DropdownMenuAction>().Single(a => a.name == label).Execute();
 
         static void ReadPreviewColumn(RenderTexture frame, ref Texture2D sheet, int column)
         {
@@ -44,8 +51,10 @@ namespace DCFApixels.WhimShader
             CreateGUI();
             await Task.Delay(280);
             validationGuard.Check();
-            var menu = rootVisualElement.Q<DropdownField>("preview-pass");
-            if (menu == null || !menu.choices.SequenceEqual(new[] { "Forward", "Outline", "Combined" }))
+            var menu = PreviewPassMenu();
+            var choices = new[] { "Forward", "Outline", "Combined" };
+            if (!menu.menu.MenuItems().OfType<DropdownMenuAction>().Select(a => a.name)
+                .SequenceEqual(choices.Append("Highlight Pass Branches")))
                 throw new InvalidOperationException("Pass selector is missing.");
             var pbr = Graph.GetNodes<UnityPBRNode>().Single();
             var extra = Graph.GetNodes<AddNode>().Single();
@@ -61,7 +70,7 @@ namespace DCFApixels.WhimShader
                 for (int i = 0; i < 3; i++)
                 {
                     var before = MultiJson.Serialize(Graph);
-                    menu.index = i;
+                    SelectPassItem(menu, choices[i]);
                     if (MultiJson.Serialize(Graph) != before) throw new Exception("Preview selection edited the graph.");
                     nextUpdate = nextEdit = 0;
                     Update();
@@ -74,13 +83,13 @@ namespace DCFApixels.WhimShader
                         .ClassListContains(WhimShaderPreviewService.InactivePass);
                     active = canvas.Query(className: WhimShaderPreviewService.ActivePass).ToList().Count;
                     if (Muted(bridge) != (i == 0) || Muted(pbr) != (i == 1) || Muted(extra) != (i == 0) || active != (i == 2 ? 4 : 2))
-                        throw new Exception($"Wrong paths for {menu.value}: PBR muted={Muted(pbr)}, offset muted={Muted(extra)}, active={active}.");
+                        throw new Exception($"Wrong paths for {menu.text}: PBR muted={Muted(pbr)}, offset muted={Muted(extra)}, active={active}.");
                     foreach (var edge in canvas.edges)
                     {
                         if (edge.userData is not IEdge wire || wire.inputSlot.node is not WhimShaderPassSwitchNode) continue;
                         bool fallback = wire.inputSlot.slotId == WhimShaderPassSwitchNode.Default;
                         if (edge.ClassListContains(WhimShaderPreviewService.InactivePass) != (i == 0 && !fallback || i == 1 && fallback))
-                            throw new Exception("Wrong wire emphasis for " + menu.value);
+                            throw new Exception("Wrong wire emphasis for " + menu.text);
                     }
                 }
                 pixels.Apply(false, false);
@@ -138,7 +147,7 @@ namespace DCFApixels.WhimShader
                 mesh.value = null;
                 stages.value = "Vertex";
                 await PreviewService.DrawPassForValidation();
-                if (stages.value != "Vertex" || menu.value != "Combined") throw new Exception("Stage reset pass selection.");
+                if (stages.value != "Vertex" || menu.text != "Combined") throw new Exception("Stage reset pass selection.");
                 var controls = new WhimShaderNodePreviewSettings { mode = WhimShaderPreviewMode.Flat, channelMask = 1 };
                 PreviewService.SetFinalPreviewSettings(controls);
                 nextUpdate = nextEdit = 0;
@@ -155,8 +164,8 @@ namespace DCFApixels.WhimShader
                     if (heightMap.width != heightMap.height || PreviewService.RawRenderCount != flatRenders)
                         throw new Exception("Height should reuse the combined flat frame.");
                 }
-                if (menu.value != "Combined") throw new Exception("Display changes reset the pass selection.");
-                menu.index = 1;
+                if (menu.text != "Combined") throw new Exception("Display changes reset the pass selection.");
+                SelectPassItem(menu, "Outline");
                 WhimCustomPass.Remove(Graph, pass);
                 OnCustomPassChanged();
                 nextUpdate = nextEdit = 0;

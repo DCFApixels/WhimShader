@@ -66,18 +66,22 @@ namespace DCFApixels.WhimShader
         bool showMeshSettings;
         readonly DropdownField output;
         readonly Label title;
-        DropdownField passMenu;
-        readonly List<string> passIds = new();
+        const string HighlightLabel = "Highlight Pass Branches";
+        readonly ShaderGraphWorkspaceLayout workspace;
+        ToolbarMenu passMenu;
+        internal bool HighlightPassBranches => !workspace.hidePassBranches;
+        internal Action HighlightChanged;
         internal Action<string> PassChanged;
         readonly List<int> outputIds = new();
         readonly HeightPreviewSettings heightState = new();
         HeightPreviewUI.SettingsPopup heightSettings;
         WhimShaderNodePreviewSettings state;
 
-        internal WhimShaderFinalPreviewPanel(ShaderGraphPanelPlacement placement, bool subGraph,
+        internal WhimShaderFinalPreviewPanel(ShaderGraphWorkspaceLayout workspace, bool subGraph,
             Action<WhimShaderNodePreviewSettings> changed, Action savePlacement)
-            : base(placement, new Vector2(200, 100))
+            : base(workspace.preview, new Vector2(200, 100))
         {
+            this.workspace = workspace;
             this.savePlacement = savePlacement; this.changed = changed;
             name = "shader-layer-preview";
             AddToClassList("whimshader-shader-graph-layer-preview");
@@ -173,7 +177,6 @@ namespace DCFApixels.WhimShader
 
         internal void SetPasses(List<WhimCustomPass> passes, WhimPassPreview selection)
         {
-            passIds.Clear();
             if (passes == null || passes.Count == 0)
             {
                 if (passMenu == null) return;
@@ -187,25 +190,32 @@ namespace DCFApixels.WhimShader
             {
                 title.style.display = DisplayStyle.None;
                 HeaderControls.style.flexShrink = 1;
-                passMenu = new DropdownField { name = "preview-pass" };
-                passMenu.RegisterValueChangedCallback(_ =>
-                {
-                    int index = passMenu.index;
-                    if (index >= 0 && index < passIds.Count) PassChanged?.Invoke(passIds[index]);
-                });
+                passMenu = new ToolbarMenu { name = "preview-pass" };
                 HeaderControls.Insert(0, passMenu);
             }
-            var labels = new List<string> { "Forward" };
-            passIds.Add(null);
+            passMenu.menu.MenuItems().Clear();
+            Choice("Forward", null);
             foreach (var pass in passes)
             {
-                labels.Add(pass.name == "Combined" ? "Combined (Pass)" : pass.name);
-                passIds.Add(pass.id);
+                string label = pass.name is "Forward" or "Combined" or HighlightLabel ? pass.name + " (Pass)" : pass.name;
+                Choice(label, pass.id);
             }
-            labels.Add("Combined");
-            passIds.Add(WhimPassPreview.Combined);
-            passMenu.choices = labels;
-            passMenu.SetValueWithoutNotify(labels[passIds.IndexOf(selection.Id)]);
+            Choice("Combined", WhimPassPreview.Combined);
+            passMenu.menu.AppendSeparator();
+            passMenu.menu.AppendAction(HighlightLabel, _ =>
+            {
+                workspace.hidePassBranches = !workspace.hidePassBranches;
+                savePlacement?.Invoke();
+                HighlightChanged?.Invoke();
+            }, _ => HighlightPassBranches ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+
+            void Choice(string label, string id)
+            {
+                bool current = selection.Id == id;
+                if (current) passMenu.text = label;
+                passMenu.menu.AppendAction(label, _ => { if (!current) PassChanged?.Invoke(id); },
+                    current ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            }
             passMenu.tooltip = selection.combined
                 ? "Combined draws Forward then custom passes in list order. Renderer Feature filters and overrides are not applied."
                 : selection.solo == null ? "Forward preview" : selection.solo.name + " · " + selection.solo.lightMode +

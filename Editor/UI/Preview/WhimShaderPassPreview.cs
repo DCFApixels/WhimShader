@@ -34,7 +34,7 @@ namespace DCFApixels.WhimShader
         internal Action<WhimCustomPass> CustomPassAdded { set => presentation.CustomPassAdded = value; }
         WhimPassPreview passPreview;
         List<WhimCustomPass> customPasses;
-        readonly HashSet<SlotReference> activePassInputs = new();
+        BranchUsage branches;
         readonly HashSet<AbstractMaterialNode> passPath = new();
         readonly List<VisualElement> marked = new();
         bool marksDirty, marksVisible;
@@ -79,8 +79,6 @@ namespace DCFApixels.WhimShader
         // switch together would include impossible paths through nested switches.
         void BuildPassPaths(HashSet<AbstractMaterialNode> result)
         {
-            marksDirty = true;
-            activePassInputs.Clear();
             var roots = graph.vertexContext.blocks.Select(v => v.value)
                 .Where(b => b != null && b.descriptor != UniversalBlockFields.VertexDescription.MotionVector)
                 .Concat(graph.fragmentContext.blocks.Select(f => f.value)
@@ -102,43 +100,69 @@ namespace DCFApixels.WhimShader
                 passPath.UnionWith(roots);
                 PreviewManager.PropagateNodes(passPath, PreviewManager.PropagationDirection.Upstream, passPath);
                 result.UnionWith(passPath);
-                foreach (var node in passSwitches)
-                    if (passPath.Contains(node)) activePassInputs.Add(node.GetSlotReference(node.Selected(pass)));
+            }
+        }
+
+        // UI reachability follows the same blocks, interpolator links and input
+        // selection as Information > Used in Passes. Preview dependencies can
+        // include extra inputs needed for compilation, so keep them independent.
+        sealed class BranchUsage
+        {
+            internal readonly HashSet<AbstractMaterialNode> any = new(), visible = new();
+            internal readonly HashSet<SlotReference> inputs = new(), visibleInputs = new();
+            readonly Dictionary<AbstractMaterialNode, WhimShaderWindow.Stages> stages = new();
+            readonly HashSet<SlotReference> slots = new();
+
+            internal void Collect(GraphData graph, WhimPassPreview preview)
+            {
+                any.Clear();
+                visible.Clear();
+                inputs.Clear();
+                visibleInputs.Clear();
+                var target = WhimCustomPass.Target(graph);
+                if (target == null) return;
+                foreach (var pass in WhimShaderPassSwitchNode.Choices(graph))
+                {
+                    if (!target.IncludesPass(pass)) continue;
+                    WhimShaderWindow.StageUsage(graph, pass, slots, stages);
+                    any.UnionWith(stages.Keys);
+                    inputs.UnionWith(slots);
+                    // Combined draws Forward and the custom passes, not e.g. ShadowCaster.
+                    bool shown = preview.solo != null ? pass.custom == preview.solo :
+                        pass.flag == 1 || (preview.combined && pass.custom != null);
+                    if (!shown) continue;
+                    visible.UnionWith(stages.Keys);
+                    visibleInputs.UnionWith(slots);
+                }
             }
         }
 
         void UpdatePassMarks(bool structure)
         {
-            bool show = customPasses is { Count: > 0 } && passSwitches.Count != 0 && editor.viewSettings.isPreviewVisible;
+            bool show = finalPanel.HighlightPassBranches && customPasses is { Count: > 0 } &&
+                passSwitches.Count != 0 && editor.viewSettings.isPreviewVisible;
             if (!marksDirty && marksVisible == show && (!show || !structure)) return;
             ClearPassMarks();
             marksVisible = show;
             marksDirty = false;
-            if (!show) return;
+            if (!show) { branches = null; return; }
 
+            branches ??= new BranchUsage();
+            branches.Collect(graph, passPreview);
             var canvas = editor.graphView;
             foreach (var view in canvas.nodes)
             {
-                if (view is not IShaderNodeView binding || binding.node is not { } model) continue;
-                if (!final.dependencies.Contains(model))
-                {
-                    if (model is not BlockNode) Mark(view, false);
-                    continue;
-                }
-                if (model is WhimShaderPassSwitchNode)
+                if (view is not IShaderNodeView { node: { } model } || model is BlockNode || !branches.any.Contains(model)) continue;
+                if (!branches.visible.Contains(model)) Mark(view, false);
+                else if (model is WhimShaderPassSwitchNode)
                     foreach (var port in view.inputContainer.Query<ShaderPort>().ToList())
-                        if (port.slot != null) Mark(port, activePassInputs.Contains(port.slot.slotReference));
+                        if (port.slot != null && branches.inputs.Contains(port.slot.slotReference))
+                            Mark(port, branches.visibleInputs.Contains(port.slot.slotReference));
             }
             foreach (var edge in canvas.edges)
-            {
-                if (edge.userData is not IEdge wire) continue;
-                var slot = wire.inputSlot;
-                if (!final.dependencies.Contains(slot.node) || !final.dependencies.Contains(wire.outputSlot.node) ||
-                    slot.node is WhimShaderRerouteNode sw && sw.Selected != slot.slotId ||
-                    slot.node is UnityPBRNode pbr && !pbr.Uses(slot.slotId) ||
-                    slot.node is WhimShaderPassSwitchNode && !activePassInputs.Contains(slot))
+                if (edge.userData is IEdge wire && branches.inputs.Contains(wire.inputSlot) &&
+                    !branches.visibleInputs.Contains(wire.inputSlot))
                     Mark(edge, false);
-            }
 
             void Mark(VisualElement view, bool active)
             {

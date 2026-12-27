@@ -93,7 +93,7 @@ namespace DCFApixels.WhimShader
                 Check(Vector2.Distance(header.LocalToWorld(header.contentRect.center), mouse) < 1.5f &&
                     Vector2.Distance(canvas.contentViewContainer.LocalToWorld(drop), view.worldBound.position) < 1.5f,
                     $"Detached node did not follow cursor at zoom. Header {header.worldBound}, expected {mouse}, node {view.worldBound}.");
-                Check(view.parent.resolvedStyle.opacity is > 0 and < 1 &&
+                Check(view.parent.resolvedStyle.opacity is > 0 and < 1 && view.resolvedStyle.opacity == 1 &&
                     view.Q<PortInputView>().Q("slot").resolvedStyle.display == DisplayStyle.None,
                     "The overlay is missing the node styles.");
                 Check(view.Query<VisualElement>().ToList().All(v => v.pickingMode == PickingMode.Ignore), "Drag overlay intercepts input.");

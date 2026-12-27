@@ -80,10 +80,10 @@ namespace DCFApixels.WhimShader
             mode.value = "WhimOutline";
             name.value = "Outline";
             var pass = WhimCustomPass.Target(Graph).customPasses.Single();
-            var preview = rootVisualElement.Q<DropdownField>("preview-pass");
-            preview.value = "Outline";
+            var preview = PreviewPassMenu();
+            SelectPassItem(preview, "Outline");
             name.value = "Outer";
-            if (preview.value != "Outer") throw new InvalidOperationException("Rename reset the preview selection.");
+            if (preview.text != "Outer") throw new InvalidOperationException("Rename reset the preview selection.");
             name.value = "Outline";
             panel.Q<EnumField>().value = WhimCustomPass.Faces.Back;
             Repaint();

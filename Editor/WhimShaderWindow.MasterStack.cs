@@ -22,9 +22,12 @@ namespace DCFApixels.WhimShader
         // Local to WhimShader. Registering an IColorProvider would also alter
         // Unity's own Shader Graph menu in every project using the package.
         internal static Dictionary<AbstractMaterialNode, Stages> StageUsage(GraphData graph,
-            WhimShaderPassSwitchNode.Choice? pass = null)
+            WhimShaderPassSwitchNode.Choice? pass = null, HashSet<SlotReference> usedInputs = null,
+            Dictionary<AbstractMaterialNode, Stages> result = null)
         {
-            var result = new Dictionary<AbstractMaterialNode, Stages>();
+            result ??= new Dictionary<AbstractMaterialNode, Stages>();
+            result.Clear();
+            usedInputs?.Clear();
             var target = pass.HasValue ? WhimCustomPass.Target(graph) : null;
             if (graph.isSubGraph) Visit(graph.outputNode, Stages.Caller);
             foreach (var block in graph.GetNodes<BlockNode>())
@@ -50,17 +53,25 @@ namespace DCFApixels.WhimShader
                 if (node is CustomInterpolatorNode reader) Visit(reader.e_targetBlockNode, Stages.Vertex);
                 if (node is WhimShaderPassSwitchNode route && pass.HasValue)
                 {
-                    Visit(route.GetInputNodeFromSlot(route.Selected(pass.Value)), stage);
+                    Follow(route.Selected(pass.Value));
                     return;
                 }
                 if (node is WhimShaderRerouteNode reroute)
                 {
-                    Visit(reroute.GetInputNodeFromSlot(reroute.Selected), stage);
+                    Follow(reroute.Selected);
                     return;
                 }
                 foreach (var input in node.GetInputSlots<MaterialSlot>())
                     if (input.isConnected && (node is not UnityPBRNode pbr || pbr.Uses(input.id)))
-                        Visit(node.GetInputNodeFromSlot(input.id), stage);
+                        Follow(input.id);
+
+                // An input identifies its wire even when both endpoints are also
+                // reachable via another path. Include the fallback socket if empty.
+                void Follow(int id)
+                {
+                    usedInputs?.Add(node.GetSlotReference(id));
+                    Visit(node.GetInputNodeFromSlot(id), stage);
+                }
             }
         }
 
