@@ -93,12 +93,6 @@
 .whimshader-shader-graph-preview-output .unity-base-popup-field__arrow {
     -unity-background-image-tint-color: white;
 }
-.whimshader-shader-graph-preview {
-    margin-bottom: 4px;
-}
-.whimshader-shader-graph-preview--collapsed {
-    margin-bottom: 0;
-}
 /* Native preview sizes: 20x20 collapse, 56x16 expand and 16x16 icon. */
 .whimshader-shader-graph-node #collapse-preview,
 .whimshader-shader-graph-node #expand-preview {

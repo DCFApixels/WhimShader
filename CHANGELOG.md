@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expanded node previews sit flush against the bottom border. Collapsed previews keep the same button size and position.
+
 - **Interpolator** and parameter nodes share Unity’s rounded pill on the canvas and while dragging from Nodes. The port background stays transparent, and both use the same hover and selection styling. Shared theme values and component styles now cover ports, previews and Reroute.
 
 - **Vertex → Custom Interpolator** now pairs a named vertex output with compact Fragment readers. Drag the name onto the canvas, pick it from **Interpolators** or choose **Create Interpolator** on a wire. Node Settings, highlighting, navigation and the compact graph API share the same declaration. Existing **Vertex To Fragment** nodes migrate on load. **Lumen Bloom** demonstrates the new workflow with generated petals and the Gold Rim pass.
