@@ -33,6 +33,10 @@ namespace DCFApixels.WhimShader
     {
         internal Action<WhimCustomPass> CustomPassAdded { set => presentation.CustomPassAdded = value; }
         WhimPassPreview passPreview;
+        // Combined composites several draws in the final panel. A node displays
+        // one value, so both Combined and Forward resolve to the Forward input.
+        internal WhimCustomPass AutoPass => passPreview.solo;
+        internal Action AutoPassChanged;
         List<WhimCustomPass> customPasses;
         BranchUsage branches;
         readonly HashSet<AbstractMaterialNode> passPath = new();
@@ -49,7 +53,31 @@ namespace DCFApixels.WhimShader
 
         void SelectPreviewPass(string id)
         {
+            var previous = AutoPass;
             passPreview = new WhimPassPreview(customPasses, id, passPreview.stage);
+            previewModes.AutoPass = AutoPass;
+            if (presentation != null) presentation.AutoPass = AutoPass;
+            if (previous?.id != AutoPass?.id)
+            {
+                // Preserve compiled previews on pinned switches, shared inputs
+                // and branches where the two passes resolve to the same socket.
+                var changed = new HashSet<AbstractMaterialNode>();
+                foreach (var node in passSwitches)
+                {
+                    if (node.Geometry || node.PreviewPass != WhimShaderPassSwitchNode.Auto) continue;
+                    presentation.RefreshPass(node);
+                    if (node.ResolvePreviewInput(previous) != node.ResolvePreviewInput(AutoPass))
+                        changed.Add(node);
+                }
+                if (changed.Count != 0)
+                    foreach (var entry in entries.Values)
+                        if (changed.Contains(entry.node) || entry.dependencies.Overlaps(changed))
+                        {
+                            dirtyDependencies.Add(entry);
+                            entry.Invalidate(true);
+                        }
+                AutoPassChanged?.Invoke();
+            }
             finalPanel.SetPasses(customPasses, passPreview);
             dirtyDependencies.Add(final);
             final.Invalidate(true);
@@ -61,7 +89,8 @@ namespace DCFApixels.WhimShader
         {
             if (entry.isFinal && (passPreview.Id != null || passPreview.Inspecting))
                 return new WhimShaderPassSwitchNode.Generation(passSwitches, WhimCustomPass.Target(graph), passPreview);
-            return passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches, nodePreview: !entry.isFinal);
+            return passSwitches.Count == 0 ? null : new WhimShaderPassSwitchNode.Generation(passSwitches,
+                preview: passPreview, nodePreview: !entry.isFinal);
         }
 
         internal void PreviewPassChanged(WhimShaderPassSwitchNode node)

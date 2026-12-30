@@ -92,7 +92,7 @@ namespace DCFApixels.WhimShader
             void RefreshChoice(AbstractMaterialNode _, ModificationScope scope)
             {
                 if (!group.value || choice == null) return;
-                var selected = WhimShaderBranchChoice.Read(node);
+                var selected = WhimShaderBranchChoice.Read(node, window.PreviewService?.AutoPass);
                 choice.text = selected.Description(node);
                 choice.tooltip = selected.hint;
             }

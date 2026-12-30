@@ -182,18 +182,19 @@ namespace DCFApixels.WhimShader
 
     internal sealed partial class WhimShaderPreviewService
     {
-        internal async Task<RenderTexture> DrawPassForValidation()
+        internal async Task<RenderTexture> DrawPassForValidation(AbstractMaterialNode node = null)
         {
             if (validationGuard?.SuspendDraws != true) throw new InvalidOperationException("Requires an isolated fixture.");
-            // Only render the final entry. Use normal compilation, properties, camera and display.
+            // Only draw the requested entry. Use normal compilation, properties, camera and display.
+            var entry = node == null ? final : entries[node];
             while (true)
             {
                 validationGuard.Check();
                 int budget = 1;
-                UpdateEntry(final, ref budget);
-                if (final.error != null) throw new InvalidOperationException(final.error);
-                if (!final.compiling && !final.codeDirty && !final.rawDirty && !final.displayDirty)
-                    return final.display;
+                UpdateEntry(entry, ref budget);
+                if (entry.error != null) throw new InvalidOperationException(entry.error);
+                if (!entry.compiling && !entry.codeDirty && !entry.rawDirty && !entry.displayDirty)
+                    return entry.display;
                 await Task.Delay(60);
             }
         }

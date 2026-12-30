@@ -58,6 +58,7 @@ namespace DCFApixels.WhimShader
     // Resolve each shared input once per batch, including nodes without a preview view.
     internal sealed class WhimShaderPreviewModes
     {
+        internal WhimCustomPass AutoPass { get; set; }
         readonly Dictionary<AbstractMaterialNode, WhimShaderPreviewMode> resolved = new();
         readonly List<IEdge> edges = new();
 
@@ -79,7 +80,7 @@ namespace DCFApixels.WhimShader
             int? selected = node switch
             {
                 WhimShaderRerouteNode route => route.Selected,
-                WhimShaderPassSwitchNode pass => pass.PreviewInput,
+                WhimShaderPassSwitchNode pass => pass.ResolvePreviewInput(AutoPass),
                 _ => null
             };
             int start = edges.Count;

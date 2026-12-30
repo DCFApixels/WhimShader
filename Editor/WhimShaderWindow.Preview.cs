@@ -28,6 +28,11 @@ namespace DCFApixels.WhimShader
                 () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); }, diagnostics);
             previewService.SourceInvalidated = () => InvalidateSource();
             previewService.CustomPassAdded = CustomPassAdded;
+            previewService.AutoPassChanged = () =>
+            {
+                if (nodeSettings != null) nodeSettings.StagesDirty = true;
+                nextUpdate = 0;
+            };
             previewService.OpenPreviewSettings = node => RevealNodeSettings(node, "node-preview-settings");
             previewService.validationGuard = validationGuard;
             previewService.SetPanelsHidden(workspace?.TemporarilyHidden == true);

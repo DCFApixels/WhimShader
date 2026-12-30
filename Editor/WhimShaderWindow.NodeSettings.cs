@@ -220,16 +220,17 @@ namespace DCFApixels.WhimShader
             string Title(PassSwitch.Choice choice) => choice.custom == null ? choice.Label : "Custom · " + choice.Label;
             if (!node.Geometry)
             {
-                var labels = choices.Select(Title).Append("Default").ToList();
-                int selected = node.PreviewPass == "default" ? choices.Count : choices.FindIndex(c => c.Key == node.PreviewPass);
+                string automatic = previewService?.AutoPass?.name ?? "Forward";
+                var labels = choices.Select(Title).Prepend($"Auto ({automatic})").Append("Default").ToList();
+                int selected = node.PreviewPass == "default" ? labels.Count - 1 : choices.FindIndex(c => c.Key == node.PreviewPass) + 1;
                 var preview = StageChoice(passPreview, "switch-preview-pass", "Pass", labels, selected, index =>
                 {
-                    var key = index == choices.Count ? "default" : choices[index].Key;
+                    var key = index == 0 ? PassSwitch.Auto : index == labels.Count - 1 ? "default" : choices[index - 1].Key;
                     if (!Current() || node.PreviewPass == key) return;
                     EditGraphStructure("Change Preview Pass", () => node.SetPreviewPass(key));
                     previewService?.PreviewPassChanged(node);
                 });
-                preview.tooltip = "Choose the input for this switch and downstream node previews. The final preview uses its own pass.";
+                preview.tooltip = "Auto follows Shader Preview and uses Forward for Combined. Choose a pass to pin this switch for node previews only.";
             }
             var ports = node.Rows.Select((row, index) => (row.id, label: $"{index + 1} · {row.Label(Graph)}")).ToList();
             var group = StageGroup(node, "switch-inputs", "Pass Inputs");

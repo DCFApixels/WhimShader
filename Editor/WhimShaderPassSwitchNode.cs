@@ -90,21 +90,23 @@ namespace DCFApixels.WhimShader
         [SerializeField] int nextId = 2;
         [SerializeField] bool geometry;
         [SerializeField] string previewPass;
-        internal string PreviewPass => string.IsNullOrEmpty(previewPass) ? "1" : previewPass;
-        internal int PreviewInput
+        // The empty serialized value follows the window. An explicit Forward
+        // ("1") stays pinned even when the window switches to a custom pass.
+        internal const string Auto = "auto";
+        internal string PreviewPass => string.IsNullOrEmpty(previewPass) ? Auto : previewPass;
+        internal int PreviewInput => ResolvePreviewInput(null);
+        internal int ResolvePreviewInput(WhimCustomPass automatic)
         {
-            get
-            {
-                if (PreviewPass == "1") return Selected(1);
-                if (PreviewPass == "default") return Default;
-                foreach (var choice in Choices(owner))
-                    if (choice.Key == PreviewPass) return Selected(choice);
-                return Selected(1);
-            }
+            if (PreviewPass == Auto) return automatic == null ? Selected(1) : Selected(automatic);
+            if (PreviewPass == "1") return Selected(1);
+            if (PreviewPass == "default") return Default;
+            foreach (var choice in Choices(owner))
+                if (choice.Key == PreviewPass) return Selected(choice);
+            return Selected(1);
         }
         internal void SetPreviewPass(string key)
         {
-            previewPass = key;
+            previewPass = key == Auto ? null : key;
             Dirty(ModificationScope.Layout);
         }
         internal bool Geometry => geometry;
@@ -309,7 +311,7 @@ namespace DCFApixels.WhimShader
                 var nodes = graph.GetNodes<WhimShaderPassSwitchNode>().ToArray();
                 var geometry = (final || !mode.IsPreview()) && graph.GetNodes<WhimGeometryStageNode>().Any() ? graph : null;
                 if (nodes.Length == 0 && geometry == null && preview.Id == null && !preview.Inspecting) return null;
-                bool perPass = !mode.IsPreview() || preview.Id != null || geometry != null || preview.Inspecting;
+                bool perPass = !mode.IsPreview() || final && (preview.Id != null || geometry != null || preview.Inspecting);
                 return new Generation(nodes, perPass ? WhimCustomPass.Target(graph) : null, preview, geometry,
                     nodePreview: !final && mode.IsPreview());
             }
@@ -328,7 +330,7 @@ namespace DCFApixels.WhimShader
                 foreach (var (node, inputs) in switches)
                 {
                     Restore(node, inputs);
-                    node.generating = nodePreview ? node.PreviewInput : node.Selected(flag);
+                    node.generating = nodePreview ? node.ResolvePreviewInput(preview.solo) : node.Selected(flag);
                     foreach (var input in inputs)
                         if (input.id != node.generating) WhimShaderRerouteNode.ParkInput(input);
                 }

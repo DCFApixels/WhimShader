@@ -21,7 +21,7 @@ namespace DCFApixels.WhimShader
             this.predicate = predicate;
         }
 
-        internal static WhimShaderBranchChoice Read(AbstractMaterialNode node)
+        internal static WhimShaderBranchChoice Read(AbstractMaterialNode node, WhimCustomPass automatic = null)
         {
             switch (node)
             {
@@ -47,11 +47,12 @@ namespace DCFApixels.WhimShader
                     return new(null, "Per pass", "The rendering pass selects geometry. Empty overrides use Default.");
                 case WhimShaderPassSwitchNode pass:
                     string label = pass.PreviewPass == "default" ? "Default" : "Forward";
-                    if (pass.PreviewPass != "1" && pass.PreviewPass != "default")
+                    if (pass.PreviewPass == WhimShaderPassSwitchNode.Auto) label = automatic?.name ?? "Forward";
+                    else if (pass.PreviewPass != "1" && pass.PreviewPass != "default")
                         foreach (var choice in WhimShaderPassSwitchNode.Choices(pass.owner))
                             if (choice.Key == pass.PreviewPass) { label = choice.Label; break; }
-                    return new(pass.owner == null ? WhimShaderPassSwitchNode.Default : pass.PreviewInput,
-                        label + " preview", "Set the pass in Node Settings → Preview. Empty overrides use Default.");
+                    return new(pass.owner == null ? WhimShaderPassSwitchNode.Default : pass.ResolvePreviewInput(automatic),
+                        label + " preview", "Set the pass in Node Settings → Preview. Auto follows Shader Preview, using Forward for Combined. Empty overrides use Default.");
                 default:
                     return default;
             }

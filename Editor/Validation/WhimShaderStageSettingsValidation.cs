@@ -106,12 +106,12 @@ namespace DCFApixels.WhimShader
             Check(!preview.value && preview.Q<DropdownField>("switch-preview-pass") != null,
                 "Preview pass is grouped with the other preview settings");
             preview.value = true;
-            Check(Choice("switch-preview-pass").value == "Forward" && Choice("switch-pass-" + custom.id).value == "Default",
-                "Forward and unassigned custom pass");
+            Check(Choice("switch-preview-pass").value == "Auto (Forward)" && Choice("switch-pass-" + custom.id).value == "Default",
+                "Auto follows Forward and custom pass is unassigned");
             Choice("switch-pass-" + custom.id).index = 1;
             await Layout();
             Check(route.For(custom)?.id == shadow && route.Selected(custom) == shadow, "custom and shadow share a wired input");
-            Choice("switch-preview-pass").index = PassSwitch.StandardChoices.Length;
+            Choice("switch-preview-pass").value = "Custom · " + custom.name;
             await Layout();
             Check(route.PreviewInput == shadow && previewService.EffectiveMode(sink) == WhimShaderPreviewMode.ThreeD,
                 "custom pass propagates to downstream node previews");

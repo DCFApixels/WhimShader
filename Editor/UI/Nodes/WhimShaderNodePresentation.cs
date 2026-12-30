@@ -50,6 +50,8 @@ namespace DCFApixels.WhimShader
         WhimShaderPortReplacement portReplacement;
 
         internal int BindingRefreshes { get; private set; }
+        internal WhimCustomPass AutoPass { get; set; }
+        internal void RefreshPass(WhimShaderPassSwitchNode node) => pending.Add(node);
         internal string PortReplacementFailure => portReplacement?.LastFailure;
         // Subscribe before SetEdgeConnectorListener if a custom popup retains a ShaderPort reference.
         internal event Action<ShaderPort, ShaderPort> PortReplaced;
@@ -409,7 +411,7 @@ namespace DCFApixels.WhimShader
                 var current = view.Query<ShaderPort>().ToList();
                 foreach (var port in ports.Keys.Where(port => !current.Contains(port)).ToList())
                 { ports[port].Dispose(); ports.Remove(port); }
-                var choice = WhimShaderBranchChoice.Read(Model);
+                var choice = WhimShaderBranchChoice.Read(Model, owner.AutoPass);
                 foreach (var port in current)
                 {
                     if (!owner.retryPorts) WhimShaderEdge.Bind(owner.graphView, port);
