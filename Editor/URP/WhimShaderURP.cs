@@ -55,30 +55,18 @@ namespace DCFApixels.WhimShader
             return graph;
         }
 
-        internal static VisualElement BuildSettings(GraphData graph, Action changed, Action passesChanged = null)
+        internal static VisualElement BuildSettings(GraphData graph, Action changed, Action passesChanged = null,
+            WhimShaderSettings.Sections sections = null)
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             var target = graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault();
             if (target?.activeSubTarget is not WhimSurfaceSubTarget subTarget)
                 return new HelpBox("This graph does not use the Whim Surface target.", HelpBoxMessageType.Info);
-            var root = new ScrollView(ScrollViewMode.Vertical);
-            root.style.flexGrow = 1;
-            root.style.minHeight = 0;
-            root.AddToClassList("whimshader-urp-settings");
             bool wasClipping = target.alphaClip;
-            var surface = new VisualElement();
-            root.Add(surface);
-            Rebuild();
-            root.Add(new WhimCustomPassSettings(graph, passesChanged ?? changed, Undo));
+            WhimShaderSettings root = null;
+            root = new WhimShaderSettings(graph, target, subTarget, Change, passesChanged ?? changed, Undo, sections);
             return root;
 
-            void Rebuild()
-            {
-                surface.Clear();
-                var context = new TargetPropertyGUIContext(graph.ValidateGraph);
-                subTarget.GetPropertiesGUI(ref context, Change, Undo);
-                surface.Add(context);
-            }
             void Undo(string label)
             {
                 if (graph.owner == null)
@@ -92,7 +80,7 @@ namespace DCFApixels.WhimShader
                 wasClipping = target.alphaClip;
                 changed?.Invoke();
                 // Native fields conditionally appear when surface options change.
-                root.schedule.Execute(Rebuild);
+                root.schedule.Execute(root.RefreshSurface);
             }
         }
     }

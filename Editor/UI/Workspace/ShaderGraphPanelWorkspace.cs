@@ -19,13 +19,24 @@ namespace DCFApixels.WhimShader
         private readonly Label dropHint;
         private bool rebuilding;
         private string beforeDragLayout;
-        internal bool NodesVisible
+        internal event Action Rebuilt;
+
+        internal void AppendPanelToggles(DropdownMenu menu)
         {
-            get
+            // Toggle a whole floating window, including its tab and split arrangement.
+            foreach (var host in layout.hosts)
             {
-                foreach (var node in layout.treeNodes)
-                    if (!node.IsSplit && node.tabs.Contains(ShaderGraphPanelKind.Nodes)) return node.selected == ShaderGraphPanelKind.Nodes;
-                return false;
+                var members = layout.Members(host.root);
+                var panel = PanelFor(members[0]);
+                string title = string.Join(" · ", members.ConvertAll(kind => tabsByKind[kind].label));
+                menu.AppendAction(title, _ =>
+                {
+                    host.hidden = !host.hidden;
+                    panel.style.display = host.hidden ? DisplayStyle.None : DisplayStyle.Flex;
+                    if (!host.hidden) { panel.Place(); panel.BringToFront(); }
+                    geometryDirty = true;
+                    RequestSave();
+                }, _ => host.hidden ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
             }
         }
 

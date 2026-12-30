@@ -24,6 +24,7 @@ namespace DCFApixels.WhimShader
     {
         public string root;
         public ShaderGraphPanelPlacement placement;
+        public bool hidden;
     }
 
     [Serializable]
@@ -36,7 +37,18 @@ namespace DCFApixels.WhimShader
         static readonly Rect SettingsBounds = new(0, 0, 300, 220);
         // An absent field in an existing workspace keeps highlighting enabled.
         public bool hidePassBranches;
-        public ShaderGraphPanelPlacement preview = new(new Rect(0, 0, 256, 276), ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom);
+        public bool hidePreview;
+        static readonly Rect PreviewBounds = new(0, 0, 256, 276);
+        const ShaderGraphPanelAnchor PreviewAnchor = ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom;
+        public ShaderGraphPanelPlacement preview = new(PreviewBounds, PreviewAnchor);
+
+        internal void ResetPreview()
+        {
+            // The live preview owns a reference to this placement.
+            preview.bounds = PreviewBounds;
+            preview.anchor = PreviewAnchor;
+            hidePreview = false;
+        }
 
         internal ShaderGraphPanelLayoutNode Find(string id) => treeNodes.Find(n => n != null && n.id == id);
         internal ShaderGraphPanelLayoutNode Tabs(IEnumerable<ShaderGraphPanelKind> kinds)
@@ -127,7 +139,7 @@ namespace DCFApixels.WhimShader
         {
             var registered = new HashSet<ShaderGraphPanelKind>(available ?? (ShaderGraphPanelKind[])Enum.GetValues(typeof(ShaderGraphPanelKind)));
             treeNodes ??= new(); hosts ??= new();
-            preview ??= new(new Rect(0, 0, 256, 276), ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom);
+            preview ??= new(PreviewBounds, PreviewAnchor);
             if (hosts.Count == 0) { Reset(registered); return; }
             var nodeIds = new HashSet<string>();
             treeNodes.RemoveAll(n => n == null || string.IsNullOrEmpty(n.id) || !nodeIds.Add(n.id));

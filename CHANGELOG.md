@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Shader Settings** keeps surface, face, clipping and shadow controls visible. **Advanced** holds depth, material overrides and other URP options. **Import Settings** identifies which Forward and custom pass values come from ShaderLab and lets you restore manual controls without losing the imported bindings.
+
+- Simplified the graph toolbar. The arrow beside **Save** opens Save As, Compile and Export ShaderLab. **View** groups framing, panel visibility and Reset Layout. Sub Graphs hide shader export and material creation.
+
 - **Preserve Keywords** imports editable Boolean and Enum switches from ShaderLab. **Bake Variant** keeps the branch selected by a material or the shader defaults. Both modes support the import report's side-by-side comparison.
 - Import from a material or shader and carry over the render queue and property-driven Blend, Cull, ZWrite, ZTest and AlphaToMask settings. **Use Imported States** lets the graph take over these settings later.
 

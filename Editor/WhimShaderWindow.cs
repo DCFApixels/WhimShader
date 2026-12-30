@@ -31,6 +31,8 @@ namespace DCFApixels.WhimShader
         ShaderGraphPanelWorkspace workspace;
         WhimShaderParametersPanel parameterPanel;
         VisualElement settingsPanel;
+        readonly WhimShaderSettings.Sections settingsSections = new();
+        WhimShaderSettings shaderSettings;
         WhimShaderNodeSettings nodeSettings;
         const double ValueInterval = .016, WireInterval = .15, NativeSyncInterval = .15;
         double nextUpdate, nextEdit, nextNativeData;
@@ -59,6 +61,15 @@ namespace DCFApixels.WhimShader
         {
             string path = EditorUtility.SaveFilePanelInProject("Create Sub Graph", "New Sub Graph", "shadersubgraph", "Choose a subgraph file.");
             if (string.IsNullOrEmpty(path)) return;
+            var graph = NewSubGraph();
+            try { WriteAtomic(path, MultiJson.Serialize(graph)); }
+            finally { DestroyImmediate(graph.owner); }
+            AssetDatabase.ImportAsset(path);
+            Open(path);
+        }
+
+        static GraphData NewSubGraph()
+        {
             var graph = new GraphData { isSubGraph = true, messageManager = new MessageManager() };
             var owner = CreateInstance<GraphObject>(); owner.hideFlags = HideFlags.HideAndDontSave; owner.graph = graph;
             var output = new SubGraphOutputNode();
@@ -66,10 +77,7 @@ namespace DCFApixels.WhimShader
             graph.outputNode = output;
             output.AddSlot(new Vector4MaterialSlot(0, "Out", "Out", SlotType.Input, Vector4.zero));
             graph.AddNode(new WhimShaderParameterLayoutNode());
-            try { WriteAtomic(path, MultiJson.Serialize(graph)); }
-            finally { DestroyImmediate(owner); }
-            AssetDatabase.ImportAsset(path);
-            Open(path);
+            return graph;
         }
 
         [OnOpenAsset(-1)]
@@ -172,6 +180,7 @@ namespace DCFApixels.WhimShader
             catalogProvider?.Dispose(); catalogProvider = null; nodePalette = null;
             workspace?.Dispose(); workspace = null;
             nodeSettings = null;
+            shaderSettings = null;
             settingsPanel = null;
             // In SG 17.7 PreviewManager.Dispose destroys per-node render data,
             // but its master placeholder lives outside that dictionary. Only
@@ -220,17 +229,6 @@ namespace DCFApixels.WhimShader
                 Graph.messageManager = messages;
                 var toolbar = new Toolbar();
                 toolbar.AddToClassList("whimshader-shader-graph-toolbar");
-                toolbar.Add(new ToolbarButton(SaveGraph) { text = "Save" });
-                toolbar.Add(new ToolbarButton(SaveAs) { text = "Save As" });
-                toolbar.Add(new ToolbarButton(Compile) { text = "Compile" });
-                toolbar.Add(new ToolbarButton(ExportShader) { text = "Export ShaderLab" });
-                toolbar.Add(new ToolbarButton(CreateMaterial) { text = "Create Material" });
-                toolbar.Add(new ToolbarButton(FrameGraph) { text = "Frame All" });
-                toolbar.Add(new ToolbarButton(() => editor?.graphView.FrameSelection()) { text = "Frame Selection" });
-                var arrange = new ToolbarMenu { text = "Arrange" };
-                arrange.menu.AppendAction("All Nodes", _ => ArrangeNodes(true));
-                arrange.menu.AppendAction("Selected Nodes", _ => ArrangeNodes(false));
-                toolbar.Add(arrange);
                 rootVisualElement.Add(toolbar);
                 var body = new VisualElement { name = "whimshader-body" };
                 body.style.flexGrow = 1; body.style.overflow = Overflow.Hidden;
@@ -257,7 +255,6 @@ namespace DCFApixels.WhimShader
                     if (!IsWhimGraph(path)) return;
                     evt.StopImmediatePropagation(); Open(path);
                 }, TrickleDown.TrickleDown);
-                AddColorMode(toolbar);
                 editor.blackboardController.blackboard.RemoveFromHierarchy();
                 parameterPanel = new WhimShaderParametersPanel(Graph, editor.graphView, OnSettingsChanged, OnParameterEdit, EditUniform);
                 nodeSettings = new WhimShaderNodeSettings(editor.inspectorView, this);
@@ -285,16 +282,71 @@ namespace DCFApixels.WhimShader
                     [ShaderGraphPanelKind.ShaderSettings] = settingsPanel,
                     [ShaderGraphPanelKind.NodeSettings] = nodeSettings
                 }, layout, SaveWorkspace);
+                BuildToolbar(toolbar);
+                AddColorMode(toolbar);
                 CreateCodePanel();
                 editor.viewSettings.isBlackboardVisible = false;
                 editor.viewSettings.isInspectorVisible = true;
-                editor.viewSettings.isPreviewVisible = true;
+                editor.viewSettings.isPreviewVisible = !layout.hidePreview;
                 InitializePreviews();
                 HideMetadataNodes();
                 Graph.ClearChanges();
                 if (autoFrame) editor.schedule.Execute(FrameGraph).StartingIn(100);
             }
             finally { rebuilding = false; }
+        }
+
+        void BuildToolbar(Toolbar toolbar)
+        {
+            bool subGraph = Graph.isSubGraph;
+            // Keep the native button and its dropdown together when the toolbar wraps.
+            var save = new VisualElement { name = "graph-save", style = { flexDirection = FlexDirection.Row } };
+            save.Add(new ToolbarButton(SaveGraph) { text = "Save" });
+            var more = new ToolbarMenu { name = "graph-save-menu", tooltip = "More save actions" };
+            more.menu.AppendAction("Save As", _ => SaveAs());
+            more.menu.AppendAction("Compile", _ => Compile());
+            if (!subGraph) more.menu.AppendAction("Export ShaderLab", _ => ExportShader());
+            save.Add(more);
+            toolbar.Add(save);
+            if (!subGraph) toolbar.Add(new ToolbarButton(CreateMaterial) { text = "Create Material" });
+
+            var arrange = new ToolbarMenu { name = "graph-arrange", text = "Arrange" };
+            arrange.menu.AppendAction("All Nodes", _ => ArrangeNodes(true));
+            arrange.menu.AppendAction("Selected Nodes", _ => ArrangeNodes(false), _ =>
+                editor.graphView.selection.OfType<IShaderNodeView>().Any(v => v.node is not BlockNode && WhimShaderArrangement.Visible(v.node))
+                    ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            toolbar.Add(arrange);
+
+            var view = new ToolbarMenu { name = "graph-view-menu", text = "View" };
+            toolbar.Add(view);
+            void RefreshViewMenu()
+            {
+                var menu = view.menu;
+                menu.MenuItems().Clear();
+                menu.AppendAction("Frame All", _ => FrameGraph());
+                menu.AppendAction("Frame Selection", _ => editor.graphView.FrameSelection(), _ =>
+                    editor.graphView.selection.Count > 0 ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+                menu.AppendSeparator();
+                workspace.AppendPanelToggles(menu);
+                menu.AppendAction(subGraph ? "Sub Graph Preview" : "Shader Preview", _ =>
+                {
+                    layout.hidePreview = !layout.hidePreview;
+                    editor.viewSettings.isPreviewVisible = !layout.hidePreview;
+                    nextUpdate = 0;
+                    SaveWorkspace();
+                }, _ => layout.hidePreview ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
+                menu.AppendSeparator();
+                menu.AppendAction("Reset Layout", _ =>
+                {
+                    layout.ResetPreview();
+                    editor.viewSettings.isPreviewVisible = true;
+                    rootVisualElement.Q<WhimShaderFinalPreviewPanel>()?.Place();
+                    workspace.Reset();
+                    nextUpdate = 0;
+                });
+            }
+            workspace.Rebuilt += RefreshViewMenu;
+            RefreshViewMenu();
         }
 
         void AddColorMode(Toolbar toolbar)
@@ -383,15 +435,18 @@ namespace DCFApixels.WhimShader
 
         static bool HiddenTab(VisualElement content) =>
             content?.GetFirstAncestorOfType<Tab>() is Tab tab &&
-            tab.GetFirstAncestorOfType<TabView>() is TabView parent && parent.activeTab != tab;
+            (tab.GetFirstAncestorOfType<TabView>() is TabView parent && parent.activeTab != tab ||
+                tab.GetFirstAncestorOfType<ShaderGraphFloatingPanel>()?.style.display.value == DisplayStyle.None);
 
         void RefreshSettingsPanel(bool deferHidden = false)
         {
             if (settingsPanel == null) return;
+            shaderSettings = null;
             settingsPanel.Clear();
             pendingSettings = deferHidden && HiddenTab(settingsPanel);
             if (pendingSettings) return;
-            var settings = WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged);
+            var settings = WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged, settingsSections);
+            shaderSettings = settings as WhimShaderSettings;
             settingsPanel.Add(settings);
             if (settings is ScrollView) settings.Add(nodeSettings.GraphSettings);
         }
@@ -412,6 +467,7 @@ namespace DCFApixels.WhimShader
             localEdit = graphObject.isDirty = true;
             if (property != null)
             {
+                shaderSettings?.RefreshBindings(property.referenceName);
                 previewService?.ParameterChanged(property);
                 InvalidateSource();
             }
@@ -420,6 +476,7 @@ namespace DCFApixels.WhimShader
 
         void OnCustomPassChanged()
         {
+            shaderSettings?.RefreshImports();
             if (nodeSettings != null) nodeSettings.StagesDirty = true;
             // Render states and tags belong to the final shader. Port edits already
             // notify their downstream nodes through the normal topology callbacks.
@@ -637,6 +694,7 @@ namespace DCFApixels.WhimShader
                 editor.inspectorView.HandleGraphChanges();
             }
             if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
+            if (inputs || informationChanged) shaderSettings?.RefreshBindings();
             if (previewService?.InterpolatorEdited == true) nodePalette?.Invalidate();
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();

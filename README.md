@@ -53,6 +53,8 @@ The report validates graph structure and ShaderLab generation. Compare fog, outp
 
 ## Authoring
 
+- Click **Save** to save the graph. Its arrow opens **Save As**, **Compile** and **Export ShaderLab**. **Create Material** and **Export ShaderLab** appear only on main graphs.
+- **View** contains **Frame All**, **Frame Selection** and visibility toggles for each floating window and the final preview. Hiding a window keeps its tabs and splits together. **Reset Layout** restores the default positions and shows all windows. **Arrange** moves all nodes or only the selected nodes.
 - Use **Color Mode** at the right end of the toolbar to color node headers by **Category**, **Heatmap**, **Precision** or **User Defined**. Heatmap uses the project's Shader Graph heat values. In User Defined mode, select nodes and use their context menu to set or reset a color. `<None>` restores compact headers.
 
 Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file imports as a usable Shader asset. Open it, edit the graph, save, and create a material with **Create Material**. **Export ShaderLab** writes a readable `.shader` and its parameter resources; exported shaders still reference the installed URP, Shader Graph and WhimShader HLSL includes.
@@ -82,7 +84,8 @@ Use **Assets → Create → WhimShader → Shader Graph**. A `.whimshader` file 
 - Copy, cut and duplicate retain each selected node's output, channels, Height and 3D preview settings. Pasting into the same graph reuses its parameters. Pasting into another WhimShader graph imports the referenced parameters with their parent groups and tabs. Existing parameters with matching names are left intact.
 - Right-click a sticky note and choose **Hue…** to shift the colors of its current theme. **Reset Hue** restores the theme colors.
 - Connected ports align vertically within four screen pixels while moving a node or a selection. GraphView's alignment takes precedence. Hold Shift to move freely.
-- **Shader Settings** controls surface type, blending, clipping, render faces, depth, shadows and material overrides. Expand **Graph Settings** for Unity's graph-wide settings.
+- **Shader Settings** shows Surface Type, Render Face, Alpha Clipping, Cast Shadows and Receive Shadows. Transparent surfaces also expose Blending Mode. Expand **Advanced** for Allow Material Override, depth, stencil and motion options. **Graph Settings** contains Unity's graph-wide settings.
+- **Import Settings** appears when the graph contains imported render states or lighting variants. Click a value marked **Imported** to inspect its source. The displayed value uses the graph default, which an individual material can override. Turn off **Use Imported States** to edit the graph controls for Forward and custom passes. Turning it back on restores the bindings. **Match Source Lighting** is independent.
 - Panels can be detached, snapped, combined as tabs, or split horizontally/vertically. The layout persists per user.
 - The orange graph icon distinguishes WhimShader assets and windows from Unity Shader Graph.
 
@@ -296,6 +299,8 @@ The serialized graph uses Unity's native MultiJson format and node versions. Whi
 ## Validation
 
 Run `./Tests~/Invoke-GuardedCheck.ps1 -Check NodeOptions` to exercise the lighting, Custom Function and Reroute settings in a narrow panel. It checks Undo/Redo, graph serialization and shader compilation in memory with preview rendering disabled.
+
+Run `./Tests~/Invoke-GuardedCheck.ps1 -Check ShaderSettings` to check the surface controls, imported pass settings, switching back to graph settings, generated ShaderLab and Undo/Redo in a temporary editor window.
 
 Use **-Check Geometry** for the offscreen ribbon, custom pass routing, vertex interpolation and graph reload checks. Use **-Check GeometryPrimitives** for generator, topology, preview and invalid-program checks. Both use in-memory graphs and temporary rendering resources.
 

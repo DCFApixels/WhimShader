@@ -13,6 +13,7 @@ public static class WhimShaderChecks
     public static object PassSwitchScene(string monitor) => WhimShaderURPValidation.PassSwitchScene(monitor);
     public static object CustomPasses(string monitor) => WhimShaderURPValidation.CustomPasses(monitor);
     public static Task<object> CustomPassUI(string monitor) => WhimShaderWindow.CheckCustomPassUI(monitor);
+    public static Task<object> ShaderSettings(string monitor) => WhimShaderWindow.CheckShaderSettings(monitor);
     public static object Outline(string monitor) => WhimShaderURPValidation.Outline(monitor);
     public static Task<object> PassBranches(string monitor) => WhimShaderWindow.CheckPassBranches(monitor);
     public static Task<object> PassPreview(string monitor) => WhimShaderWindow.CheckPassPreview(monitor);

@@ -47,6 +47,7 @@ namespace DCFApixels.WhimShader
                         panels.Add(panel, host); viewport.Add(panel); panel.AddResizeHandles();
                     }
                     else panel.SetMinimum(minimum);
+                    panel.style.display = host.hidden ? DisplayStyle.None : DisplayStyle.Flex;
                     var members = layout.Members(host.root);
                     panel.name = members.Count == 1 ? "graph-" + members[0].ToString().ToLowerInvariant() + "-panel" : "graph-tools-group";
                     var content = Build(host.root, host, panel, live);
@@ -74,6 +75,7 @@ namespace DCFApixels.WhimShader
                     viewport.focusController.focusedElement != focus) focus.Focus();
             }
             finally { rebuilding = false; }
+            Rebuilt?.Invoke();
         }
         private static void ResetSizing(VisualElement element)
         {

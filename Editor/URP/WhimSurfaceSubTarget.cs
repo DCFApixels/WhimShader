@@ -38,6 +38,10 @@ namespace DCFApixels.WhimShader
         [SerializeField] internal int importedQueue = -1;
         [SerializeField] bool useTargetStates;
         [SerializeField] bool useFullLighting;
+        internal bool HasImportedStates => importedStates.Any || importedQueue >= 0 || customPasses.Any(p => p.importedStates.Any);
+        internal bool HasImportedLighting => lightingVariants.imported || customPasses.Any(p => p.lightingVariants.imported);
+        internal bool UseImportedStates => !useTargetStates;
+        internal bool MatchSourceLighting => !useFullLighting;
         internal const string PackageRoot = "Packages/com.dcfapixels.whimshader/";
         internal const string ShaderRoot = PackageRoot + "Shaders/";
         const string NativeRoot = "Packages/com.unity.render-pipelines.universal/";
@@ -383,20 +387,35 @@ namespace DCFApixels.WhimShader
         public override void ProcessPreviewMaterial(Material material) => NativeLit().ProcessPreviewMaterial(material);
         public override void GetPropertiesGUI(ref TargetPropertyGUIContext context, Action onChange, Action<string> registerUndo)
         {
+            int start = context.childCount;
+            AddSurfaceOptions(ref context, onChange, registerUndo);
+            AddImportOptions(context, onChange, registerUndo);
+            // Unity's Graph Settings also draws the subtarget. Scope the duplicate
+            // rows so the WhimShader dock can hide them without hiding other targets.
+            for (int i = start; i < context.childCount; i++)
+                context[i].AddToClassList("whimshader-surface-option");
+        }
+
+        internal void AddSurfaceOptions(ref TargetPropertyGUIContext context, Action onChange, Action<string> registerUndo)
+        {
             target.AddDefaultMaterialOverrideGUI(ref context, onChange, registerUndo);
             target.AddDefaultSurfacePropertiesGUI(ref context, onChange, registerUndo, showReceiveShadows: true);
-            if (importedStates.Any || importedQueue >= 0 || customPasses.Any(p => p.importedStates.Any))
+        }
+
+        internal void AddImportOptions(TargetPropertyGUIContext context, Action onChange, Action<string> registerUndo)
+        {
+            if (HasImportedStates)
                 context.AddProperty("Use Imported States", "Keep imported material bindings, exact blending and render queue. Disable to use the graph settings alone.", 0,
-                    new UnityEngine.UIElements.Toggle { value = !useTargetStates }, evt =>
+                    new UnityEngine.UIElements.Toggle { name = "use-imported-states", value = UseImportedStates }, evt =>
                     {
                         if (useTargetStates == !evt.newValue) return;
                         registerUndo("Change Imported Render States");
                         useTargetStates = !evt.newValue;
                         onChange();
                     });
-            if (lightingVariants.imported || customPasses.Any(p => p.lightingVariants.imported))
+            if (HasImportedLighting)
                 context.AddProperty("Match Source Lighting", "Use the light and reflection probe variants declared by each imported pass.", 0,
-                    new UnityEngine.UIElements.Toggle { value = !useFullLighting }, evt =>
+                    new UnityEngine.UIElements.Toggle { name = "match-source-lighting", value = MatchSourceLighting }, evt =>
                     {
                         if (useFullLighting == !evt.newValue) return;
                         registerUndo("Change Imported Lighting Variants");

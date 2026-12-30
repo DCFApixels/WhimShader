@@ -223,6 +223,45 @@
     flex-basis: auto;
     flex-grow: 0;
 }
+/* SG 17.7 PropertyRow.uss sets the label and field widths to 92 and 100,
+   and the field's flex-grow to 10. Keep their ratio down to the field width. */
+.whimshader-urp-settings .whimshader-surface-section PropertyRow > #container > #label {
+    flex-basis: 0;
+    flex-grow: 9.2;
+}
+.whimshader-urp-settings .whimshader-surface-section PropertyRow > #container > #content {
+    min-width: 100px;
+}
+/* The native Graph Settings drawer repeats the active target's own controls. */
+.whimshader-urp-settings #GraphSettingsContainer .whimshader-surface-option {
+    display: none;
+}
+.whimshader-urp-settings .unity-base-field,
+.whimshader-urp-settings .unity-base-field__input,
+.whimshader-urp-settings .whimshader-import-binding {
+    min-width: 0;
+    flex-shrink: 1;
+}
+.whimshader-urp-settings .whimshader-import-binding {
+    margin-left: 0;
+    margin-right: 0;
+    white-space: normal;
+    height: auto;
+}
+/* Same content insets as PropertyRow.uss > #container in Shader Graph 17.7. */
+.whimshader-urp-settings .whimshader-import-line {
+    margin-left: 8px;
+    margin-right: 16px;
+    white-space: normal;
+    -unity-font-style: normal;
+    min-width: 0;
+}
+.whimshader-urp-settings .whimshader-import-pass {
+    -unity-font-style: bold;
+}
+.whimshader-urp-settings #import-note {
+    opacity: 0.8;
+}
 .whimshader-node-settings {
     flex-grow: 1;
     min-width: 0;

@@ -15,12 +15,14 @@ namespace DCFApixels.WhimShader
         readonly List<WhimCustomPass> passes;
         readonly Action changed;
         readonly Action<string> undo;
+        readonly WhimShaderSettings settings;
         readonly Foldout list = new() { name = "custom-passes", value = false };
         readonly HashSet<string> expanded = new();
         readonly HashSet<string> advanced = new();
 
-        internal WhimCustomPassSettings(GraphData graph, Action changed, Action<string> undo)
+        internal WhimCustomPassSettings(GraphData graph, Action changed, Action<string> undo, WhimShaderSettings settings)
         {
+            this.settings = settings;
             this.graph = graph;
             this.changed = changed;
             this.undo = undo;
@@ -55,21 +57,7 @@ namespace DCFApixels.WhimShader
             list.value = true;
             expanded.Add(pass.id);
             Refresh();
-            var added = list.Children().Last();
-            // Scroll only after layout. A newly inserted foldout initially has
-            // no bounds and can be taller than the dock's entire viewport.
-            added.RegisterCallback<GeometryChangedEvent>(Reveal);
-            void Reveal(GeometryChangedEvent evt)
-            {
-                if (evt.newRect.height <= 0) return;
-                added.UnregisterCallback<GeometryChangedEvent>(Reveal);
-                added.schedule.Execute(() =>
-                {
-                    var scroll = added.GetFirstAncestorOfType<ScrollView>();
-                    if (scroll != null)
-                        scroll.scrollOffset = added.ChangeCoordinatesTo(scroll.contentContainer, Vector2.zero);
-                });
-            }
+            settings.RevealSection(list.Children().Last(), waitForLayout: true);
         }
 
         void Menu(WhimCustomPass pass)
@@ -93,7 +81,7 @@ namespace DCFApixels.WhimShader
             menu.ShowAsContext();
         }
 
-        void Refresh()
+        internal void Refresh()
         {
             list.text = passes.Count == 0 ? "Custom Passes" : $"Custom Passes ({passes.Count})";
             list.Clear();
@@ -229,8 +217,12 @@ namespace DCFApixels.WhimShader
                 });
             }
 
-            void Options<T>(string label, T value, Action<T> set) where T : Enum =>
-                Field<Enum>(label, new EnumField(value), v => set((T)v));
+            void Options<T>(string label, T value, Action<T> set) where T : Enum
+            {
+                var field = new EnumField(value);
+                Field<Enum>(label, field, v => set((T)v));
+                settings.BindImportedField(label, field, pass);
+            }
 
             void Field<T>(string label, BaseField<T> field, Action<T> set)
             {
