@@ -213,8 +213,10 @@ namespace DCFApixels.WhimShader
                 var blit = graph.GetNodes<WhimBlitSourceNode>().Single();
                 Capture(await PreviewService.DrawPassForValidation(), "Preview");
                 Capture(await PreviewService.DrawPassForValidation(blit), "Node");
+                await ValidateSceneInputs(graph, blit, folder, Check);
                 data.depthWrite = true;
                 WhimFullscreen.Sync(graph);
+                Check(WhimFullscreenRequirements.Analyze(graph).HasFlag(WhimRendererInputs.DepthStencil), "Depth output requires an attachment");
                 Check(graph.fragmentContext.blocks.Count == 3, "Optional depth block");
                 data.depthWriteMode = FullscreenDepthWriteMode.Raw;
                 WhimFullscreen.Sync(graph);

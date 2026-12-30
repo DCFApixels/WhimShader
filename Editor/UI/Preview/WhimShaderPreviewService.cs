@@ -141,9 +141,9 @@ namespace DCFApixels.WhimShader
             if (addedSheet) viewport.styleSheets.Add(sheet);
             if (WhimFullscreen.Is(graph)) fullscreen = new WhimFullscreenPreview();
             finalPanel = new WhimShaderFinalPreviewPanel(layout, graph.isSubGraph, SetFinalSettings, savePlacement,
-                fullscreen == null ? null : texture =>
+                fullscreen == null ? null : (input, texture, camera) =>
                 {
-                    fullscreen.source = texture;
+                    fullscreen.Select(input, texture, camera);
                     final.Invalidate(false);
                     foreach (var item in entries.Values) item.Invalidate(false);
                     NextDelay = 0;
@@ -1156,6 +1156,8 @@ namespace DCFApixels.WhimShader
                 if (!ShaderGraphWorkspaceUI.Finite(width) || !ShaderGraphWorkspaceUI.Finite(height) || width <= 0 || height <= 0) return false;
                 int w = Mathf.Clamp(Mathf.CeilToInt(width * density), 32, 1024);
                 int h = Mathf.Clamp(Mathf.CeilToInt(height * density), 32, 1024);
+                // Keep the snapshot's aspect as the floating panel is resized.
+                if (isFinal && owner.fullscreen?.SquareInput == true) w = h = Math.Min(w, h);
                 if (!isFinal && raw == null && display == null && owner.TakeTargets(w, h, out raw, out display))
                     rawDirty = displayDirty = heightDirty = true;
                 if (raw == null || raw.width != w || raw.height != h || !raw.IsCreated())

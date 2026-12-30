@@ -33,6 +33,7 @@ namespace DCFApixels.WhimShader
         VisualElement settingsPanel;
         readonly WhimShaderSettings.Sections settingsSections = new();
         WhimShaderSettings shaderSettings;
+        WhimFullscreenRequirements fullscreenRequirements;
         WhimShaderNodeSettings nodeSettings;
         const double ValueInterval = .016, WireInterval = .15, NativeSyncInterval = .15;
         double nextUpdate, nextEdit, nextNativeData;
@@ -479,11 +480,13 @@ namespace DCFApixels.WhimShader
         {
             if (settingsPanel == null) return;
             shaderSettings = null;
+            fullscreenRequirements = null;
             settingsPanel.Clear();
             pendingSettings = deferHidden && HiddenTab(settingsPanel);
             if (pendingSettings) return;
             var settings = WhimShaderURP.BuildSettings(Graph, OnSettingsChanged, OnCustomPassChanged, settingsSections);
             shaderSettings = settings as WhimShaderSettings;
+            if (settings is ScrollView) fullscreenRequirements = settings.Q<WhimFullscreenRequirements>();
             settingsPanel.Add(settings);
             if (settings is ScrollView) settings.Add(nodeSettings.GraphSettings);
         }
@@ -732,6 +735,7 @@ namespace DCFApixels.WhimShader
             }
             if (pendingSettings && !HiddenTab(settingsPanel)) RefreshSettingsPanel();
             if (inputs || informationChanged) shaderSettings?.RefreshBindings();
+            if (structure || informationChanged || inputs) fullscreenRequirements?.Refresh();
             if (previewService?.InterpolatorEdited == true) nodePalette?.Invalidate();
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();

@@ -5,6 +5,7 @@ using UnityEditor.Graphing;
 using UnityEditor.ShaderGraph;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEditor.ShaderGraph.Internal;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using PassSwitch = DCFApixels.WhimShader.WhimShaderPassSwitchNode;
@@ -48,11 +49,30 @@ namespace DCFApixels.WhimShader
         internal Action AddStageSettings(VisualElement sheet, MaterialNodeView view, VisualElement passPreview)
         {
             var node = view.node;
-            if (node is WhimShaderCustomFunctionNode && view.Q<WhimShaderFunctionEditor>() is { } function)
+            if (node is WhimShaderCustomFunctionNode custom && view.Q<WhimShaderFunctionEditor>() is { } function)
             {
                 var signature = StageGroup(node, "function-signature", "Signature");
                 function.BindSignature(signature);
                 sheet.Add(signature);
+                if (Graph.isSubGraph || WhimFullscreen.Is(Graph))
+                {
+                    var inputs = new EnumFlagsField("Extra Inputs", custom.rendererInputs)
+                    {
+                        name = "fullscreen-extra-inputs",
+                        tooltip = "Additional Full Screen Pass requirements for HLSL or includes the graph cannot inspect."
+                    };
+                    inputs.AddToClassList(EnumFlagsField.alignedFieldUssClassName);
+                    inputs.RegisterValueChangedCallback(e =>
+                    {
+                        if (!Editable || Graph.GetNodeFromId(node.objectId) != node) return;
+                        EditGraphStructure("Change Renderer Inputs", () =>
+                        {
+                            custom.rendererInputs = (WhimRendererInputs)e.newValue;
+                            node.Dirty(ModificationScope.Graph);
+                        });
+                    });
+                    sheet.Add(inputs);
+                }
                 return null;
             }
             var block = node as BlockNode ?? InterpolatorOf(node);

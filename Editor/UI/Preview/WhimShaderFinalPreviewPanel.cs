@@ -83,7 +83,7 @@ namespace DCFApixels.WhimShader
         WhimShaderNodePreviewSettings state;
 
         internal WhimShaderFinalPreviewPanel(ShaderGraphWorkspaceLayout workspace, bool subGraph,
-            Action<WhimShaderNodePreviewSettings> changed, Action savePlacement, Action<Texture2D> sourceChanged = null)
+            Action<WhimShaderNodePreviewSettings> changed, Action savePlacement, Action<WhimFullscreenInput, Texture2D, Camera> sourceChanged = null)
             : base(workspace.preview, new Vector2(200, 100))
         {
             this.workspace = workspace;
@@ -140,11 +140,38 @@ namespace DCFApixels.WhimShader
             if (sourceChanged != null)
             {
                 meshModeButton.style.display = DisplayStyle.None;
+                var row = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                var mode = new DropdownField(new List<string> { "Image", "3D Scene", "Scene View", "Camera" }, 0)
+                    { name = "fullscreen-input", tooltip = "Fullscreen preview source. Scene inputs use a snapshot shared by all nodes." };
+                mode.style.flexGrow = 1;
+                mode.style.minWidth = 0;
+                row.Add(mode);
+                var refresh = new Button { text = "Refresh", name = "fullscreen-refresh",
+                    tooltip = "Capture the current view again." };
+                row.Add(refresh);
+                content.Add(row);
                 var source = new ObjectField("Blit Source") { name = "fullscreen-source", objectType = typeof(Texture2D),
                     allowSceneObjects = false, tooltip = "Preview input only. Clear to use the test pattern." };
                 source.AddToClassList(BaseField<UnityEngine.Object>.alignedFieldUssClassName);
-                source.RegisterValueChangedCallback(evt => sourceChanged(evt.newValue as Texture2D));
                 content.Add(source);
+                var camera = new ObjectField("Camera") { name = "fullscreen-camera", objectType = typeof(Camera), allowSceneObjects = true };
+                camera.AddToClassList(BaseField<UnityEngine.Object>.alignedFieldUssClassName);
+                content.Add(camera);
+                camera.style.display = refresh.style.display = DisplayStyle.None;
+                refresh.clicked += Select;
+                source.RegisterValueChangedCallback(_ => Select());
+                camera.RegisterValueChangedCallback(_ => Select());
+                mode.RegisterValueChangedCallback(_ => Select());
+
+                void Select()
+                {
+                    var input = (WhimFullscreenInput)mode.index;
+                    source.style.display = input == WhimFullscreenInput.Image ? DisplayStyle.Flex : DisplayStyle.None;
+                    camera.style.display = input == WhimFullscreenInput.Camera ? DisplayStyle.Flex : DisplayStyle.None;
+                    refresh.style.display = input is WhimFullscreenInput.Camera or WhimFullscreenInput.SceneView
+                        ? DisplayStyle.Flex : DisplayStyle.None;
+                    sourceChanged(input, source.value as Texture2D, camera.value as Camera);
+                }
             }
             Surface = new VisualElement { name = "layer-preview-surface" };
             Surface.AddToClassList("whimshader-output-preview-surface");

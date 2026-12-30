@@ -221,7 +221,10 @@ namespace DCFApixels.WhimShader
 
         // WhimTex ShaderGraphNodes.CanHaveNodePreview excludes Parameter/Split/Reroute and constants.
         // Native hasPreview supplies the corresponding eligibility for its larger node catalogue.
-        internal static bool SupportsPreview(AbstractMaterialNode node) => node != null && node.hasPreview &&
+        // SG hides camera inputs because its stock preview has no scene. Our fullscreen
+        // preview uses the same camera snapshot for these readers as for the final shader.
+        internal static bool SupportsPreview(AbstractMaterialNode node) => node != null &&
+            (node.hasPreview || (node is SceneDepthNode or SceneColorNode) && WhimFullscreen.Is(node.owner)) &&
             !WhimShaderPill.Supports(node) && node is not (BlockNode or SplitNode or WhimShaderParameterLayoutNode or WhimShaderNodePresentationMetadata) && PreviewSlots(node).Any();
         internal static IEnumerable<MaterialSlot> PreviewSlots(AbstractMaterialNode node) => node.GetOutputSlots<MaterialSlot>().Where(slot =>
             !slot.hidden && slot is not WhimGeometrySlot && slot.concreteValueType is ConcreteSlotValueType.Vector1 or ConcreteSlotValueType.Vector2 or ConcreteSlotValueType.Vector3 or ConcreteSlotValueType.Vector4);

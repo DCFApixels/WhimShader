@@ -51,6 +51,7 @@ namespace DCFApixels.WhimShader
         [SerializeField] internal string appliedSource;
         [SerializeField] internal string appliedInclude;
         [SerializeField] internal bool includePragmas;
+        [SerializeField] internal WhimRendererInputs rendererInputs;
         [SerializeField] internal string appliedTitle = "Custom Function";
         [SerializeField] internal bool codeExpanded = true;
         [SerializeField] internal Vector2 codeSize = new(380, 220);
@@ -115,6 +116,12 @@ namespace DCFApixels.WhimShader
 
         public new void GenerateNodeFunction(FunctionRegistry registry, GenerationMode generationMode)
         {
+            // Propagate hints through the compiled Sub Graph function list without emitting shader work.
+            if (rendererInputs != 0 && owner?.isSubGraph == true)
+            {
+                string hint = WhimFullscreenRequirements.ManualKey + (int)rendererInputs;
+                registry.ProvideFunction(hint, b => b.AppendLine("// " + hint));
+            }
             if (WhimBlitSourceNode.UsesBlit(functionBody) || WhimBlitSourceNode.UsesBlit(appliedSource))
                 WhimBlitSourceNode.Register(registry, generationMode);
             if (!string.IsNullOrEmpty(appliedInclude))

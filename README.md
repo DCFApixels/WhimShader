@@ -18,9 +18,20 @@ WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons 
 
 Choose **Assets → Create → WhimShader → Fullscreen Shader Graph**. The new graph connects **Blit Source** to **Fragment → Base Color** and **Alpha**. Insert a color operation between them or use **Blit UV** to offset the sampling coordinates. Its **Texel Size** output contains inverse width, inverse height, width and height. **Blit Source** supports Linear and Point filtering with clamp addressing.
 
-The fullscreen graph has one Fragment stack. **Shader Settings** uses the URP Fullscreen controls for blending, depth, stencil and material overrides. In **Shader Preview**, choose a Texture2D in **Blit Source** to try the effect on an image. Clear it to return to the test pattern. Preview input is local to the window. Camera depth, normals, motion and stencil require checking in the destination renderer.
+The fullscreen graph has one Fragment stack. **Shader Settings** uses the URP Fullscreen controls for blending, depth, stencil and material overrides. The source selector in **Shader Preview** is local to the window.
 
-Save the graph, create a material and add a **Full Screen Pass Renderer Feature** to your URP Renderer. Select that material and pass index 0 (**DrawProcedural**). Enable **Fetch Color Buffer** when reading Blit Source. Choose the injection point and request any additional buffers used by the graph. For depth or stencil, enable the depth-stencil attachment. Editing the graph leaves the renderer configuration unchanged.
+| Source | Preview |
+| --- | --- |
+| Image | Default. Choose a Texture2D in **Blit Source** or clear it to restore the test pattern. |
+| 3D Scene | An isolated URP studio with curved surfaces, hard edges, shadows and overlapping silhouettes. |
+| Scene View | A square snapshot from the last active Scene view camera. |
+| Camera | Select a camera in the scene. **Refresh** updates either camera view after you move it or change the scene. |
+
+The scene modes share one 512 × 512 capture across the graph. **Blit Source** reads frame color, **Scene Color** reads the opaque copy, **Scene Depth** reads depth and **URP Sample Buffer → Normal World Space** reads world normals. A snapshot uses a temporary camera without post-processing, camera stacking or editor overlays. Check motion vectors, stencil tests and injection timing in the destination renderer.
+
+**Shader Settings → Renderer Requirements** lists the settings for the Full Screen Pass Renderer Feature. It follows connected Fragment inputs, the selected Reroute input, Sub Graph dependencies and keyword variants. **Fetch Color Buffer** supplies Blit Source. **Color** requests the opaque texture. **Depth** makes sampled depth available. **Bind Depth-Stencil Attachment** enables testing and writing depth or stencil. For dependencies hidden in custom HLSL, select the WhimShader Custom Function and set **Node Settings → Extra Inputs**. These hints add to automatically detected inputs.
+
+Save the graph, create a material and add a **Full Screen Pass Renderer Feature** to your URP Renderer. Select that material and pass index 0 (**DrawProcedural**). Choose the injection point and match the switches and input flags shown in **Renderer Requirements**. Editing the graph leaves the renderer configuration unchanged.
 
 ## Importing shaders
 

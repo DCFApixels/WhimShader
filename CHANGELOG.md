@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preview fullscreen graphs against a built-in 3D studio, Scene View or a camera. Node and output previews share a snapshot of color, opaque color, depth and world normals.
+- **Shader Settings → Renderer Requirements** lists the URP inputs used by connected fullscreen branches. **Node Settings → Extra Inputs** adds manual requirements for Custom Function code.
+
 - Create URP **Fullscreen Shader Graphs** with a Fragment stack, **Blit Source**, **Blit UV**, fullscreen render settings and an image input for preview.
 - Import URP Fullscreen Shader Graphs and single-pass ShaderLab blits. Compare original and converted fullscreen effects on a shared image. ShaderLab conversion also handles global numeric constants, simple early color returns and RGB fragment outputs.
 

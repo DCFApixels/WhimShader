@@ -105,7 +105,9 @@ namespace DCFApixels.WhimShader
         {
             var panel = new ScrollView(ScrollViewMode.Vertical) { style = { flexGrow = 1, minHeight = 0 } };
             panel.AddToClassList("whimshader-urp-settings");
-            panel.Add(new HelpBox("Fullscreen · URP Full Screen Pass Renderer Feature. Use pass 0 and enable Fetch Color Buffer for Blit Source.", HelpBoxMessageType.Info));
+            panel.Add(new HelpBox("URP Full Screen Pass Renderer Feature · Pass 0 (DrawProcedural)", HelpBoxMessageType.Info));
+            var requirements = new WhimFullscreenRequirements(graph);
+            panel.Add(requirements);
             var section = new VisualElement();
             section.AddToClassList("whimshader-surface-section");
             panel.Add(section);
@@ -116,6 +118,7 @@ namespace DCFApixels.WhimShader
                 target.GetPropertiesGUI(ref fields, () =>
                 {
                     Sync(graph);
+                    requirements.Refresh();
                     changed?.Invoke();
                     section.schedule.Execute(Refresh);
                 }, undo);

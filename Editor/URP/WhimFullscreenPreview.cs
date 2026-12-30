@@ -11,8 +11,44 @@ namespace DCFApixels.WhimShader
     internal sealed class WhimFullscreenPreview : IDisposable
     {
         Texture2D pattern;
-        internal Texture2D source;
-        internal Texture2D Input => source != null ? source : pattern != null ? pattern : pattern = Pattern();
+        Texture2D source;
+        WhimFullscreenInput mode;
+        Camera camera;
+        WhimFullscreenCapture snapshot;
+        string captureError;
+        internal RenderTexture Geometry => snapshot?.geometry;
+        internal bool SquareInput => mode != WhimFullscreenInput.Image;
+        internal Texture Input
+        {
+            get
+            {
+                if (mode == WhimFullscreenInput.Image || mode == WhimFullscreenInput.Camera && camera == null && snapshot == null)
+                    return source != null ? source : pattern != null ? pattern : pattern = Pattern();
+                if (captureError != null) throw new InvalidOperationException(captureError);
+                if (snapshot?.Valid != true)
+                {
+                    snapshot?.Dispose();
+                    try { snapshot = WhimFullscreenCapture.Create(mode, camera); }
+                    catch (Exception error)
+                    {
+                        // Never start another camera request for each remaining node on failure.
+                        captureError = error.Message;
+                        throw;
+                    }
+                }
+                return snapshot.color;
+            }
+        }
+
+        internal void Select(WhimFullscreenInput input, Texture2D image, Camera view)
+        {
+            mode = input;
+            source = image;
+            camera = view;
+            captureError = null;
+            snapshot?.Dispose();
+            snapshot = null;
+        }
 
         static Texture2D Pattern()
         {
@@ -40,23 +76,35 @@ namespace DCFApixels.WhimShader
 
         internal void Bind(MaterialPropertyBlock block) => Bind(block, Input);
 
-        static void Bind(MaterialPropertyBlock block, Texture input)
+        void Bind(MaterialPropertyBlock block, Texture input)
         {
             block.SetTexture("_BlitTexture", input);
             block.SetTexture("_WhimCameraColor", input);
+            block.SetTexture("_WhimOpaque", snapshot != null ? snapshot.opaque : input);
+            block.SetTexture("_WhimScene", snapshot != null ? snapshot.geometry : Texture2D.blackTexture);
+            block.SetVector("_WhimClip", snapshot?.clip ?? new Vector4(.1f, 10, 0, 0));
             block.SetVector("_BlitTexture_TexelSize", new Vector4(1f / input.width, 1f / input.height, input.width, input.height));
             block.SetVector("_BlitScaleBias", new Vector4(1, 1, 0, 0));
         }
 
-        // Shader Graph 17.7 emits an unconditional zero for URP Sample Buffer in
-        // preview mode. Only adapt that stub. Exported code remains native.
+        // Pin the replacements to the SG 17.7 preview stubs. The source camera's
+        // depth is independent of the orthographic quad used to draw a node.
         internal static string BindNativeBuffer(string code)
         {
-            if (string.IsNullOrEmpty(code) || !code.Contains("Unity_Universal_SampleBuffer_BlitSource_")) return code;
-            return Regex.Replace(code,
+            if (string.IsNullOrEmpty(code)) return code;
+            const string functions = "#include \"Packages/com.unity.shadergraph/ShaderGraphLibrary/Functions.hlsl\"";
+            code = code.Replace(functions, functions +
+                "\n#include \"Packages/com.dcfapixels.whimshader/Editor/URP/WhimFullscreenInputs.hlsl\"");
+            code = Regex.Replace(code,
                 @"((?:float|half)4\s+Unity_Universal_SampleBuffer_BlitSource_\w+\s*\(\s*\w+2\s+uv\s*\)\s*\{)\s*return\s+0\.0;",
-                "\n#ifndef WHIM_PREVIEW_BLIT\n#define WHIM_PREVIEW_BLIT\nTEXTURE2D(_WhimCameraColor);\nSAMPLER(whim_camera_point_clamp_sampler);\n#endif\n" +
                 "$1 return SAMPLE_TEXTURE2D_LOD(_WhimCameraColor, whim_camera_point_clamp_sampler, uv, 0);");
+            code = Regex.Replace(code,
+                @"((?:float|half)3\s+Unity_Universal_SampleBuffer_NormalWorldSpace_\w+\s*\(\s*\w+2\s+uv\s*\)\s*\{)\s*return LatlongToDirectionCoordinate\(uv\);",
+                "$1 return SHADERGRAPH_SAMPLE_SCENE_NORMAL(uv);");
+            return Regex.Replace(code,
+                @"(void\s+Unity_SceneDepth_(Linear01|Eye)_\w+\s*\([^)]*\)\s*\{)\s*(?:if\s*\(unity_OrthoParams\.w[^{}]*\{[^{}]*\}\s*else\s*\{[^{}]*\}|Out\s*=\s*Linear01Depth\([^;]+;)\s*\}",
+                m => m.Groups[1].Value + "\n    Out = WhimEyeDepth(SHADERGRAPH_SAMPLE_SCENE_DEPTH(UV.xy))" +
+                    (m.Groups[2].Value == "Linear01" ? " / _WhimClip.y" : "") + ";\n}");
         }
 
         internal void Draw(Material material, MaterialPropertyBlock properties, RenderTexture target, int pass = 0)
@@ -113,6 +161,9 @@ namespace DCFApixels.WhimShader
 
         public void Dispose()
         {
+            snapshot?.Dispose();
+            snapshot = null;
+            camera = null;
             if (pattern != null) Object.DestroyImmediate(pattern);
             pattern = null;
             source = null;
