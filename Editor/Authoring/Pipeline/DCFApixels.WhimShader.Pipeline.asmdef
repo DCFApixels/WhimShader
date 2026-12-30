@@ -1,6 +1,6 @@
 {
   "name": "DCFApixels.WhimShader.Pipeline",
-  "references": ["Unity.RenderPipelines.Universal.Editor", "Unity.Pipeline"],
+  "references": ["Unity.RenderPipelines.Universal.Editor", "Unity.Pipeline", "Unity.Pipeline.Attributes"],
   "includePlatforms": ["Editor"],
   "autoReferenced": true,
   "defineConstraints": ["WHIMSHADER_PIPELINE"],
