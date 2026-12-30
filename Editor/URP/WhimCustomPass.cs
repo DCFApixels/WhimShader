@@ -21,6 +21,7 @@ namespace DCFApixels.WhimShader
 
         public string id, name, lightMode;
         public WhimLightingVariants lightingVariants;
+        public WhimImportedStates importedStates;
         // Opt in only for new passes. Never infer ownership of a tag in an existing graph.
         public bool followName;
         public Faces faces;

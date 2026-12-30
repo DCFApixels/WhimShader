@@ -17,7 +17,9 @@ namespace DCFApixels.WhimShader
             internal int rank, index;
             internal string name, mode;
             internal WhimCustomPass custom;
-            internal readonly Dictionary<BlockNode, SlotReference> outputs = new();
+            internal WhimImportedStates states;
+            internal Dictionary<BlockNode, SlotReference> outputs = new();
+            internal readonly List<VariantGroup> groups = new();
             internal string description => $"Pass {index} {name} ({mode ?? "untagged"})";
             internal string Prefix => custom == null ? "WSI_" : $"WSI_P{index}_";
             internal string Title => custom == null ? "" : custom.name + " · ";
@@ -74,6 +76,7 @@ namespace DCFApixels.WhimShader
         {
             var passes = WhimCustomPass.Target(graph).customPasses;
             var pass = program.custom = WhimCustomPass.Add(passes);
+            pass.importedStates = program.states;
             string label = program.name ?? program.mode ?? "Pass " + program.index;
             if (WhimCustomPass.Error(passes, pass, label, false) == null) pass.name = label;
             else report.review.Add(program.description + " renamed to " + pass.name);
@@ -136,8 +139,11 @@ namespace DCFApixels.WhimShader
                                 };
                         break;
                     case Lab.ShaderLabCommandBlendNode b:
-                        pass.blend = CustomBlend(b);
+                        try { pass.blend = CustomBlend(b); }
+                        catch (FormatException) when (!string.IsNullOrEmpty(pass.importedStates.blend))
+                        { report.review.Add(pass.name + " uses exact imported blend factors."); }
                         break;
+                    case Lab.ShaderLabCommandAlphaToMaskNode: break;
                     case Lab.ShaderLabCommandStencilNode s:
                         Stencil(pass, s);
                         break;

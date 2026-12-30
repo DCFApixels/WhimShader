@@ -52,6 +52,7 @@ namespace DCFApixels.WhimShader
                 if (words.Length == 2 && words[0] == "vertex" && vertex == null) vertex = words[1];
                 else if (words.Length == 2 && words[0] == "fragment" && fragment == null) fragment = words[1];
                 else if (words[0] == "target") report.review.Add("Shader target is selected by URP.");
+                else if (current.groups.Any(g => g.pragma == string.Join(" ", words))) continue;
                 else if (LightingPragma(words))
                 {
                     foreach (string word in words.Skip(1).Where(w => w != "_" && w != "__"))
@@ -97,7 +98,7 @@ namespace DCFApixels.WhimShader
                         foreach (var d in globals.Declarators)
                         {
                             string uniform = d.Name.Identifier;
-                            if (properties.ContainsKey(uniform) || IsTextureCompanion(uniform)) continue;
+                            if (this.declarations.ContainsKey(uniform) || IsTextureCompanion(uniform)) continue;
                             throw new FormatException($"Global {uniform} needs an explicit ShaderLab property or local declaration.");
                         }
                         break;
@@ -111,8 +112,9 @@ namespace DCFApixels.WhimShader
             var helpers = functions.Where(f => f != vert && f != frag).ToArray();
             if (helpers.Any(h => Uses(Text(h.Body), "UniversalFragmentPBR")))
                 throw new FormatException("Move UniversalFragmentPBR to the fragment entry to expose its surface inputs.");
-            Vertex(vert, helpers);
-            Fragment(frag, helpers);
+            var shared = string.Join("\n", declarations.Where(d => d is not H.FunctionDefinitionNode || d != vert && d != frag).Select(Text));
+            BindVariantStage("V" + Text(vert) + shared, () => Vertex(vert, helpers));
+            BindVariantStage("F" + Text(frag) + shared + string.Join(",", lightingFlags.OrderBy(s => s)), () => Fragment(frag, helpers));
         }
 
         bool IsTextureCompanion(string name) => properties.Any(p => p.Value is Texture2DShaderProperty &&
@@ -228,18 +230,24 @@ namespace DCFApixels.WhimShader
             {
                 if (output.semantic == null || !Regex.IsMatch(output.semantic, @"^(TEXCOORD|COLOR)\d*$"))
                     throw new FormatException("Unsupported varying " + output.name);
-                var block = new BlockNode();
-                block.InitCustomDefault();
-                block.customName = current.Prefix + output.semantic;
-                block.customWidth = (BlockNode.CustomBlockType)output.width;
-                graph.AddBlock(block, graph.vertexContext, -1);
-                var reader = new CustomInterpolatorNode();
-                reader.ConnectToCustomBlock(block);
-                graph.AddNode(reader);
-                varyings.Add(output.semantic, (reader.GetSlotReference(0), output.width));
+                if (!varyingBlocks.TryGetValue(output.semantic, out var block))
+                {
+                    block = new BlockNode();
+                    block.InitCustomDefault();
+                    block.customName = current.Prefix + output.semantic;
+                    block.customWidth = (BlockNode.CustomBlockType)output.width;
+                    graph.AddBlock(block, graph.vertexContext, -1);
+                    var reader = new CustomInterpolatorNode();
+                    reader.ConnectToCustomBlock(block);
+                    graph.AddNode(reader);
+                    varyingBlocks.Add(output.semantic, block);
+                    varyings.Add(output.semantic, (reader.GetSlotReference(0), output.width));
+                    report.converted.Add($"{output.semantic} · {VectorType(output.width)} custom interpolator");
+                }
+                else if (varyings[output.semantic].width != output.width)
+                    throw new FormatException("Varying " + output.semantic + " changes width. Use Bake Variant.");
                 stage.body = ReplaceName(stage.body, output.name, block.customName);
                 stage.Output(block.customName, output.width, block);
-                report.converted.Add($"{output.semantic} · {VectorType(output.width)} custom interpolator");
             }
             if (f.Semantic == null && Uses(stage.body, result))
                 throw new FormatException("An unsupported access to the vertex output remains.");

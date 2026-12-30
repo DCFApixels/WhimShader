@@ -172,6 +172,11 @@ namespace DCFApixels.WhimShader
 
         void BindGlobals(Stage stage)
         {
+            if (report.mode == ImportMode.BakeVariant)
+                foreach (var pair in stateValues)
+                    stage.body = ReplaceName(stage.body, pair.Key, "(" + pair.Value + ".0)");
+            foreach (var name in keywordControls)
+                if (Uses(stage.body, name)) throw new FormatException("Keyword control " + name + " is also used as a numeric uniform.");
             string time = "WSI_Time";
             foreach (var (field, expression) in new[] { ("_Time.x", "(WSI_Time * 0.05)"), ("_Time.y", time),
                 ("_Time.z", "(WSI_Time * 2.0)"), ("_Time.w", "(WSI_Time * 3.0)"), ("_TimeParameters.x", time) })
@@ -249,7 +254,7 @@ namespace DCFApixels.WhimShader
                 definitions.Any(d => Uses(d.text, p.name))).ToArray();
             string signature = string.Join(", ", globals.Select(Signature));
             string arguments = string.Join(", ", globals.Select(p => p.name));
-            string prefix = current.Prefix + (stage.outputs.Any(o => o.target is BlockNode b &&
+            string prefix = current.Prefix + variantPrefix + (stage.outputs.Any(o => o.target is BlockNode b &&
                 b.descriptor == BlockFields.VertexDescription.Position) ? "Vertex_" : "Fragment_");
             string Rewrite(string text, string declaration = null)
             {
@@ -291,7 +296,7 @@ namespace DCFApixels.WhimShader
             foreach (var (port, source) in stage.inputs) Link(source, fn.GetSlotReference(port));
             foreach (var (port, target) in stage.outputs)
             {
-                if (target is BlockNode { isCustomBlock: false } block)
+                if (target is BlockNode block)
                     current.outputs.Add(block, fn.GetSlotReference(port));
                 else Link(fn.GetSlotReference(port), target.GetSlotReference(0));
             }

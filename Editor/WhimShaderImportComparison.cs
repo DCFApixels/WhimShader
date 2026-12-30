@@ -15,7 +15,7 @@ namespace DCFApixels.WhimShader
     {
         internal const int Size = 288, Gain = 8;
         internal readonly Texture2D[] images = new Texture2D[3];
-        internal int covered;
+        internal int covered, convertedQueue;
         internal float mean, peak, alpha;
         internal string Summary => covered == 0 ? "No visible pixels. Check the forward pass and material." :
             $"RGB mean absolute error {mean:G4}   ·   RGB max {peak:G4}   ·   Alpha max {alpha:G4}\n" +
@@ -47,8 +47,19 @@ namespace DCFApixels.WhimShader
                 Check(converted, "Converted");
                 a = material == null ? new Material(source) : new Material(material);
                 a.hideFlags = HideFlags.HideAndDontSave;
+                // Unity can reapply Toggle/KeywordEnum drawers during cloning.
+                // The material's actual enabled set is authoritative for the reference render.
+                if (material != null) a.enabledKeywords = material.enabledKeywords;
                 b = new Material(converted) { hideFlags = HideFlags.HideAndDontSave };
+                result.convertedQueue = b.renderQueue;
                 CopyValues(a, b);
+                foreach (var group in report.keywords)
+                {
+                    if (material == null) group.Apply(a, false, group.selected);
+                    if (group.keyword != null) group.Apply(b, true, group.ActiveIndex(a));
+                }
+                // Render state defaults come from the generated shader. Overwriting
+                // them here would hide missing material bindings after import.
                 target = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
                 readback = new Texture2D(Size, Size, TextureFormat.RGBAHalf, false, true) { hideFlags = HideFlags.HideAndDontSave };
                 using var renderer = new WhimPreviewRenderer();

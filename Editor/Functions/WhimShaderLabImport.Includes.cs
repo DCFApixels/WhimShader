@@ -139,7 +139,7 @@ namespace DCFApixels.WhimShader
                     PreProcessorMode = PreProcessorMode.ExpandAll };
                 string result = ShaderParser.PreProcessToString(text, config, out var errors, out pragmas);
                 if (errors.Count > 0) throw new FormatException("Shader preprocessing failed: " + errors[0].Text);
-                if (conditional) report.review.Add("Local preprocessor conditions were resolved at import. Undefined symbols are off.");
+                if (conditional) report.review.Add("Preprocessor conditions were evaluated for each imported variant. Undefined symbols are off.");
                 if (report.dependencies.Count != 0) report.review.Add("Included functions are copied into this graph. Reimport to pick up file changes.");
                 return Regex.Replace(result, @"\bWSI_ActiveFlag(_\w+)\s*;", m => { flags.Add(m.Groups[1].Value); return ""; });
             }

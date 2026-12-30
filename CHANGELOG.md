@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Preserve Keywords** imports editable Boolean and Enum switches from ShaderLab. **Bake Variant** keeps the branch selected by a material or the shader defaults. Both modes support the import report's side-by-side comparison.
+- Import from a material or shader and carry over the render queue and property-driven Blend, Cull, ZWrite, ZTest and AlphaToMask settings. **Use Imported States** lets the graph take over these settings later.
+
 - **Convert to WhimShader** imports simple URP Lit passes into editable Unity PBR graphs. Metallic and Specular workflows, main light outputs, texture inputs, clipping and per-pass lighting variants survive conversion. **Match Source Lighting** switches between the imported variants and the full URP set.
 - **Compare** renders Original, Converted and an 8× Difference in the import report for Lit and Unlit shaders. Preview the defaults or select a material and inspect raw RGB and alpha errors before saving.
 - Fixed URP keyword merging so additional lights, soft shadows and other enum groups with an empty prefix remain separate.

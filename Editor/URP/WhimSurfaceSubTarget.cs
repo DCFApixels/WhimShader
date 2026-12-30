@@ -34,6 +34,9 @@ namespace DCFApixels.WhimShader
     {
         [SerializeField] internal List<WhimCustomPass> customPasses = new();
         [SerializeField] internal WhimLightingVariants lightingVariants;
+        [SerializeField] internal WhimImportedStates importedStates;
+        [SerializeField] internal int importedQueue = -1;
+        [SerializeField] bool useTargetStates;
         [SerializeField] bool useFullLighting;
         internal const string PackageRoot = "Packages/com.dcfapixels.whimshader/";
         internal const string ShaderRoot = PackageRoot + "Shaders/";
@@ -185,6 +188,11 @@ namespace DCFApixels.WhimShader
             foreach (var original in nativeContext.subShaders)
             {
                 var subShader = original;
+                if (!useTargetStates && importedQueue >= 0 && importedQueue <= 5000)
+                {
+                    int delta = importedQueue - 2000;
+                    subShader.renderQueue = "Geometry" + (delta == 0 ? "" : delta.ToString("+0;-0"));
+                }
                 // Forward-only opaque objects must not be classified as deferred Lit.
                 subShader.customTags = UniversalTarget.kComplexLitMaterialTypeTag;
                 subShader.passes = new PassCollection();
@@ -230,6 +238,7 @@ namespace DCFApixels.WhimShader
                         }, 1);
                     }
                     if (isForward) customTemplate = pass;
+                    if (isForward && !useTargetStates) pass.renderStates = importedStates.Apply(pass.renderStates);
                     if (!useFullLighting) pass.keywords = lightingVariants.Apply(pass.keywords);
                     if (preview.solo == null)
                     {
@@ -241,6 +250,7 @@ namespace DCFApixels.WhimShader
                 {
                     if (preview.solo != null && definition != preview.solo) continue;
                     var pass = definition.Build(customTemplate);
+                    if (!useTargetStates) pass.renderStates = definition.importedStates.Apply(pass.renderStates);
                     if (!useFullLighting) pass.keywords = definition.lightingVariants.Apply(pass.keywords);
                     WhimGeometryProgram.Configure(ref pass, passSwitches?.geometryGraph, definition);
                     // A solo preview draws just this descriptor on the preview camera's
@@ -375,6 +385,15 @@ namespace DCFApixels.WhimShader
         {
             target.AddDefaultMaterialOverrideGUI(ref context, onChange, registerUndo);
             target.AddDefaultSurfacePropertiesGUI(ref context, onChange, registerUndo, showReceiveShadows: true);
+            if (importedStates.Any || importedQueue >= 0 || customPasses.Any(p => p.importedStates.Any))
+                context.AddProperty("Use Imported States", "Keep imported material bindings, exact blending and render queue. Disable to use the graph settings alone.", 0,
+                    new UnityEngine.UIElements.Toggle { value = !useTargetStates }, evt =>
+                    {
+                        if (useTargetStates == !evt.newValue) return;
+                        registerUndo("Change Imported Render States");
+                        useTargetStates = !evt.newValue;
+                        onChange();
+                    });
             if (lightingVariants.imported || customPasses.Any(p => p.lightingVariants.imported))
                 context.AddProperty("Match Source Lighting", "Use the light and reflection probe variants declared by each imported pass.", 0,
                     new UnityEngine.UIElements.Toggle { value = !useFullLighting }, evt =>

@@ -112,7 +112,19 @@ namespace DCFApixels.WhimShader
             }
             Reject(Waves.Replace("Pass {", "Pass {} Pass {"), "one vertex/fragment program");
             Reject(Waves.Replace("Cull Off", "Cull [_Cull]"), "Cull");
-            Reject(Waves.Replace("#pragma vertex", "#pragma shader_feature _FOO\n#pragma vertex"), "shader_feature");
+            Reject(Waves.Replace("#pragma vertex", "#pragma shader_feature _FOO _FOO\n#pragma vertex"), "shader_feature");
+            string many = Waves.Replace("#pragma vertex", string.Concat(Enumerable.Range(1, 5)
+                .Select(i => "#pragma shader_feature_local WAVE_" + i + "\n")) + "#pragma vertex");
+            Reject(many, "Bake Variant");
+            var baked = WhimShaderLabImport.Convert(many, Pulse, mode: WhimShaderLabImport.ImportMode.BakeVariant);
+            check(baked.Ready && baked.keywords.Count == 5 && baked.keywords.All(g => g.selected == 0 && g.keyword == null) &&
+                !baked.generatedShader.Contains("WAVE_1"), "Bake only the default branch above the variant limit. " + baked.error);
+            var toggle = Waves.Replace("Properties {", "Properties { [Toggle] _Foam (\"Foam\", Float) = 1")
+                .Replace("#pragma vertex", "#pragma shader_feature_local _FOAM_ON\n#pragma vertex")
+                .Replace("return color * _Tint * _Gain;", "\n#ifdef _FOAM_ON\nreturn color * _Tint;\n#else\nreturn color * _Gain;\n#endif\n");
+            var defaults = WhimShaderLabImport.Convert(toggle, Pulse);
+            check(defaults.Ready && defaults.keywords.Single().selected == 1 &&
+                defaults.generatedShader.Contains("_FOAM_ON"), "Preserve Toggle default without a material. " + defaults.error);
             Reject(Waves.Replace("TransformObjectToHClip(p)", "float4(p, 1)"), "TransformObjectToHClip");
             CheckUnlitFeatures(Pulse, check);
             CheckMultiplePasses(Pulse, check);

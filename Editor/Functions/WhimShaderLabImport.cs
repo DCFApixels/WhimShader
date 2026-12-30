@@ -18,9 +18,14 @@ namespace DCFApixels.WhimShader
     // snapshot so reviewing or discarding a report cannot change an asset.
     internal sealed partial class WhimShaderLabImport
     {
+        internal enum ImportMode { PreserveKeywords, BakeVariant }
+
         internal sealed class Report
         {
             internal string shader, json, error, generatedShader;
+            internal ImportMode mode;
+            internal readonly List<VariantGroup> keywords = new();
+            internal readonly Dictionary<string, string> stateBindings = new();
             internal readonly Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
             internal readonly List<string> converted = new(), retained = new(), review = new();
             internal bool Ready => json != null && error == null;
@@ -36,13 +41,16 @@ namespace DCFApixels.WhimShader
         }
 
         readonly Report report = new();
+        Material material;
+        readonly Dictionary<string, Lab.ShaderPropertyNode> declarations = new(StringComparer.Ordinal);
         readonly Dictionary<string, AbstractShaderProperty> properties = new(StringComparer.Ordinal);
         GraphData graph;
 
         internal static Report Convert(string source, Action checkpoint = null, string sourcePath = null,
-            Func<string, string> readInclude = null)
+            Func<string, string> readInclude = null, ImportMode mode = ImportMode.PreserveKeywords, Material material = null)
         {
-            var import = new WhimShaderLabImport();
+            var import = new WhimShaderLabImport { material = material };
+            import.report.mode = mode;
             try { import.Build(source, checkpoint, sourcePath, readInclude); }
             catch (Exception e) when (e is not OutOfMemoryException && e is not OperationCanceledException)
             {
@@ -62,6 +70,8 @@ namespace DCFApixels.WhimShader
             if (shader == null || errors.Count != 0)
                 throw new FormatException("ShaderLab parsing failed. " + string.Join("\n", errors.Take(4).Select(e => e.Text)));
             report.shader = shader.Name;
+            if (material != null && (material.shader == null || material.shader.name != shader.Name))
+                throw new FormatException("Select a material using the source shader.");
             if (shader.SubShaders.Count != 1)
                 throw new FormatException("Expected one SubShader. Multiple platform variants require manual selection.");
             var sub = shader.SubShaders.Single();
@@ -73,8 +83,17 @@ namespace DCFApixels.WhimShader
             if (!string.IsNullOrEmpty(shader.Fallback)) report.review.Add("Fallback " + shader.Fallback + " is omitted.");
 
             graph = WhimShaderURP.CreateGraph(withPbr: false);
+            foreach (var property in shader.Properties)
+                if (!declarations.TryAdd(property.Uniform, property))
+                    throw new FormatException("Duplicate property " + property.Uniform);
+            report.converted.Add((report.mode == ImportMode.PreserveKeywords ? "Preserve Keywords" : "Bake Variant") +
+                " · " + (material != null ? material.name : "shader defaults"));
+            CollectKeywords(programs);
+            CollectStates(sub, programs);
             Settings(sub.Commands.Concat(programs[0].pass.Commands));
-            foreach (var property in shader.Properties) AddProperty(property);
+            foreach (var property in shader.Properties)
+                if (!keywordControls.Contains(property.Uniform) &&
+                    (report.mode == ImportMode.PreserveKeywords || !stateValues.ContainsKey(property.Uniform))) AddProperty(property);
             foreach (var program in programs)
             {
                 checkpoint?.Invoke();
@@ -84,11 +103,12 @@ namespace DCFApixels.WhimShader
                 try
                 {
                     if (program != programs[0]) ImportSettings(sub, program, explicitTags);
-                    ReadProgram(program.pass.ProgramBlocks.Single().FullCode, sourcePath, readInclude);
+                    ReadVariants(program, sourcePath, readInclude, checkpoint);
                 }
                 catch (FormatException e) { throw new FormatException(program.description + " · " + e.Message, e); }
             }
             WirePasses(programs);
+            if (graph.keywords.Any()) graph.OnKeywordChanged();
             Validate();
             foreach (var stage in stages)
             {
@@ -120,6 +140,12 @@ namespace DCFApixels.WhimShader
             report.review.Add("Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
             report.json = MultiJson.Serialize(graph);
             report.generatedShader = generated;
+            var details = report.converted.Distinct().ToList();
+            report.converted.Clear();
+            report.converted.AddRange(details);
+            var notes = report.review.Distinct().ToList();
+            report.review.Clear();
+            report.review.AddRange(notes);
         }
 
         List<ProgramPass> SelectPasses(Lab.SubShaderNode sub)
@@ -208,19 +234,21 @@ namespace DCFApixels.WhimShader
                             throw new FormatException("Per-target and property-driven Blend require manual conversion.");
                         string pair = b.Enabled ? $"{b.SourceFactorRGB} {b.DestinationFactorRGB}" : "Off";
                         target.surfaceType = pair is "Off" or "One Zero" ? SurfaceType.Opaque : SurfaceType.Transparent;
+                        bool exact = !string.IsNullOrEmpty(WhimCustomPass.Target(graph).importedStates.blend);
                         target.alphaMode = pair switch
                         {
                             "Off" or "One Zero" or "SrcAlpha OneMinusSrcAlpha" => AlphaMode.Alpha,
-                            "One OneMinusSrcAlpha" => AlphaMode.Premultiply,
+                            "One OneMinusSrcAlpha" when !exact => AlphaMode.Premultiply,
                             "SrcAlpha One" => AlphaMode.Additive,
-                            "DstColor Zero" => AlphaMode.Multiply,
+                            "DstColor Zero" when !exact => AlphaMode.Multiply,
+                            _ when exact => AlphaMode.Alpha,
                             _ => throw new FormatException("Unsupported Blend " + pair)
                         };
-                        if (b.SourceFactorAlpha.HasValue) report.review.Add("Separate alpha blend factors use the URP defaults.");
+                        if (exact) report.converted.Add("Exact Blend · " + WhimCustomPass.Target(graph).importedStates.blend);
                         if (target.alphaMode is AlphaMode.Premultiply or AlphaMode.Multiply)
                             report.review.Add("Check the RGB output. URP applies alpha modulation for this blend mode.");
                         break;
-                    case Lab.ShaderLabCommandNameNode or Lab.ShaderLabCommandLodNode: break;
+                    case Lab.ShaderLabCommandNameNode or Lab.ShaderLabCommandLodNode or Lab.ShaderLabCommandAlphaToMaskNode: break;
                     case Lab.ShaderLabCommandLightingNode lighting when !lighting.Enabled.IsPropertyReference && !lighting.Enabled.Value: break;
                     default: throw new FormatException("Unsupported or property-driven state " +
                         command.GetType().Name.Replace("ShaderLabCommand", "").Replace("Node", ""));
@@ -277,12 +305,13 @@ namespace DCFApixels.WhimShader
                 if (a is not ("HDR" or "MainColor" or "MainTexture" or "NoScaleOffset" or "HideInInspector"))
                     report.review.Add($"Attribute [{a}] on {p.Uniform} requires manual setup.");
             prop.displayName = p.Name;
-            prop.overrideReferenceName = p.Uniform;
+            prop.overrideReferenceName = report.stateBindings.TryGetValue(p.Uniform, out var mapped) ? mapped : p.Uniform;
+            if (mapped != null && prop is Vector1ShaderProperty state) state.value = stateValues[p.Uniform];
             prop.generatePropertyBlock = true;
-            prop.hidden = Has("HideInInspector");
+            prop.hidden = mapped == null && Has("HideInInspector");
             if (!properties.TryAdd(p.Uniform, prop)) throw new FormatException("Duplicate property " + p.Uniform);
             graph.AddGraphInput(prop);
-            if (prop.referenceName != p.Uniform) throw new FormatException("Cannot preserve reference " + p.Uniform);
+            if (prop.referenceName != (mapped ?? p.Uniform)) throw new FormatException("Cannot preserve reference " + p.Uniform);
             report.converted.Add($"{p.Name} ({p.Uniform}) · {p.Kind}");
         }
     }

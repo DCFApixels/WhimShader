@@ -2,7 +2,7 @@
 # Local Windows / NVIDIA runner. The default operation only reports headroom.
 [CmdletBinding()]
 param(
-    [ValidateSet('Budget', 'Graph', 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI', 'PassPreview','PassBranches','LitImport', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'NodeSettings','StageSettings','NodeOptions', 'Colors', 'Lighting', 'Light', 'History')][string]$Check = 'Budget',
+    [ValidateSet('Budget', 'Graph', 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI', 'PassPreview','PassBranches','LitImport','KeywordImport', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'NodeSettings','StageSettings','NodeOptions', 'Colors', 'Lighting', 'Light', 'History')][string]$Check = 'Budget',
     [ValidateSet(100, 300, 500)][int]$Nodes,
     [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume,
     [switch]$CompareReconnect
@@ -29,13 +29,28 @@ if (!(Test-Path -LiteralPath (Join-Path $project 'ProjectSettings/ProjectVersion
     throw 'Expected a WhimShader checkout directly inside a Unity project.'
 }
 $unityCli = (Get-Command unity -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$status = & $unityCli command editor_status --project-path $project --timeout 6 --format json
-if ($LASTEXITCODE -ne 0) { throw 'Cannot verify Unity connection. Check cancelled.' }
-$state = ($status | ConvertFrom-Json).data.result
+# A domain reload can interrupt discovery. Only repeat the read-only status
+# query, never run_script. Start the sampling window anew after a long wait.
+$state = $null
+foreach ($delay in 0, 1, 2, 4) {
+    if ($delay) { Start-Sleep -Seconds $delay }
+    $status = & $unityCli command editor_status --project-path $project --timeout 6 --format json
+    if ($LASTEXITCODE -ne 0) {
+        $state = $null
+        if ("$status" -match 'blocked_by_dialog') { break }
+        continue
+    }
+    $state = ($status | ConvertFrom-Json).data.result
+    if (!$state.projectPath -or [IO.Path]::GetFullPath($state.projectPath) -ne $project -or
+        $state.status -eq 'blocked_by_dialog' -or $state.playMode -ne 'stopped') { break }
+    if (!$state.compiling -and !$state.domainReloadInProgress) { break }
+}
+if (!$state) { throw 'Cannot verify Unity connection. Check cancelled.' }
 if (!$state.projectPath -or [IO.Path]::GetFullPath($state.projectPath) -ne $project -or $state.status -ne 'ready' -or
     $state.compiling -ne $false -or $state.domainReloadInProgress -ne $false -or $state.playMode -ne 'stopped') {
     throw 'Project mismatch or Editor unavailable. Check cancelled.'
 }
+if ($delay) { $initial = Get-WhimShaderMemoryBudget -Limits $limits }
 $adapter = Join-Path $PSScriptRoot 'Run.cs'
 $folder = [IO.Directory]::CreateDirectory((Join-Path $project 'Temp/WhimShader'))
 $id = [Guid]::NewGuid().ToString('N')
@@ -105,7 +120,7 @@ try {
     if ($cli.ExitCode -ne 0) { throw "$Check failed. $($stderr.GetAwaiter().GetResult()) $result" }
     $response = $result | ConvertFrom-Json
     if (!$response.success -or !$response.data.result.success) { throw "$Check failed. $result" }
-    if ($Check -in 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch','PassSwitchScene','CustomPasses','CustomPassUI','PassPreview','PassBranches','LitImport','Outline','Expansion','Reroute','Wires','Scheduler','NodeSettings','StageSettings','NodeOptions','Colors','Lighting' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
+    if ($Check -in 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch','PassSwitchScene','CustomPasses','CustomPassUI','PassPreview','PassBranches','LitImport','KeywordImport','Outline','Expansion','Reroute','Wires','Scheduler','NodeSettings','StageSettings','NodeOptions','Colors','Lighting' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
     $response.data.result.result
 } finally {
     try {
