@@ -20,6 +20,7 @@ namespace DCFApixels.WhimShader
         [Flags] internal enum Channels { None = 0, R = 1, G = 2, B = 4, A = 8, RGBA = 15 }
 
         public string id, name, lightMode;
+        public WhimLightingVariants lightingVariants;
         // Opt in only for new passes. Never infer ownership of a tag in an existing graph.
         public bool followName;
         public Faces faces;

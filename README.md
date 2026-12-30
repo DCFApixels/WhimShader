@@ -14,21 +14,35 @@ https://github.com/DCFApixels/WhimShader.git
 
 WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons and catalog thumbnail atlas are included here.
 
-## Importing an Unlit shader
+## Importing a Lit or Unlit shader
 
 Select one `.shader` in the Project window and choose **Assets → Convert to WhimShader**. The report lists converted settings and parameters, calculations kept in editable Custom Functions and items to review. Use **Copy Report** to keep the text. **Create Graph** saves a new `.whimshader` and opens it. The original shader and existing materials stay untouched. A changed source file triggers a fresh review before saving.
 
-The importer reads one SubShader with Unlit vertex/fragment programs in HLSLPROGRAM or CGPROGRAM. It chooses a unique UniversalForward or UniversalForwardOnly pass as Forward. Otherwise it looks for an untagged, Always or SRPDefaultUnlit pass. When several untagged passes tie for first place, the first one wins. Resolve ambiguous tagged color passes, UsePass and GrabPass before importing.
+Use **Compare** in the report to render **Original**, **Converted** and **Difference** before saving. Leave **Material** empty for shader defaults, or choose a material using the source shader. Both renders use the same sphere, camera, lights, time and material values, including texture scale and offset. The material serves only as a preview input. The graph keeps the source property defaults.
+
+**Difference** displays absolute RGB error amplified 8×. Black means little or no difference. The mean covers RGB channels over the union of visible pixels. RGB and alpha maxima are reported separately. All numbers use the raw forward render before display encoding and amplification. The comparison requires URP. Check scene-dependent effects, renderer features, shadows, other keywords and animation in the intended scene.
+
+The importer reads one SubShader with vertex/fragment programs in HLSLPROGRAM or CGPROGRAM. It chooses a unique UniversalForward or UniversalForwardOnly pass as Forward. Otherwise it looks for an untagged, Always or SRPDefaultUnlit pass. When several untagged passes tie for first place, the first one wins. Resolve ambiguous tagged color passes, UsePass and GrabPass before importing.
+
+### URP Lit
+
+Return `UniversalFragmentPBR(input, surface)` directly or through an unchanged local. The eight-argument overload also works. Use named `InputData` and `SurfaceData` locals with explicit fields. The importer connects albedo, metallic or specular, smoothness, occlusion, emission and optional coat to **Unity PBR**. Alpha and clipping go to the Fragment stack. `_SPECULAR_SETUP` selects Specular. A static define selects the workflow at import time. The importer also recognizes `_CLEARCOAT`, `_CLEARCOATMAP`, `_SPECULARHIGHLIGHTS_OFF` and `_ENVIRONMENTREFLECTIONS_OFF`.
+
+Set `InputData.normalWS` explicitly. URP supplies standard position, view, shadows and indirect lighting. Simple `GetMainLight()` field reads become **Scene Lighting** outputs. **Shader Settings → Match Source Lighting** preserves supported additional light, shadow and reflection probe variants per imported pass. Turn it off to use the full Whim Surface variant set. This option appears only on graphs with imported lighting.
+
+Custom GI, arbitrary modification after the lighting call, full Shader Graph exports with platform variants, and the stock URP Lit shader with external pass entry points require manual adaptation. Unsupported lighting layouts stop conversion with a report.
+
+### Passes and supported inputs
 
 Additional supported color passes become **Custom Passes**. **Pass Switch** routes Position, Color, Alpha and Alpha Clip Threshold where they differ. All passes share material properties. Each program keeps its own vertex calculations and interpolators, even when multiple passes use TEXCOORD0. Custom passes retain their explicit custom LightMode tags or get a new tag when necessary. Use the tags in the conversion report to configure **Render Objects** in your URP renderer. The importer leaves Renderer Data unchanged.
 
-Custom passes support constant Cull, ZWrite, ZTest, ColorMask, common blend factors and single-sided stencil settings. The report flags built-in auxiliary passes such as DepthOnly for review because WhimShader generates its own URP passes. Unsupported custom programs and render states stop conversion and identify the affected pass. Importing Lit shaders or geometry shader programs requires manual work.
+Custom passes support constant Cull, ZWrite, ZTest, ColorMask, common blend factors and single-sided stencil settings. The report flags built-in auxiliary passes such as DepthOnly for review because WhimShader generates its own URP passes. Unsupported custom programs and render states stop conversion and identify the affected pass. Geometry shader programs require manual conversion.
 
 The importer maps Float, Range, integer, Vector, Color and 2D texture properties, constant Cull, ZWrite and ZTest states and common URP blend modes. It reads HDR uniforms directly, preserves half return conversions and connects time, UVs, texture scale and offset, `tex2D` and `SAMPLE_TEXTURE2D`. Vertex calculations run in object space. Use `TransformObjectToHClip` or `UnityObjectToClipPos` for final projection. Interpolators carry values between stages.
 
 - Vertex inputs support position, normal, tangent XYZ, color, UV0–3, vertex ID and instance ID. The IDs use float graph ports, so check large IDs. The fragment stage also supports `SV_IsFrontFace`.
 - A final `clip(color.a - cutoff)` or `if (color.a < cutoff) discard;` before returning that color connects the cutoff directly to Alpha Clip Threshold. Other top-level scalar tests preserve the output alpha and drive a binary mask. Review alpha-to-coverage if using MSAA.
-- The importer follows active project `.hlsl` and `.cginc` includes relative to the source or under Assets and Packages. It recognizes URP Core and UnityCG without expanding engine headers. Local defines, simple function macros and conditional branches resolve once during conversion. Undefined symbols are off. Changes to active headers before saving invalidate the report. Saved graphs contain a snapshot and have no live include link.
+- The importer follows active project `.hlsl` and `.cginc` includes relative to the source or under Assets and Packages. It recognizes URP Core, Lighting, Input, RealtimeLights, SurfaceData and UnityCG without expanding engine headers. Local defines, simple function macros and conditional branches resolve once during conversion. Undefined symbols are off. Changes to active headers before saving invalidate the report. Saved graphs contain a snapshot and have no live include link.
 - The **Expand to Nodes** converter handles nested local helpers. Helpers can read material parameters. Remaining calculations appear in editable Custom Functions. Review the report for shader keywords, unsupported platform conditions, missing files, property-driven render states or clip-space edits that require manual conversion.
 
 The report validates graph structure and ShaderLab generation. Compare fog, output alpha, queue tags and rendered pixels in your scene.
@@ -282,6 +296,8 @@ Run `./Tests~/Invoke-GuardedCheck.ps1 -Check NodeOptions` to exercise the lighti
 Use **-Check Geometry** for the offscreen ribbon, custom pass routing, vertex interpolation and graph reload checks. Use **-Check GeometryPrimitives** for generator, topology, preview and invalid-program checks. Both use in-memory graphs and temporary rendering resources.
 
 On Windows, run `./Tests~/Invoke-GuardedCheck.ps1 -Check CustomPasses` to check presets, input insertion, branch selection, duplication, deletion, serialization, Undo/Redo and compilation. **CustomPassUI** checks the narrow settings dock. `-Check PassBranches` verifies Forward, Gold Rim, Combined, the highlight toggle and a catalog drag on an in-memory copy of Lumen Bloom without rendering shaders. **PassPreview** compares Forward, Outline and Combined in the final preview and checks branch highlighting. **Outline** draws the same mesh and material with and without a temporary Render Objects feature. Both rendering checks write comparison PNGs under `Temp/WhimShader/Previews`. They leave Renderer Data assets unchanged.
+
+**LitImport** runs through `./Tests~/Invoke-GuardedCheck.ps1 -Check LitImport -Verbose`. It checks per-pass lighting, then reopens and compares three small Lit graphs. Reports and 288×288 frames are written under `Temp/WhimShader/LitImport/<run-id>`. The suffixes 0, 1 and 2 correspond to Original, Converted and Difference.
 
 **PassPreview** also checks narrow 3D controls, mesh persistence and shader reuse. **MasterStack** checks migration, stage rendering on Lumen Bloom, pass compilation and an imported three-pass Unlit graph. It saves Geometry, Vertex and Fragment side by side under `Temp/WhimShader/Previews`.
 

@@ -33,6 +33,8 @@ namespace DCFApixels.WhimShader
     internal class WhimSurfaceSubTarget : UniversalSubTarget
     {
         [SerializeField] internal List<WhimCustomPass> customPasses = new();
+        [SerializeField] internal WhimLightingVariants lightingVariants;
+        [SerializeField] bool useFullLighting;
         internal const string PackageRoot = "Packages/com.dcfapixels.whimshader/";
         internal const string ShaderRoot = PackageRoot + "Shaders/";
         const string NativeRoot = "Packages/com.unity.render-pipelines.universal/";
@@ -228,6 +230,7 @@ namespace DCFApixels.WhimShader
                         }, 1);
                     }
                     if (isForward) customTemplate = pass;
+                    if (!useFullLighting) pass.keywords = lightingVariants.Apply(pass.keywords);
                     if (preview.solo == null)
                     {
                         WhimGeometryProgram.Configure(ref pass, passSwitches?.geometryGraph, WhimShaderPassSwitchNode.Flag(pass.lightMode));
@@ -238,6 +241,7 @@ namespace DCFApixels.WhimShader
                 {
                     if (preview.solo != null && definition != preview.solo) continue;
                     var pass = definition.Build(customTemplate);
+                    if (!useFullLighting) pass.keywords = definition.lightingVariants.Apply(pass.keywords);
                     WhimGeometryProgram.Configure(ref pass, passSwitches?.geometryGraph, definition);
                     // A solo preview draws just this descriptor on the preview camera's
                     // normal forward route. Its states and branch still belong to the custom pass.
@@ -279,7 +283,15 @@ namespace DCFApixels.WhimShader
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var collection in new[] { first, second })
                 if (collection != null) foreach (var item in collection)
-                    if (seen.Add(item.descriptor.referenceName)) result.Add(item.descriptor, item.fieldConditions);
+                {
+                    var keyword = item.descriptor;
+                    // URP uses the empty prefix for several unrelated multi_compile
+                    // groups, including main light shadows and additional lights.
+                    string key = keyword.referenceName;
+                    if (keyword.type == KeywordType.Enum && keyword.entries != null)
+                        key += ":" + string.Join("|", keyword.entries.Select(e => e.referenceName));
+                    if (seen.Add(key)) result.Add(keyword, item.fieldConditions);
+                }
             return result;
         }
 
@@ -363,6 +375,15 @@ namespace DCFApixels.WhimShader
         {
             target.AddDefaultMaterialOverrideGUI(ref context, onChange, registerUndo);
             target.AddDefaultSurfacePropertiesGUI(ref context, onChange, registerUndo, showReceiveShadows: true);
+            if (lightingVariants.imported || customPasses.Any(p => p.lightingVariants.imported))
+                context.AddProperty("Match Source Lighting", "Use the light and reflection probe variants declared by each imported pass.", 0,
+                    new UnityEngine.UIElements.Toggle { value = !useFullLighting }, evt =>
+                    {
+                        if (useFullLighting == !evt.newValue) return;
+                        registerUndo("Change Imported Lighting Variants");
+                        useFullLighting = !evt.newValue;
+                        onChange();
+                    });
         }
     }
 }

@@ -42,19 +42,35 @@ namespace DCFApixels.WhimShader
         void ReadProgram(string program, string path, Func<string, string> readInclude)
         {
             string vertex = null, fragment = null;
-            code = new Includes(report, readInclude).Expand(program, path, out var pragmas);
-            if (Uses(code, "UniversalFragmentPBR") || Regex.IsMatch(code, @"\bWSI_\w+"))
-                throw new FormatException("Expected Unlit HLSL without the reserved WSI_ prefix.");
+            code = new Includes(report, readInclude).Expand(program, path, out var pragmas, lightingFlags);
+            if (Regex.IsMatch(code, @"\bWSI_\w+"))
+                throw new FormatException("Expected HLSL without the reserved WSI_ prefix.");
+            var lighting = new HashSet<string>();
             foreach (string pragma in pragmas)
             {
                 var words = Regex.Split(pragma.Trim(), @"\s+");
                 if (words.Length == 2 && words[0] == "vertex" && vertex == null) vertex = words[1];
                 else if (words.Length == 2 && words[0] == "fragment" && fragment == null) fragment = words[1];
                 else if (words[0] == "target") report.review.Add("Shader target is selected by URP.");
+                else if (LightingPragma(words))
+                {
+                    foreach (string word in words.Skip(1).Where(w => w != "_" && w != "__"))
+                        lighting.Add(word == "_FORWARD_PLUS" ? "_CLUSTER_LIGHT_LOOP" : word);
+                }
                 else throw new FormatException($"Unsupported #pragma {pragma}. Resolve shader variants before import.");
             }
             if (vertex == null || fragment == null) throw new FormatException("Both #pragma vertex and #pragma fragment are required.");
+            if (Uses(code, "UniversalFragmentPBR") || Uses(code, "GetMainLight"))
+            {
+                var variants = new WhimLightingVariants { imported = true, enabled = lighting.OrderBy(s => s).ToArray() };
+                if (current.custom == null) WhimCustomPass.Target(graph).lightingVariants = variants;
+                else current.custom.lightingVariants = variants;
+                report.converted.Add(current.Title + "Match Source Lighting · " +
+                    (lighting.Count == 0 ? "base variant" : string.Join(", ", variants.enabled)));
+            }
             code = Regex.Replace(code, @"\bCBUFFER_START\s*\(\s*UnityPerMaterial\s*\)|\bCBUFFER_END\b", " ");
+            code = Regex.Replace(code, @"\b(SurfaceData|InputData)\s+(\w+)\s*;\s*ZERO_INITIALIZE\s*\(\s*\1\s*,\s*\2\s*\)\s*;",
+                "$1 $2 = ($1)0;");
             code = Regex.Replace(code, @"\b(?:TEXTURE2D|SAMPLER)\s*\(\s*\w+\s*\)\s*;", " ");
             code = Regex.Replace(code, @"\bfixed([1-4]?)\b", "half$1");
             code = Regex.Replace(code, @"\b(?:UNITY_VERTEX_INPUT_INSTANCE_ID|UNITY_VERTEX_OUTPUT_STEREO)\b", " ");
@@ -93,6 +109,8 @@ namespace DCFApixels.WhimShader
             var vert = Find(vertex);
             var frag = Find(fragment);
             var helpers = functions.Where(f => f != vert && f != frag).ToArray();
+            if (helpers.Any(h => Uses(Text(h.Body), "UniversalFragmentPBR")))
+                throw new FormatException("Move UniversalFragmentPBR to the fragment entry to expose its surface inputs.");
             Vertex(vert, helpers);
             Fragment(frag, helpers);
         }
@@ -163,6 +181,7 @@ namespace DCFApixels.WhimShader
             var position = dest.SingleOrDefault(v => v.semantic is "SV_POSITION" or "POSITION");
             if (position.name == null) throw new FormatException("Vertex output needs SV_POSITION.");
             string projection = f.Semantic == null ? null : result;
+            var meshPositions = new Dictionary<string, string>();
             foreach (var statement in f.Body.Statements.Take(f.Body.Statements.Count - 1))
             {
                 if (statement is H.VariableDeclarationStatementNode d && Text(d.Kind) == type && f.Semantic == null &&
@@ -173,12 +192,25 @@ namespace DCFApixels.WhimShader
                         throw new FormatException("Unsupported initial vertex output value.");
                     continue;
                 }
+                if (statement is H.VariableDeclarationStatementNode pos && Text(pos.Kind) == "VertexPositionInputs" &&
+                    pos.Declarators.Count == 1 && pos.Declarators[0].Initializer is H.ValueInitializerNode
+                    { Expression: H.FunctionCallExpressionNode init } && init.Name.GetName() == "GetVertexPositionInputs" &&
+                    init.Arguments.Count == 1)
+                {
+                    string local = "WSI_MeshPosition" + meshPositions.Count;
+                    meshPositions.Add(pos.Declarators[0].Name.Identifier, local);
+                    body.Add("float3 " + local + " = " + Text(init.Arguments[0]) + ";");
+                    continue;
+                }
                 if (statement is H.ExpressionStatementNode { Expression: H.AssignmentExpressionNode a } &&
                     Regex.Replace(Text(a.Left), @"\s", "") == position.name)
                 {
                     if (projection != null || a.Operator != H.OperatorKind.Assignment)
                         throw new FormatException("Only one clip-space projection is supported.");
                     projection = Text(a.Right);
+                    foreach (var pair in meshPositions)
+                        if (Compact(projection) == pair.Key + ".positionCS")
+                            projection = "TransformObjectToHClip(" + pair.Value + ")";
                     body.Add("WSI_Position = " + ObjectPosition(projection) + ";");
                 }
                 else body.Add(Text(statement));
@@ -186,6 +218,11 @@ namespace DCFApixels.WhimShader
             if (projection == null) throw new FormatException("Missing clip-space projection.");
             if (f.Semantic != null) body.Add("WSI_Position = " + ObjectPosition(projection) + ";");
             stage.body = string.Join("\n", body);
+            foreach (var pair in meshPositions)
+            {
+                stage.body = ReplaceName(stage.body, pair.Key + ".positionWS", "TransformObjectToWorld(" + pair.Value + ")");
+                if (Uses(stage.body, pair.Key)) throw new FormatException("Only positionCS and positionWS are supported for VertexPositionInputs.");
+            }
             stage.Output("WSI_Position", 3, Block(BlockFields.VertexDescription.Position));
             foreach (var output in dest.Where(v => v.name != position.name))
             {
@@ -298,11 +335,17 @@ namespace DCFApixels.WhimShader
                 throw new FormatException("Expected one fragment color output (SV_Target).");
             int width = Width(Text(f.ReturnType));
             if (width != 4) throw new FormatException("Return float4 or half4 color from the fragment entry.");
+            if (Uses(Text(f.Body), "UniversalFragmentPBR"))
+            {
+                LitFragment(f, helpers);
+                return;
+            }
             var stage = new Stage(current.Title + "Fragment · " + f.Name.GetName());
             var split = new SplitNode();
             graph.AddNode(split);
             stage.Output("WSI_RGBA", 4, Block(WhimSurfaceBlocks.Color), split);
             stage.body = FragmentBody(f, stage);
+            BindMainLight(stage);
             BindInputs(stage, f, false);
             current.outputs.Add(Block(BlockFields.SurfaceDescription.Alpha), split.GetSlotReference(4));
             Emit(stage, helpers);

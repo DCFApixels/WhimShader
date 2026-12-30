@@ -105,7 +105,7 @@ namespace DCFApixels.WhimShader
                         foreach (var tag in tags.Tags)
                         {
                             if (tag.Key == "RenderPipeline" && tag.Value != "UniversalPipeline")
-                                throw new FormatException("Only URP or untagged Unlit passes are supported.");
+                                throw new FormatException("Only URP or untagged passes are supported.");
                             if (tag.Key is not ("LightMode" or "RenderPipeline"))
                                 report.review.Add($"{pass.name} · Check tag {tag.Key} = {tag.Value}");
                         }

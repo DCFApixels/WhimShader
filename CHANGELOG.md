@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Convert to WhimShader** imports simple URP Lit passes into editable Unity PBR graphs. Metallic and Specular workflows, main light outputs, texture inputs, clipping and per-pass lighting variants survive conversion. **Match Source Lighting** switches between the imported variants and the full URP set.
+- **Compare** renders Original, Converted and an 8× Difference in the import report for Lit and Unlit shaders. Preview the defaults or select a material and inspect raw RGB and alpha errors before saving.
+- Fixed URP keyword merging so additional lights, soft shadows and other enum groups with an empty prefix remain separate.
+
 - **Highlight Pass Branches** in the final preview’s pass menu dims only nodes and wires used exclusively by other passes. Newly placed nodes and unfinished branches stay at full opacity. Turn highlighting off independently of the selected pass.
 
 - Expanded node previews sit flush against the bottom border. Collapsed previews keep the same button size and position.

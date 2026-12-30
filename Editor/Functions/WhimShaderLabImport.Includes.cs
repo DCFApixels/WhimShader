@@ -45,9 +45,12 @@ namespace DCFApixels.WhimShader
                 this.read = read ?? ReadInclude;
             }
 
+            static bool PipelineHeader(string name) => name == "UnityCG.cginc" ||
+                Regex.IsMatch(name, @"^Packages/com\.unity\.render-pipelines\.universal/ShaderLibrary/(Core|Lighting|SurfaceData|Input|RealtimeLights)\.hlsl$");
+
             static string Resolve(string from, string name)
             {
-                if (name is "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl" or "UnityCG.cginc")
+                if (PipelineHeader(name))
                     return name;
                 if (!Regex.IsMatch(name, @"^[\w .+@/-]+\.(?:hlsl|cginc)$", RegexOptions.IgnoreCase) || name.StartsWith("/"))
                     throw new FormatException("Expected a project .hlsl or .cginc include: " + name);
@@ -84,7 +87,7 @@ namespace DCFApixels.WhimShader
             {
                 if (files.Count >= 12 || ++count > 32) throw new FormatException("Include recursion or too many includes.");
                 string path = Resolve(basePath, includePath);
-                if (path is "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl" or "UnityCG.cginc") return "";
+                if (PipelineHeader(path)) return "";
                 if (once.Contains(path)) return "";
                 if (!report.dependencies.TryGetValue(path, out string text))
                 {
@@ -124,16 +127,21 @@ namespace DCFApixels.WhimShader
                 return text;
             }
 
-            internal string Expand(string source, string path, out List<string> pragmas)
+            internal string Expand(string source, string path, out List<string> pragmas, HashSet<string> flags)
             {
                 string text = Prepare(source, path);
+                // Evaluate the active macro state after local includes, #if and #undef.
+                flags.Clear();
+                if (text.Contains("WSI_ActiveFlag")) throw new FormatException("Reserved WSI_ prefix.");
+                foreach (string flag in LightingFlags)
+                    text += $"\n#ifdef {flag}\nWSI_ActiveFlag{flag};\n#endif\n";
                 var config = new H.HLSLParserConfig { IncludeResolver = this, BasePath = path ?? "",
                     PreProcessorMode = PreProcessorMode.ExpandAll };
                 string result = ShaderParser.PreProcessToString(text, config, out var errors, out pragmas);
                 if (errors.Count > 0) throw new FormatException("Shader preprocessing failed: " + errors[0].Text);
                 if (conditional) report.review.Add("Local preprocessor conditions were resolved at import. Undefined symbols are off.");
                 if (report.dependencies.Count != 0) report.review.Add("Included functions are copied into this graph. Reimport to pick up file changes.");
-                return result;
+                return Regex.Replace(result, @"\bWSI_ActiveFlag(_\w+)\s*;", m => { flags.Add(m.Groups[1].Value); return ""; });
             }
         }
     }

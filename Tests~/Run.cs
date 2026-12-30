@@ -17,6 +17,7 @@ public static class WhimShaderChecks
     public static Task<object> PassBranches(string monitor) => WhimShaderWindow.CheckPassBranches(monitor);
     public static Task<object> PassPreview(string monitor) => WhimShaderWindow.CheckPassPreview(monitor);
     public static object Expansion(string monitor) => WhimShaderExpansionValidation.Run(monitor);
+    public static object LitImport(string monitor) => WhimShaderExpansionValidation.CheckLitImport(monitor);
     public static Task<object> Reroute(string monitor) => WhimShaderWindow.CheckReroute(monitor);
     public static Task<object> Wires(string monitor) => WhimShaderWindow.CheckWires(monitor);
     public static Task<object> Scheduler(string monitor) => WhimShaderWindow.CheckScheduler(monitor);

@@ -42,11 +42,12 @@ namespace DCFApixels.WhimShader
                 inputs.Add((id, source));
             }
 
-            internal void Output(string name, int width, params AbstractMaterialNode[] targets)
+            internal int Output(string name, int width, params AbstractMaterialNode[] targets)
             {
                 int id = draft.ports.Count;
                 draft.ports.Add(new WhimFunctionPort { id = id, type = VectorType(width), name = name, direction = SlotType.Output });
                 foreach (var target in targets) outputs.Add((id, target));
+                return id;
             }
         }
 
@@ -83,6 +84,26 @@ namespace DCFApixels.WhimShader
         {
             foreach (var (name, semantic, width) in Inputs(f))
             {
+                if (vertex && semantic is "NORMAL" or "NORMAL0" or "POSITION" or "POSITION0")
+                {
+                    // Only the untouched mesh attribute corresponds to the native
+                    // world-space node. A displaced position stays in the body.
+                    string member = @"\b" + Regex.Escape(name).Replace(@"\.", @"\s*\.\s*");
+                    bool normal = semantic.StartsWith("NORMAL", StringComparison.Ordinal);
+                    string transform = normal ? "TransformObjectToWorldNormal" : "TransformObjectToWorld";
+                    string world = normal ? "WSI_WorldNormal" : "WSI_WorldPosition";
+                    if (!Regex.IsMatch(stage.body, member + @"\b(?:\s*\.\s*\w+)?\s*[-+*/]?="))
+                    {
+                        string mapped = Regex.Replace(stage.body, @"\b" + transform + @"\s*\(\s*" + member +
+                            @"(?:\s*\.\s*xyz)?\s*\)", world);
+                        if (mapped != stage.body)
+                        {
+                            stage.Input(world, "Float3", Source("vertex:" + world, () =>
+                                normal ? new NormalVectorNode() : new PositionNode()));
+                            stage.body = mapped;
+                        }
+                    }
+                }
                 string id = "WSI_In_" + semantic;
                 string rewritten = ReplaceName(stage.body, name, id);
                 if (rewritten == stage.body) continue;
@@ -254,7 +275,7 @@ namespace DCFApixels.WhimShader
             report.converted.Add(draft.title + " helpers · " + string.Join(", ", definitions.Select(d => d.name)));
         }
 
-        void Emit(Stage stage, H.FunctionDefinitionNode[] helpers)
+        WhimShaderCustomFunctionNode Emit(Stage stage, H.FunctionDefinitionNode[] helpers)
         {
             var draft = stage.draft;
             BindGlobals(stage);
@@ -275,6 +296,7 @@ namespace DCFApixels.WhimShader
                 else Link(fn.GetSlotReference(port), target.GetSlotReference(0));
             }
             stages.Add((fn.objectId, draft.title));
+            return fn;
         }
     }
 }

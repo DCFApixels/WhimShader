@@ -20,7 +20,7 @@ namespace DCFApixels.WhimShader
     {
         internal sealed class Report
         {
-            internal string shader, json, error;
+            internal string shader, json, error, generatedShader;
             internal readonly Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
             internal readonly List<string> converted = new(), retained = new(), review = new();
             internal bool Ready => json != null && error == null;
@@ -114,11 +114,12 @@ namespace DCFApixels.WhimShader
             Validate();
             checkpoint?.Invoke();
             var generated = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,
-                "WhimShader/UnlitImport", true).generatedShader;
+                "Hidden/WhimShader/ImportPreview", true).generatedShader;
             if (string.IsNullOrWhiteSpace(generated)) throw new FormatException("ShaderLab generation failed.");
             Validate();
             report.review.Add("Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
             report.json = MultiJson.Serialize(graph);
+            report.generatedShader = generated;
         }
 
         List<ProgramPass> SelectPasses(Lab.SubShaderNode sub)
@@ -127,7 +128,7 @@ namespace DCFApixels.WhimShader
             for (int i = 0; i < sub.Passes.Count; ++i)
             {
                 if (sub.Passes[i] is not Lab.ShaderCodePassNode pass || pass.ProgramBlocks.Count != 1)
-                    throw new FormatException("Expected one Unlit Pass with a vertex/fragment program. Resolve UsePass, GrabPass and empty passes first.");
+                    throw new FormatException("Expected one vertex/fragment program per pass. Resolve UsePass, GrabPass and empty passes first.");
                 string name = pass.Commands.OfType<Lab.ShaderLabCommandNameNode>().LastOrDefault()?.Name;
                 string mode = pass.Commands.OfType<Lab.ShaderLabCommandTagsNode>().SelectMany(t => t.Tags)
                     .LastOrDefault(p => p.Key == "LightMode").Value;
@@ -140,10 +141,10 @@ namespace DCFApixels.WhimShader
                 candidates.Add(new ProgramPass { pass = pass, rank = rank, name = name, mode = mode, index = i + 1 });
             }
             if (sub.ProgramBlocks.Count > 0 || !candidates.Any(c => c.rank > 0))
-                throw new FormatException("Expected one Unlit Pass. No suitable URP forward or untagged color pass was found.");
+                throw new FormatException("No suitable URP forward or untagged color pass was found.");
             int best = candidates.Max(c => c.rank);
             if (candidates.Count(c => c.rank == best) > 1 && candidates.Any(c => c.rank == best && !string.IsNullOrEmpty(c.mode)))
-                throw new FormatException("Expected one Unlit Pass. Ambiguous color passes: " +
+                throw new FormatException("Ambiguous color passes: " +
                     string.Join(", ", candidates.Where(c => c.rank == best).Select(c => c.description)));
             var selected = candidates.First(c => c.rank == best);
             report.converted.Add(selected.description);
@@ -183,7 +184,7 @@ namespace DCFApixels.WhimShader
                             if (tag.Key == "LightMode" && tag.Value is not ("SRPDefaultUnlit" or "UniversalForward" or "UniversalForwardOnly" or "Always"))
                                 throw new FormatException("Unsupported LightMode " + tag.Value);
                             if (tag.Key == "RenderPipeline" && tag.Value != "UniversalPipeline")
-                                throw new FormatException("Only URP or untagged Unlit passes are supported.");
+                                throw new FormatException("Only URP or untagged passes are supported.");
                             if (tag.Key is not ("LightMode" or "RenderPipeline"))
                                 report.review.Add($"Check tag {tag.Key} = {tag.Value}. URP generates the output tags.");
                         }
@@ -226,7 +227,7 @@ namespace DCFApixels.WhimShader
                 }
             }
             graph.UpdateActiveBlocks(graph.GetActiveBlocksForAllActiveTargets());
-            report.converted.Add($"URP Unlit · {target.surfaceType} · {target.alphaMode} · render {target.renderFace} faces · ZWrite {target.zWriteControl} · ZTest {target.zTestMode}");
+            report.converted.Add($"URP · {target.surfaceType} · {target.alphaMode} · render {target.renderFace} faces · ZWrite {target.zWriteControl} · ZTest {target.zTestMode}");
         }
 
         void AddProperty(Lab.ShaderPropertyNode p)

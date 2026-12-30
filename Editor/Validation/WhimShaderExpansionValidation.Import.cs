@@ -110,7 +110,7 @@ namespace DCFApixels.WhimShader
                 check(!failed.Ready && failed.json == null && failed.error.Contains(reason),
                     "No partial graph for " + reason + ". " + failed.error);
             }
-            Reject(Waves.Replace("Pass {", "Pass {} Pass {"), "one Unlit Pass");
+            Reject(Waves.Replace("Pass {", "Pass {} Pass {"), "one vertex/fragment program");
             Reject(Waves.Replace("Cull Off", "Cull [_Cull]"), "Cull");
             Reject(Waves.Replace("#pragma vertex", "#pragma shader_feature _FOO\n#pragma vertex"), "shader_feature");
             Reject(Waves.Replace("TransformObjectToHClip(p)", "float4(p, 1)"), "TransformObjectToHClip");
