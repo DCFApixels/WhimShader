@@ -16,6 +16,16 @@ WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons 
 
 ## Importing a Lit or Unlit shader
 
+### Unity Shader Graph
+
+Select a `.shadergraph` or a material that uses it and choose **Assets → Convert to WhimShader**. The source needs a single URP Lit or URP Unlit target with color writes enabled. The converter works on a copy of the graph. Nodes, wires, groups, notes, properties, keywords, Sub Graph references and vertex interpolators stay editable. File-based Custom Functions continue to use their original HLSL sources.
+
+Lit inputs feed **Unity PBR → Fragment Color**. Unlit Base Color feeds **Fragment Color** directly. Check **Warnings** for inactive surface inputs and material-specific overrides. The optional **Material** supplies comparison values only. **Compare** renders the forward pass on a sphere, so meshes with special vertex data such as SDF text may need a separate scene check. **Difference** amplifies absolute RGB error eight times.
+
+The report lists isolated nodes that the original target disallows and which the importer skips. A connection on such a node stops import. Use **Create Graph** to save a new `.whimshader`. Changes to the graph or its dependencies require a fresh review. The source graph and materials are left in place.
+
+### ShaderLab
+
 Select a `.shader` or a material using one in the Project window and choose **Assets → Convert to WhimShader**. The report lists converted settings and parameters, calculations kept in editable Custom Functions and items to review. Use **Copy Report** to keep the text. **Create Graph** saves a new `.whimshader` and opens it. The original shader and existing materials stay untouched. A changed source, include or material triggers a fresh review before saving.
 
 Choose **Material** to select its active keywords, render states and render queue. Converting a material selects it automatically. With no material, the importer reads the source defaults. Click **Compare** to render **Original**, **Converted** and **Difference** on demand. Both renders use the same sphere, camera, lights, time and material values, including texture scale and offset. Regular color, numeric and texture parameters retain their shader defaults in the saved graph.

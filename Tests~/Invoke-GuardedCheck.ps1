@@ -2,7 +2,7 @@
 # Local Windows / NVIDIA runner. The default operation only reports headroom.
 [CmdletBinding()]
 param(
-    [ValidateSet('Budget', 'Graph', 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI','ShaderSettings','Panels','ImportUI','BranchChoices', 'PassPreview','PassBranches','PassAuto','LitImport','KeywordImport', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'NodeSettings','StageSettings','NodeOptions', 'Colors', 'Lighting', 'Light', 'History')][string]$Check = 'Budget',
+    [ValidateSet('Budget', 'Graph', 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch', 'PassSwitchScene', 'CustomPasses', 'CustomPassUI','ShaderSettings','Panels','ImportUI','BranchChoices', 'PassPreview','PassBranches','PassAuto','GraphImport','LitImport','KeywordImport', 'Outline', 'Expansion', 'Reroute', 'Wires', 'Scheduler', 'NodeSettings','StageSettings','NodeOptions', 'Colors', 'Lighting', 'Light', 'History')][string]$Check = 'Budget',
     [ValidateSet(100, 300, 500)][int]$Nodes,
     [ValidatePattern('^[a-fA-F0-9]{32}$')][string]$Resume,
     [switch]$CompareReconnect
@@ -102,7 +102,7 @@ try {
     } else {
         $entry = if ($Check -eq 'Graph') { 'WhimShaderChecks.CheckedGraph' } else { "WhimShaderChecks.$Check" }
         $values = @($id)
-        $seconds = 30
+        $seconds = if ($Check -eq 'GraphImport') { 90 } else { 30 }
     }
     foreach ($argument in @('command', 'run_script', '--project-path', $project, '--file', $adapter,
         '--entry', $entry, '--args', (ConvertTo-Json -InputObject $values -Compress),
@@ -120,7 +120,7 @@ try {
     if ($cli.ExitCode -ne 0) { throw "$Check failed. $($stderr.GetAwaiter().GetResult()) $result" }
     $response = $result | ConvertFrom-Json
     if (!$response.success -or !$response.data.result.success) { throw "$Check failed. $result" }
-    if ($Check -in 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch','PassSwitchScene','CustomPasses','CustomPassUI','ShaderSettings','Panels','ImportUI','BranchChoices','PassPreview','PassBranches','PassAuto','LitImport','KeywordImport','Outline','Expansion','Reroute','Wires','Scheduler','NodeSettings','StageSettings','NodeOptions','Colors','Lighting' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
+    if ($Check -in 'Geometry', 'MasterStack', 'GeometryPrimitives', 'PassSwitch','PassSwitchScene','CustomPasses','CustomPassUI','ShaderSettings','Panels','ImportUI','BranchChoices','PassPreview','PassBranches','PassAuto','GraphImport','LitImport','KeywordImport','Outline','Expansion','Reroute','Wires','Scheduler','NodeSettings','StageSettings','NodeOptions','Colors','Lighting' -and !$response.data.result.result.passed) { throw "$Check failed. $result" }
     $response.data.result.result
 } finally {
     try {

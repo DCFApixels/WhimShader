@@ -13,6 +13,7 @@ namespace DCFApixels.WhimShader
         const string Command = "Assets/Convert to WhimShader";
         [SerializeField] string sourcePath;
         [SerializeField] Material sourceMaterial;
+        Hash128 sourceDependencies;
         [SerializeField] WhimShaderLabImport.ImportMode mode;
         string materialSnapshot;
         string original;
@@ -31,8 +32,12 @@ namespace DCFApixels.WhimShader
             Selection.activeObject is Material material ? material.shader : Selection.activeObject);
 
         [MenuItem(Command, true)]
-        static bool CanImport() => Selection.objects.Length == 1 &&
-            SelectedShaderPath().EndsWith(".shader", StringComparison.OrdinalIgnoreCase);
+        static bool CanImport()
+        {
+            if (Selection.objects.Length != 1) return false;
+            string path = SelectedShaderPath();
+            return path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) || WhimShaderLabImport.IsShaderGraph(path);
+        }
 
         [MenuItem(Command, false, 205)]
         static void Import()
@@ -49,13 +54,16 @@ namespace DCFApixels.WhimShader
         string Read()
         {
             string file = WhimShaderFunctions.PhysicalPath(sourcePath);
-            if (new FileInfo(file).Length > 1048576) throw new FormatException("Select a smaller shader.");
+            if (!WhimShaderLabImport.IsShaderGraph(sourcePath) && new FileInfo(file).Length > 1048576)
+                throw new FormatException("Select a smaller shader.");
             return File.ReadAllText(file);
         }
 
         string Snapshot() => sourceMaterial != null ? EditorJsonUtility.ToJson(sourceMaterial) : null;
 
-        bool NeedsReview(Func<string> read) => Snapshot() != materialSnapshot || read() != original || !WhimShaderLabImport.DependenciesMatch(report);
+        bool NeedsReview(Func<string> read) => Snapshot() != materialSnapshot || read() != original ||
+            report.nativeGraph && AssetDatabase.GetAssetDependencyHash(sourcePath) != sourceDependencies ||
+            !WhimShaderLabImport.DependenciesMatch(report);
 
         void CreateGUI()
         {
@@ -75,6 +83,7 @@ namespace DCFApixels.WhimShader
             try
             {
                 materialSnapshot = Snapshot();
+                if (WhimShaderLabImport.IsShaderGraph(path)) sourceDependencies = AssetDatabase.GetAssetDependencyHash(path);
                 if (sourceMaterial != null && sourceMaterial.shader != shader())
                     throw new FormatException("Select a material using the source shader.");
                 report = WhimShaderLabImport.Convert(original = read(), checkpoint, sourcePath, mode: mode, material: sourceMaterial);
@@ -92,7 +101,8 @@ namespace DCFApixels.WhimShader
 
             var field = new ObjectField("Material") { name = "source-material", objectType = typeof(Material),
                 allowSceneObjects = false, value = sourceMaterial,
-                tooltip = "Select the keyword variant and render states. Leave empty for shader defaults." };
+                tooltip = report.nativeGraph ? "Use this material for comparison. The new graph keeps the original graph defaults." :
+                    "Select the keyword variant and render states. Leave empty for shader defaults." };
             field.RegisterValueChangedCallback(e => Reload(mode, e.newValue as Material));
             root.Add(field);
             if (report.hasKeywordOptions)

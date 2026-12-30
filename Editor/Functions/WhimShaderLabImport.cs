@@ -23,6 +23,7 @@ namespace DCFApixels.WhimShader
         internal sealed class Report
         {
             internal string shader, json, error, generatedShader;
+            internal bool nativeGraph;
             internal int nodeCount, parameterCount, keywordCount;
             internal bool hasKeywordOptions, hasStateOptions, suggestBake;
             internal ImportMode mode;
@@ -62,7 +63,11 @@ namespace DCFApixels.WhimShader
         {
             var import = new WhimShaderLabImport { material = material };
             import.report.mode = mode;
-            try { import.Build(source, checkpoint, sourcePath, readInclude); }
+            try
+            {
+                if (IsShaderGraph(sourcePath)) import.BuildShaderGraph(source, sourcePath, checkpoint);
+                else import.Build(source, checkpoint, sourcePath, readInclude);
+            }
             catch (Exception e) when (e is not OutOfMemoryException && e is not OperationCanceledException)
             {
                 import.report.error = e.Message;
@@ -142,6 +147,11 @@ namespace DCFApixels.WhimShader
             var moving = graph.GetNodes<AbstractMaterialNode>().Where(WhimShaderArrangement.Visible)
                 .Where(n => n is not BlockNode).Select(n => n.objectId).ToHashSet();
             WhimShaderArrangement.Arrange(graph, moving, all: true);
+            Finish(checkpoint);
+        }
+
+        void Finish(Action checkpoint)
+        {
             Validate();
             checkpoint?.Invoke();
             var generated = WhimShaderRerouteNode.Generate(graph, graph.outputNode, GenerationMode.ForReals,

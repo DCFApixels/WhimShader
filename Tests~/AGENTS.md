@@ -1,5 +1,7 @@
 # WhimShader validation on the Windows / NVIDIA workstation
 
+Use `./Tests~/Invoke-GuardedCheck.ps1 -Check GraphImport -Verbose` for the four Test6.6 URP Shader Graph fixtures. It reloads converted graphs in memory, checks layout and links, then renders each pair sequentially at 288 × 288. The two text samples use the LiberationSans SDF atlas. Reports and image strips go to `Temp/WhimShader/GraphImport`.
+
 Use `./Tests~/Invoke-GuardedCheck.ps1 -Check PassAuto -Verbose` for automatic and pinned Pass Switch previews. It renders only the final output and the color switch on an in-memory copy of Lumen Bloom. The comparison strips in `Temp/WhimShader/Previews` show Forward, Gold Rim and Combined from left to right.
 
 Use `./Tests~/Invoke-GuardedCheck.ps1 -Check Panels -Verbose` for the workspace shortcut, tab and section folding, Shader Preview visibility, nested split sizing, anchors and workspace persistence. This opens an isolated test window with shader preview rendering suspended.

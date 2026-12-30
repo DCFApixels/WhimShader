@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Assets → Convert to WhimShader** now imports Unity Shader Graph assets and materials with a single URP Lit or Unlit target. Lit inputs feed **Unity PBR**. Unlit Base Color feeds **Fragment Color** directly. Review **Original / Converted / Difference** before saving a new graph.
+- The import report lists isolated nodes skipped because the source target disallows them. Import stops if any such node has a connection.
+
 - **Pass Switch** previews now follow Shader Preview by default. **Auto** shows the current pass and uses Forward for Combined. Pin a pass per switch in **Node Settings → Preview → Pass**. Downstream previews and input markers follow that choice without changing the final image or the generated shader.
 
 - Press **Tab** on the graph canvas or choose **View → Hide Panels (Tab)** to temporarily hide and restore floating panels without changing the saved workspace.

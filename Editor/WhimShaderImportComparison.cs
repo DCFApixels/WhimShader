@@ -22,7 +22,7 @@ namespace DCFApixels.WhimShader
             $"Forward sphere, {covered:N0} visible pixels. Difference shows absolute RGB ×{Gain}.";
 
         internal static WhimShaderImportComparison Render(WhimShaderLabImport.Report report, Shader source,
-            Material material = null, Action checkpoint = null)
+            Material material = null, Action checkpoint = null, Mesh mesh = null)
         {
             if (!report.Ready || source == null || material != null && material.shader != source)
                 throw new InvalidOperationException("Select a material using the source shader.");
@@ -53,6 +53,8 @@ namespace DCFApixels.WhimShader
                 b = new Material(converted) { hideFlags = HideFlags.HideAndDontSave };
                 result.convertedQueue = b.renderQueue;
                 CopyValues(a, b);
+                // Native Shader Graph keywords retain their original reference names.
+                if (report.nativeGraph) b.shaderKeywords = a.shaderKeywords;
                 foreach (var group in report.keywords)
                 {
                     if (material == null) group.Apply(a, false, group.selected);
@@ -67,7 +69,7 @@ namespace DCFApixels.WhimShader
                 Color[] Draw(Material m, string title)
                 {
                     checkpoint?.Invoke();
-                    renderer.RenderMaterial(m, properties, WhimShaderPreviewMode.ThreeD, target, useSRP: true);
+                    renderer.RenderMaterial(m, properties, WhimShaderPreviewMode.ThreeD, target, useSRP: true, mesh: mesh);
                     Check(m.shader, title);
                     RenderTexture.active = target;
                     readback.ReadPixels(new Rect(0, 0, Size, Size), 0, 0, false);
