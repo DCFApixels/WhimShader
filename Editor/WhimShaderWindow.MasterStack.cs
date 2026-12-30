@@ -194,6 +194,8 @@ namespace DCFApixels.WhimShader
             if (!input.IsSource) return false;
             PassSwitchMenu(menu, port);
             menu.InsertAction(0, "Geometry Settings", _ => ShowGeometrySettings(input));
+            if (input.owner is BlockNode block)
+                menu.InsertAction(1, "Remove Geometry", _ => RemoveGeometry(block));
             if (input.owner is WhimShaderPassSwitchNode)
                 menu.InsertAction(1, "Use Source Mesh", _ =>
                 {
@@ -215,35 +217,16 @@ namespace DCFApixels.WhimShader
         void ShowGeometrySettings(WhimGeometrySlot input)
         {
             if (!Editable || input?.owner?.owner != Graph) return;
-            var graph = Graph;
-            var menu = new GenericMenu();
-            void Options<T>(string path, T current, Action<T> write) where T : struct, Enum
-            {
-                foreach (T value in Enum.GetValues(typeof(T)))
-                    menu.AddItem(new GUIContent(path + "/" + ObjectNames.NicifyVariableName(value.ToString())),
-                        current.Equals(value), () =>
-                        {
-                            if (Graph == graph && !current.Equals(value)) EditGeometry(input, path, () => write(value));
-                        });
-            }
-            if (input.owner.GetInputNodeFromSlot(input.id) is WhimShaderPassSwitchNode)
-                menu.AddDisabledItem(new GUIContent("Set topology on each Pass Switch input"));
+            if (input.owner.GetInputNodeFromSlot(input.id) is WhimShaderPassSwitchNode route)
+                RevealNodeSettings(route, "switch-inputs");
             else
-            {
-                Options("Input", input.primitive, v => input.primitive = v);
-                Options("Output", input.stream, v => input.stream = v);
-                Options("Copies", input.copies, v => input.copies = v);
-            }
-            if (input.owner is BlockNode block)
-            {
-                menu.AddSeparator("");
-                menu.AddItem(new GUIContent("Remove Geometry"), false, () =>
-                {
-                    if (graph == Graph && WhimGeometryStack.Block(graph) == block)
-                        EditGraphStructure("Remove Geometry", () => graph.RemoveNode(block));
-                });
-            }
-            menu.ShowAsContext();
+                RevealNodeSettings(input.owner, "geometry-settings-" + input.id);
+        }
+
+        void RemoveGeometry(BlockNode block)
+        {
+            if (Editable && WhimGeometryStack.Block(Graph) == block)
+                EditGraphStructure("Remove Geometry", () => Graph.RemoveNode(block));
         }
 
         void EditGeometry(WhimGeometrySlot input, string label, Action edit)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Node Settings** shows node-specific controls first. **Preview**, **Advanced** and **Information** start collapsed and remember their state per node while the window is open. Choose the Pass Switch preview under **Preview → Pass** and edit precision and sampling options under **Advanced**.
+- The **⋮** shortcuts on height previews and the Geometry header open the relevant section in **Node Settings**. Right-click the **Source** port to access **Remove Geometry**.
+- **Convert to WhimShader** shows graph counts and renders **Original**, **Converted** and **Difference** on demand. Warnings and the full report start collapsed on success. Errors expand the report, with a **Bake Variant** shortcut when the variant limit is exceeded. Shaders without user keywords hide **Mode** and show **Keep State Bindings** when applicable.
+- Branch inputs share Reroute's selection marker. Hover over a port to see whether the marker indicates a manual choice, graph default, preview pass or predicate. Connected runtime predicates leave both alternatives unmarked.
+
 - **Shader Settings** keeps surface, face, clipping and shadow controls visible. **Advanced** holds depth, material overrides and other URP options. **Import Settings** identifies which Forward and custom pass values come from ShaderLab and lets you restore manual controls without losing the imported bindings.
 
 - Simplified the graph toolbar. The arrow beside **Save** opens Save As, Compile and Export ShaderLab. **View** groups framing, panel visibility and Reset Layout. Sub Graphs hide shader export and material creation.
@@ -28,7 +33,7 @@
 - **Shader Settings** and **Node Settings** share the panel above the final preview, with **Shader Settings** open by default. The detachable **Node Settings** tab follows the selection and shows Shader Graph's own controls for Precision, Preview and node-specific settings. Material defaults stay in **Inspector** and native graph options are under **Shader Settings → Graph Settings**.
 - Node previews inherit Image or 3D through collapsed branches, selected Reroute inputs and the selected preview pass on Pass Switch. The highlighted icon shows the resolved mode. Click a pinned icon again or choose **Inherit** in **Node Settings** to resume automatic selection. On-demand PNG previews use the same rule.
 - **Node Settings** now supports assigning and grouping Pass Switch inputs, selecting a pass for node previews, and editing named vertex interpolators. Geometry settings show per-input topology, copies and the maximum emitted vertex count.
-- **Node Settings** and the node toolbar share preview modes, output selection, channel masks and height controls. The final preview stays independent.
+- **Node Settings** and the node toolbar share preview modes, output selection and channel masks. The final preview stays independent.
 
 - Choose a **Mesh** in the final preview's **3D → ⋮** menu. The graph remembers the mesh for all 3D previews. Clearing the field restores the sphere. Switching meshes reuses compiled preview shaders.
 - **Stage** in the same menu shows generated faces before deformation, vertex results with interpolated normals or the final shaded surface. Stage selection stays local to the window and works with Forward, individual custom passes and Combined.

@@ -69,6 +69,7 @@ namespace DCFApixels.WhimShader
         internal event Action<WhimShaderNodePreviewContext> PreviewCreated;
         internal event Action<WhimShaderNodePreviewContext> PreviewRemoved;
         internal Action<WhimCustomPass> CustomPassAdded;
+        internal Action<AbstractMaterialNode> OpenPreviewSettings;
 
         readonly WhimShaderDiagnostics diagnostics;
         internal static WhimShaderNodePresentation Attach(GraphEditorView editor, Action changed = null,
@@ -391,7 +392,8 @@ namespace DCFApixels.WhimShader
             void OnModified(AbstractMaterialNode node, ModificationScope scope)
             {
                 if (node is PropertyNode && scope == ModificationScope.Node) return;
-                if (scope != ModificationScope.Layout || functionEditor != null) owner.pending.Add(node);
+                if (scope != ModificationScope.Layout || functionEditor != null || node is WhimShaderPassSwitchNode)
+                    owner.pending.Add(node);
             }
 
             internal void Refresh()
@@ -407,11 +409,12 @@ namespace DCFApixels.WhimShader
                 var current = view.Query<ShaderPort>().ToList();
                 foreach (var port in ports.Keys.Where(port => !current.Contains(port)).ToList())
                 { ports[port].Dispose(); ports.Remove(port); }
+                var choice = WhimShaderBranchChoice.Read(Model);
                 foreach (var port in current)
                 {
                     if (!owner.retryPorts) WhimShaderEdge.Bind(owner.graphView, port);
                     if (!ports.TryGetValue(port, out var binding)) ports.Add(port, binding = new PortBinding(owner.branches, port, redirect));
-                    binding.Refresh();
+                    binding.Refresh(choice);
                 }
                 reroute?.Refresh();
                 // Native PreviewManager remains the texture source. Its container may be absent on
@@ -441,7 +444,8 @@ namespace DCFApixels.WhimShader
 
             void BuildPreview()
             {
-                previewView = new WhimShaderNodePreview(ChangeExpanded, value => owner.SetPreviewSettings(Model, value)) { userData = Model.objectId };
+                previewView = new WhimShaderNodePreview(ChangeExpanded, value => owner.SetPreviewSettings(Model, value),
+                    () => owner.OpenPreviewSettings?.Invoke(Model)) { userData = Model.objectId };
                 view.extensionContainer.Add(previewView); changes.Record(previewView.RemoveFromHierarchy);
                 view.RefreshExpandedState();
                 displayImage = previewView.Image;
@@ -512,6 +516,8 @@ namespace DCFApixels.WhimShader
             readonly Changes changes = new();
             readonly VisualElement connector, labelArea;
             readonly Label label, badge;
+            VisualElement marker;
+            string choiceHint;
             readonly WhimShaderNodeBranches.PortBranchLabel branch;
             readonly bool redirect;
             PortInputView input;
@@ -555,7 +561,9 @@ namespace DCFApixels.WhimShader
                 if (connector != null) connector.generateVisualContent += DrawHover;
             }
 
-            internal void Refresh()
+            internal void Refresh() => Refresh(WhimShaderBranchChoice.Read(port.slot?.owner));
+
+            internal void Refresh(WhimShaderBranchChoice choice)
             {
                 if (port.slot == null) return;
                 if (port.slot.owner is WhimLightingNode)
@@ -573,6 +581,26 @@ namespace DCFApixels.WhimShader
                 port.EnableInClassList("whimshader-shader-graph-port--boolean", boolean);
                 port.EnableInClassList("whimshader-shader-graph-port--resource", !boolean && !numeric);
                 port.portColor = geometry ? (Color)ShaderGraphCatalogIcon.GeometryColor : WhimShaderNodeDrawing.PortColor(type);
+                if (choice.hint != null && !redirect && port.direction == Direction.Input && labelArea != null)
+                {
+                    if (choiceHint == null)
+                    {
+                        port.RegisterCallback<TooltipEvent>(Describe, TrickleDown.TrickleDown);
+                        changes.Record(() => port.UnregisterCallback<TooltipEvent>(Describe, TrickleDown.TrickleDown));
+                    }
+                    choiceHint = choice.Description(port.slot.owner) + "\n" + choice.hint;
+                    if (port.slot.id != choice.predicate)
+                    {
+                        if (marker == null)
+                        {
+                            marker = WhimShaderBranchChoice.Marker("branch-choice");
+                            labelArea.Insert(0, marker);
+                        }
+                        WhimShaderBranchChoice.Paint(marker, choice.input == port.slot.id, port.portColor);
+                        labelArea.EnableInClassList("whimshader-choice-alternative",
+                            choice.input.HasValue && choice.input != port.slot.id);
+                    }
+                }
                 if (label != null && !redirect)
                 {
                     label.text = port.slot.owner is CustomInterpolatorNode reader ? reader.customBlockNodeName : port.slot.RawDisplayName() +
@@ -641,6 +669,13 @@ namespace DCFApixels.WhimShader
             void Move(PointerMoveEvent evt) { hovered = OverConnector(evt.position); connector?.MarkDirtyRepaint(); }
             void Leave(PointerLeaveEvent evt) { hovered = false; connector?.MarkDirtyRepaint(); }
             void DrawHover(MeshGenerationContext context) { if (hovered && port.connected) WhimShaderNodeDrawing.DrawConnectorHover(context); }
+            void Describe(TooltipEvent e)
+            {
+                e.tooltip = choiceHint;
+                e.rect = port.worldBound;
+                e.StopPropagation();
+            }
+
             public void Dispose()
             {
                 stub?.RemoveFromHierarchy();

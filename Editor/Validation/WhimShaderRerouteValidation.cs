@@ -50,7 +50,7 @@ namespace DCFApixels.WhimShader
 
         // Capture only the fixture's elements. This does not require an OS screenshot
         // or enabling shader preview draws in the test window.
-        static void CaptureRoutingNode(VisualElement node, string path)
+        internal static void CaptureRoutingNode(VisualElement node, string path)
         {
             var previous = RenderTexture.active;
             RenderTexture target = null;

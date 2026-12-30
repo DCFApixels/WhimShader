@@ -19,7 +19,6 @@
     background-color: rgba(46, 46, 46, 0.75);
 }
 .whimshader-shader-graph-node:hover .whimshader-node-preview-controls,
-.whimshader-preview-controls--always-visible,
 .whimshader-node-preview-controls--focused,
 .whimshader-node-preview-controls--open {
     visibility: visible;
@@ -70,7 +69,6 @@
     visibility: hidden;
 }
 .whimshader-shader-graph-node:hover .whimshader-shader-graph-preview-output,
-.whimshader-preview-controls--always-visible > .whimshader-shader-graph-preview-output,
 .whimshader-node-preview-controls--open > .whimshader-shader-graph-preview-output,
 .whimshader-node-preview-controls--focused > .whimshader-shader-graph-preview-output,
 .whimshader-shader-graph-preview-output--open {

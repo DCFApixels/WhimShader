@@ -14,6 +14,7 @@ namespace DCFApixels.WhimShader
         readonly InspectorView inspector;
         readonly WhimShaderWindow window;
         readonly List<System.Action> stageSections = new();
+        readonly HashSet<(string node, string section)> expandedSections = new();
         internal bool StagesDirty { get; set; }
         readonly VisualElement fields;
         readonly VisualElement routes = new() { name = "reroute-settings" };
@@ -23,6 +24,25 @@ namespace DCFApixels.WhimShader
         internal VisualElement GraphSettings => graphSettings;
         VisualElement firstDrawer;
         object firstSelected;
+        (AbstractMaterialNode node, string section) reveal;
+
+        internal void Reveal(AbstractMaterialNode node, string section)
+        {
+            // InspectorView builds drawers after GraphView selection changes.
+            reveal = (node, section);
+            Sync();
+        }
+
+        void RevealPending()
+        {
+            if (reveal.node == null || firstSelected is not MaterialNodeView view ||
+                view.node != reveal.node || inspector.selection.Count != 1) return;
+            var group = fields.Q<Foldout>(reveal.section);
+            reveal = default;
+            if (group == null) return;
+            group.value = true;
+            group.schedule.Execute(() => scrollOffset = group.ChangeCoordinatesTo(contentContainer, Vector2.zero));
+        }
 
         internal WhimShaderNodeSettings(InspectorView inspector, WhimShaderWindow window) : base(ScrollViewMode.Vertical)
         {
@@ -59,6 +79,7 @@ namespace DCFApixels.WhimShader
                 if (informationChanged)
                     foreach (var refresh in informationSections) refresh();
                 StagesDirty = false;
+                RevealPending();
                 return;
             }
             stageSections.Clear();
@@ -78,18 +99,47 @@ namespace DCFApixels.WhimShader
                 if (item is not IInspectable inspectable || inspectable.GetObjectToInspect() == null) continue;
                 var sheet = fields[index++];
                 if (item is not MaterialNodeView view) continue;
-                if (window.AddStageSettings(sheet, view) is { } refresh) stageSections.Add(refresh);
+                var node = view.node;
+                var preview = sheet.Query<EnumField>().Where(f => f.value is PreviewMode).First()
+                    ?.GetFirstAncestorOfType<PropertyRow>();
+                var technical = sheet.Query<PropertyRow>().Where(r => (r.label as Label)?.text is
+                    "Precision" or "Use Global Mip Bias" or "Mip Sampling Mode" or
+                    "Shader Declaration" or "Anisotropic Filtering").ToList();
+                preview?.RemoveFromHierarchy();
                 var controls = view.Q<WhimShaderPreviewControls>();
-                AddInformation(sheet, view.node, controls);
-                var native = sheet.Query<EnumField>().Where(f => f.value is PreviewMode).First();
-                var row = native?.GetFirstAncestorOfType<PropertyRow>();
-                if (row == null) continue;
-                var parent = row.parent;
-                int position = parent.IndexOf(row);
-                row.RemoveFromHierarchy();
-                if (controls != null && WhimShaderNodePresentation.SupportsPreview(view.node))
-                    parent.Insert(position, new PreviewFields(controls));
+                var passPreview = node is WhimShaderPassSwitchNode { Geometry: false } ? new VisualElement() : null;
+                if (window.AddStageSettings(sheet, view, passPreview) is { } refresh) stageSections.Add(refresh);
+                bool hasPreview = controls != null && WhimShaderNodePresentation.SupportsPreview(node);
+                if (hasPreview || passPreview != null)
+                {
+                    var group = Section(node, "node-preview-settings", "Preview");
+                    if (passPreview != null) group.Add(passPreview);
+                    if (hasPreview) group.Add(new PreviewFields(controls));
+                    sheet.Add(group);
+                }
+                if (technical.Count != 0)
+                {
+                    var group = Section(node, "node-advanced", "Advanced");
+                    foreach (var field in technical) group.Add(field);
+                    sheet.Add(group);
+                }
+                AddInformation(sheet, node, controls);
             }
+            RevealPending();
+        }
+
+        Foldout Section(AbstractMaterialNode node, string id, string title)
+        {
+            var key = (node.objectId, id);
+            var group = new Foldout { name = id, text = title, value = expandedSections.Contains(key) };
+            group.contentContainer.style.marginLeft = 0;
+            group.RegisterValueChangedCallback(e =>
+            {
+                if (e.target != group) return;
+                if (e.newValue) expandedSections.Add(key);
+                else expandedSections.Remove(key);
+            });
+            return group;
         }
 
         // RedirectNodeView does not implement IInspectable. Its selection changes
@@ -135,8 +185,8 @@ namespace DCFApixels.WhimShader
                 this.controls = controls;
                 mode.choices = new List<string> { "Inherit", "Image (2D)", "Height", "3D" };
                 if (!HeightPreviewRenderer.Supported) mode.choices.Remove("Height");
-                AddRow("Preview", mode);
-                outputRow = AddRow("Preview Output", output);
+                AddRow("Mode", mode);
+                outputRow = AddRow("Output", output);
                 channels = new WhimShaderPreviewChannels("node-settings", bit =>
                 {
                     var next = controls.State;

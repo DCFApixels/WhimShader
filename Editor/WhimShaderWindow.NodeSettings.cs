@@ -15,6 +15,22 @@ namespace DCFApixels.WhimShader
     {
         readonly HashSet<(string node, string field)> collapsedStageSettings = new();
 
+        void RevealNodeSettings(AbstractMaterialNode node, string section)
+        {
+            if (node == null || Graph?.GetNodeFromId(node.objectId) != node) return;
+            var canvas = editor.graphView;
+            var view = canvas.Query<MaterialNodeView>().Where(v => v.node == node).First();
+            if (view == null) return;
+            if (!view.selected || canvas.selection.Count != 1)
+            {
+                canvas.ClearSelection();
+                canvas.AddToSelection(view);
+            }
+            workspace.Reveal(ShaderGraphPanelKind.NodeSettings);
+            nodeSettings.Reveal(node, section);
+            nextUpdate = 0;
+        }
+
         Foldout StageGroup(AbstractMaterialNode node, string id, string label)
         {
             var key = (node.objectId, id);
@@ -29,7 +45,7 @@ namespace DCFApixels.WhimShader
             return group;
         }
 
-        internal Action AddStageSettings(VisualElement sheet, MaterialNodeView view)
+        internal Action AddStageSettings(VisualElement sheet, MaterialNodeView view, VisualElement passPreview)
         {
             var node = view.node;
             if (node is WhimShaderCustomFunctionNode && view.Q<WhimShaderFunctionEditor>() is { } function)
@@ -64,7 +80,8 @@ namespace DCFApixels.WhimShader
                 else if (node is SceneLightingNode scene) LightingOutputs(section, scene);
                 else if (node is PassSwitch route)
                 {
-                    PassSettings(section, route);
+                    passPreview?.Clear();
+                    PassSettings(section, route, passPreview);
                     if (route.Geometry) GeometryFields(section, route.GetInputSlots<WhimGeometrySlot>());
                 }
                 else if (block?.isCustomBlock == true)
@@ -196,7 +213,7 @@ namespace DCFApixels.WhimShader
             }
         }
 
-        void PassSettings(VisualElement section, PassSwitch node)
+        void PassSettings(VisualElement section, PassSwitch node, VisualElement passPreview)
         {
             bool Current() => Editable && Graph.GetNodeFromId(node.objectId) == node;
             var choices = PassSwitch.Choices(Graph).ToList();
@@ -205,7 +222,7 @@ namespace DCFApixels.WhimShader
             {
                 var labels = choices.Select(Title).Append("Default").ToList();
                 int selected = node.PreviewPass == "default" ? choices.Count : choices.FindIndex(c => c.Key == node.PreviewPass);
-                var preview = StageChoice(section, "switch-preview-pass", "Preview Pass", labels, selected, index =>
+                var preview = StageChoice(passPreview, "switch-preview-pass", "Pass", labels, selected, index =>
                 {
                     var key = index == choices.Count ? "default" : choices[index].Key;
                     if (!Current() || node.PreviewPass == key) return;

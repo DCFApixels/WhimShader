@@ -46,6 +46,7 @@ namespace DCFApixels.WhimShader
         internal bool HasPresentationChanges { get; private set; }
         internal void ParameterChanged(AbstractShaderProperty property) => changedProperties.Add(property);
         internal void RefreshPorts(AbstractMaterialNode node) => presentation.RefreshPorts(node);
+        internal Action<AbstractMaterialNode> OpenPreviewSettings { set => presentation.OpenPreviewSettings = value; }
 
         readonly List<MaterialSlot> finalSlots = new();
         readonly Entry final;

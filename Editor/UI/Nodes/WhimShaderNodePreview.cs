@@ -18,7 +18,8 @@ namespace DCFApixels.WhimShader
         internal VisualElement Surface { get; }
         internal Image Image { get; }
 
-        internal WhimShaderNodePreview(Action<bool> changeExpanded, Action<WhimShaderNodePreviewSettings> changed)
+        internal WhimShaderNodePreview(Action<bool> changeExpanded, Action<WhimShaderNodePreviewSettings> changed,
+            Action openSettings = null)
         {
             AddToClassList("whimshader-shader-graph-preview");
             content = new VisualElement(); Add(content);
@@ -26,7 +27,7 @@ namespace DCFApixels.WhimShader
             Surface.generateVisualContent += WhimShaderNodeDrawing.DrawChecker;
             Image = new Image { name = "whimshader-preview-image", scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
             Image.AddToClassList("whimshader-shader-graph-node-preview-image"); Surface.Add(Image); content.Add(Surface);
-            controls = new WhimShaderPreviewControls(changed); controls.BindSurface(Surface); Surface.Add(controls);
+            controls = new WhimShaderPreviewControls(changed, openSettings); controls.BindSurface(Surface); Surface.Add(controls);
             var badge = HeightPreviewUI.Icon(true);
             badge.AddToClassList("whimshader-node-preview-height-badge"); Surface.Add(badge);
             var collapse = new Button(() => changeExpanded(false)) { name = "collapse-preview" };
@@ -50,7 +51,6 @@ namespace DCFApixels.WhimShader
             content.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
             expand.style.display = value ? DisplayStyle.None : DisplayStyle.Flex;
             EnableInClassList("whimshader-shader-graph-preview--collapsed", !value);
-            if (!value) controls.CloseSettings();
             loading.SetUpdating(updating && expanded);
         }
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots) => controls.SetState(value, slots);

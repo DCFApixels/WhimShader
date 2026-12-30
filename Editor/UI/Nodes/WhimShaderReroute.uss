@@ -61,9 +61,7 @@
     position: absolute; left: 16px; height: var(--ws-port-height); width: 16px;
     justify-content: center; align-items: center;
 }
-.whimshader-reroute #reroute-dot { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: rgb(150,150,150); }
-.whimshader-reroute #reroute-choice:hover #reroute-dot,
-.whimshader-reroute #reroute-choice.whimshader-selected #reroute-dot { border-color: rgb(235,235,235); }
+.whimshader-reroute #reroute-choice:hover #reroute-dot { border-color: var(--ws-choice-active); }
 /* The ghost continues the two panels without affecting the node's measured height. */
 .whimshader-reroute #reroute-gap {
     position: absolute; left: 0; right: 0; flex-direction: row; overflow: hidden;

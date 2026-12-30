@@ -15,8 +15,6 @@ namespace DCFApixels.WhimShader
     {
         readonly ToolbarToggle imageModeButton, heightModeButton, threeDModeButton;
         readonly ToolbarButton heightSettingsButton;
-        readonly HeightPreviewSettings heightState = new();
-        HeightPreviewUI.SettingsPopup heightSettings;
         readonly DropdownField output = new(new List<string> { "Out" }, 0);
         readonly List<int> outputIds = new();
         readonly Action<WhimShaderNodePreviewSettings> changed;
@@ -31,12 +29,11 @@ namespace DCFApixels.WhimShader
 
         internal void Apply(WhimShaderNodePreviewSettings value) => changed?.Invoke(value);
 
-        internal WhimShaderPreviewControls(Action<WhimShaderNodePreviewSettings> changed, bool hoverOnly = true)
+        internal WhimShaderPreviewControls(Action<WhimShaderNodePreviewSettings> changed, Action openSettings)
         {
             this.changed = changed;
             name = "node-preview-controls";
             AddToClassList("whimshader-node-preview-controls");
-            if (!hoverOnly) AddToClassList("whimshader-preview-controls--always-visible");
             RegisterCallback<FocusInEvent>(_ => AddToClassList("whimshader-node-preview-controls--focused"));
             RegisterCallback<FocusOutEvent>(e =>
             {
@@ -47,17 +44,9 @@ namespace DCFApixels.WhimShader
             heightModeButton = HeightPreviewUI.ModeButton(true, "node-preview-height", () => SetPreviewMode(WhimShaderPreviewMode.Height));
             threeDModeButton = HeightPreviewUI.ModeButton(WhimShaderPreviewMode.ThreeD, "node-preview-3d", () => SetPreviewMode(WhimShaderPreviewMode.ThreeD));
             Add(imageModeButton); Add(heightModeButton); Add(threeDModeButton);
-            heightSettingsButton = new ToolbarButton(() =>
-            {
-                heightSettings?.editorWindow?.Close();
-                heightState.Read(state);
-                heightSettings = new HeightPreviewUI.SettingsPopup(heightState, _ =>
-                {
-                    state = heightState.Write(state); changed?.Invoke(state);
-                }, () => { heightSettings = null; RefreshOpenState(); });
-                RefreshOpenState();
-                UnityEditor.PopupWindow.Show(heightSettingsButton.worldBound, heightSettings);
-            }) { name = "node-preview-height-settings", text = "⋮", tooltip = "Height settings" };
+            heightSettingsButton = new ToolbarButton { name = "node-preview-height-settings", text = "⋮",
+                tooltip = "Height settings in Node Settings → Preview" };
+            if (openSettings != null) heightSettingsButton.clicked += openSettings;
             Add(heightSettingsButton);
             output.name = "preview-output"; output.tooltip = "Preview output";
             foreach (var field in new[] { output })
@@ -86,7 +75,6 @@ namespace DCFApixels.WhimShader
                 if (e.keyCode is KeyCode.Backspace or KeyCode.Delete or KeyCode.Space or KeyCode.LeftArrow or KeyCode.RightArrow or KeyCode.UpArrow or KeyCode.DownArrow)
                     e.StopPropagation();
             });
-            RegisterCallback<DetachFromPanelEvent>(_ => CloseSettings());
         }
 
         internal void BindSurface(VisualElement value) => surface = value;
@@ -102,7 +90,6 @@ namespace DCFApixels.WhimShader
         internal void SetMode(WhimShaderPreviewMode requested, WhimShaderPreviewMode effective)
         {
             if (state.mode == requested && EffectiveMode == effective) return;
-            if (state.mode != requested) CloseSettings();
             state.mode = requested;
             EffectiveMode = effective;
             UpdateViewControls();
@@ -125,8 +112,7 @@ namespace DCFApixels.WhimShader
             surface?.EnableInClassList("whimshader-node-preview--height", state.mode == WhimShaderPreviewMode.Height);
         }
 
-        void RefreshOpenState() => EnableInClassList("whimshader-node-preview-controls--open", heightSettings != null || openMenus.Count != 0);
-        internal void CloseSettings() { heightSettings?.editorWindow?.Close(); heightSettings = null; RefreshOpenState(); }
+        void RefreshOpenState() => EnableInClassList("whimshader-node-preview-controls--open", openMenus.Count != 0);
 
         // WhimTex's output menu: opens above the preview, follows graph zoom, and remains visible
         // while focus is in the popup. Display channels share this menu to retain its single row.
@@ -196,10 +182,9 @@ namespace DCFApixels.WhimShader
 
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots = null)
         {
-            if (state.mode != value.mode) CloseSettings();
             if (value.mode != WhimShaderPreviewMode.Inherit) EffectiveMode = value.mode;
             else if (state.mode != value.mode) EffectiveMode = WhimShaderPreviewMode.Flat;
-            state = value; heightState.Read(value); UpdateViewControls();
+            state = value; UpdateViewControls();
             string channelText = value.EffectiveMask switch { 15 => "RGBA", 1 => "R", 2 => "G", 4 => "B", 8 => "A", _ => "Custom" };
             var current = slots?.ToList() ?? new List<MaterialSlot>();
             var labels = current.Select(slot => slot.RawDisplayName()).ToList();
@@ -217,6 +202,6 @@ namespace DCFApixels.WhimShader
             StateChanged?.Invoke();
         }
 
-        public void Dispose() { StateChanged = null; CloseSettings(); }
+        public void Dispose() { StateChanged = null; }
     }
 }

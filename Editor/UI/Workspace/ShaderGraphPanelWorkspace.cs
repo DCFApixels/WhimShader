@@ -31,13 +31,27 @@ namespace DCFApixels.WhimShader
                 string title = string.Join(" · ", members.ConvertAll(kind => tabsByKind[kind].label));
                 menu.AppendAction(title, _ =>
                 {
-                    host.hidden = !host.hidden;
-                    panel.style.display = host.hidden ? DisplayStyle.None : DisplayStyle.Flex;
-                    if (!host.hidden) { panel.Place(); panel.BringToFront(); }
-                    geometryDirty = true;
-                    RequestSave();
+                    SetHidden(panel, !host.hidden);
                 }, _ => host.hidden ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
             }
+        }
+
+        private void SetHidden(ShaderGraphFloatingPanel panel, bool hidden)
+        {
+            panels[panel].hidden = hidden;
+            panel.style.display = hidden ? DisplayStyle.None : DisplayStyle.Flex;
+            if (!hidden) { panel.Place(); panel.BringToFront(); }
+            geometryDirty = true;
+            RequestSave();
+        }
+
+        internal void Reveal(ShaderGraphPanelKind kind)
+        {
+            var panel = PanelFor(kind);
+            if (panels[panel].hidden) SetHidden(panel, false);
+            else panel.BringToFront();
+            var tab = tabsByKind[kind];
+            tab.GetFirstAncestorOfType<TabView>().activeTab = tab;
         }
 
         internal ShaderGraphPanelWorkspace(VisualElement viewport, IReadOnlyDictionary<ShaderGraphPanelKind, VisualElement> contents,

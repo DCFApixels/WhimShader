@@ -31,6 +31,7 @@ namespace DCFApixels.WhimShader
 
         int StateValue(string name, string state, int max)
         {
+            report.hasStateOptions = true;
             float value = NumericProperty(name, state);
             if (!(value >= 0 && value <= max) || (int)value != value)
                 throw new FormatException($"{state} needs an integer from 0 to {max}. {name} is {value}.");

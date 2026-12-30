@@ -14,7 +14,6 @@ namespace DCFApixels.WhimShader
 {
     internal sealed partial class WhimShaderNodeSettings
     {
-        readonly HashSet<string> expandedInformation = new();
         readonly List<Action> informationSections = new();
         List<(string name, Dictionary<AbstractMaterialNode, Stages> nodes)> passUsage;
 
@@ -59,14 +58,17 @@ namespace DCFApixels.WhimShader
 
         void AddInformation(VisualElement sheet, AbstractMaterialNode node, WhimShaderPreviewControls controls)
         {
-            var group = new Foldout { text = "Information", name = "node-information",
-                value = expandedInformation.Contains(node.objectId) };
+            var group = Section(node, "node-information", "Information");
             Label stage = null, passes = null, precision = null, preview = null, outputs = null;
+            Label choice = null;
+            if (WhimShaderBranchChoice.Read(node).hint != null)
+            {
+                group.RegisterCallback<AttachToPanelEvent>(_ => node.RegisterCallback(RefreshChoice));
+                group.RegisterCallback<DetachFromPanelEvent>(_ => node.UnregisterCallback(RefreshChoice));
+            }
             group.RegisterValueChangedCallback(e =>
             {
                 if (e.target != group) return;
-                if (e.newValue) expandedInformation.Add(node.objectId);
-                else expandedInformation.Remove(node.objectId);
                 Refresh();
             });
             if (controls != null)
@@ -87,11 +89,24 @@ namespace DCFApixels.WhimShader
                 return label;
             }
 
+            void RefreshChoice(AbstractMaterialNode _, ModificationScope scope)
+            {
+                if (!group.value || choice == null) return;
+                var selected = WhimShaderBranchChoice.Read(node);
+                choice.text = selected.Description(node);
+                choice.tooltip = selected.hint;
+            }
+
             void Refresh()
             {
                 if (!group.value || window.Graph?.GetNodeFromId(node.objectId) != node) return;
                 stage ??= Row("Shader Stage", "stage");
                 passes ??= Row("Used in Passes", "passes");
+                if (WhimShaderBranchChoice.Read(node).hint != null)
+                {
+                    choice ??= Row("Branch", "branch");
+                    RefreshChoice(node, ModificationScope.Node);
+                }
                 precision ??= Row("Resolved Precision", "precision");
                 preview ??= Row("Resolved Preview", "preview");
                 outputs ??= Row("Output Type", "outputs");

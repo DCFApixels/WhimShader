@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using Mode = DCFApixels.WhimShader.WhimShaderLabImport.ImportMode;
 
 namespace DCFApixels.WhimShader
 {
@@ -39,7 +40,7 @@ namespace DCFApixels.WhimShader
             var window = CreateInstance<WhimShaderImportWindow>();
             window.sourcePath = SelectedShaderPath();
             window.sourceMaterial = Selection.activeObject as Material;
-            window.titleContent = new GUIContent("WhimShader Import");
+            window.titleContent = new GUIContent("Convert to WhimShader");
             window.minSize = new Vector2(340, 240);
             window.position = new Rect(window.position.position, new Vector2(800, 600));
             window.ShowUtility();
@@ -54,10 +55,18 @@ namespace DCFApixels.WhimShader
 
         string Snapshot() => sourceMaterial != null ? EditorJsonUtility.ToJson(sourceMaterial) : null;
 
-        bool NeedsReview() => Snapshot() != materialSnapshot || Read() != original || !WhimShaderLabImport.DependenciesMatch(report);
+        bool NeedsReview(Func<string> read) => Snapshot() != materialSnapshot || read() != original || !WhimShaderLabImport.DependenciesMatch(report);
 
         void CreateGUI()
         {
+            if (!string.IsNullOrEmpty(sourcePath))
+                Review(sourcePath, sourceMaterial, Read, () => AssetDatabase.LoadAssetAtPath<Shader>(sourcePath));
+        }
+
+        internal void Review(string path, Material material, Func<string> read, Func<Shader> shader, Action checkpoint = null)
+        {
+            sourcePath = path;
+            sourceMaterial = material;
             ClearComparison();
             var root = rootVisualElement;
             root.Clear();
@@ -66,94 +75,161 @@ namespace DCFApixels.WhimShader
             try
             {
                 materialSnapshot = Snapshot();
-                if (sourceMaterial != null && sourceMaterial.shader != AssetDatabase.LoadAssetAtPath<Shader>(sourcePath))
+                if (sourceMaterial != null && sourceMaterial.shader != shader())
                     throw new FormatException("Select a material using the source shader.");
-                report = WhimShaderLabImport.Convert(original = Read(), sourcePath: sourcePath, mode: mode, material: sourceMaterial);
+                report = WhimShaderLabImport.Convert(original = read(), checkpoint, sourcePath, mode: mode, material: sourceMaterial);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
             { report = new WhimShaderLabImport.Report { error = e.Message }; }
 
             root.Add(new Label(sourcePath) { tooltip = sourcePath, enableRichText = false,
                 style = { whiteSpace = WhiteSpace.Normal, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 6 } });
-            var options = new EnumField("Mode", mode)
+            void Reload(Mode next, Material selected)
             {
-                tooltip = "Preserve Keywords creates editable switches. Bake Variant keeps just the selected combination."
-            };
-            options.RegisterValueChangedCallback(e => { mode = (WhimShaderLabImport.ImportMode)e.newValue; CreateGUI(); });
-            root.Add(options);
-            var material = new ObjectField("Material") { objectType = typeof(Material), allowSceneObjects = false,
-                tooltip = "Select the keyword variant and render states. Leave empty for shader defaults.", value = sourceMaterial };
-            material.RegisterValueChangedCallback(e => { sourceMaterial = e.newValue as Material; CreateGUI(); });
-            root.Add(material);
+                mode = next;
+                Review(path, selected, read, shader, checkpoint);
+            }
+
+            var field = new ObjectField("Material") { name = "source-material", objectType = typeof(Material),
+                allowSceneObjects = false, value = sourceMaterial,
+                tooltip = "Select the keyword variant and render states. Leave empty for shader defaults." };
+            field.RegisterValueChangedCallback(e => Reload(mode, e.newValue as Material));
+            root.Add(field);
+            if (report.hasKeywordOptions)
+            {
+                var options = new EnumField("Mode", mode) { name = "import-mode",
+                    tooltip = "Preserve Keywords keeps editable variants and material bindings. Bake Variant fixes both to the selected values." };
+                options.RegisterValueChangedCallback(e => Reload((Mode)e.newValue, sourceMaterial));
+                root.Add(options);
+            }
+            else if (report.hasStateOptions)
+            {
+                // Bake also freezes render-state properties on shaders with no keyword variants.
+                var bindings = new Toggle("Keep State Bindings") { name = "keep-bindings", value = mode == Mode.PreserveKeywords,
+                    tooltip = "Keep material controls for render states. Turn off to use fixed values." };
+                bindings.RegisterValueChangedCallback(e => Reload(e.newValue ? Mode.PreserveKeywords : Mode.BakeVariant, sourceMaterial));
+                root.Add(bindings);
+            }
+
             var content = new ScrollView(ScrollViewMode.Vertical) { style = { flexGrow = 1, flexShrink = 1 } };
-            if (report.Ready) AddComparison(content);
-            content.Add(new Label(report.Summary()) { enableRichText = false,
-                style = { whiteSpace = WhiteSpace.Normal } });
             root.Add(content);
-            var actions = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 8, flexShrink = 0 } };
-            actions.Add(new Button(() => EditorGUIUtility.systemCopyBuffer = sourcePath + "\n" + report.Summary() +
-                (comparison == null ? "" : "\n\nComparison\n" + comparison.Summary)) { text = "Copy Report" });
-            actions.Add(new VisualElement { style = { flexGrow = 1 } });
+            if (report.Ready)
+            {
+                AddComparison(content, () =>
+                {
+                    if (NeedsReview(read))
+                    {
+                        Reload(mode, sourceMaterial);
+                        ShowNotification(new GUIContent("Inputs changed. Review the updated report."));
+                        return null;
+                    }
+                    return WhimShaderImportComparison.Render(report, shader(), sourceMaterial, checkpoint);
+                });
+                string Count(int n, string noun) => n + " " + noun + (n == 1 ? "" : "s");
+                var ready = Text("Ready to convert", "import-ready");
+                ready.style.unityFontStyleAndWeight = FontStyle.Bold;
+                content.Add(ready);
+                content.Add(Text(Count(report.nodeCount, "node") + "  ·  " + Count(report.parameterCount, "parameter") +
+                    "  ·  " + Count(report.keywordCount, "keyword"), "import-counts"));
+            }
+            else
+            {
+                var error = new HelpBox(report.error, HelpBoxMessageType.Error) { name = "import-error" };
+                content.Add(error);
+                if (report.suggestBake)
+                    content.Add(new Button(() => Reload(Mode.BakeVariant, sourceMaterial))
+                        { name = "bake-variant", text = "Bake Variant", style = { alignSelf = Align.FlexStart } });
+            }
+
+            if (report.review.Count > 0)
+            {
+                var warnings = new Foldout { text = $"Warnings ({report.review.Count})", name = "import-warnings", value = false };
+                foreach (string note in report.review) warnings.Add(Text("• " + note));
+                content.Add(warnings);
+            }
+            var details = new Foldout { text = "Conversion Report", name = "import-details", value = !report.Ready };
+            details.Add(Text(report.Details()));
+            details.Add(new Button(() => EditorGUIUtility.systemCopyBuffer = sourcePath + "\n" + report.Summary() +
+                (comparison == null ? "" : "\n\nComparison\n" + comparison.Summary))
+                { text = "Copy Report", style = { alignSelf = Align.FlexStart } });
+            content.Add(details);
+
+            var actions = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd,
+                marginTop = 8, flexShrink = 0 } };
             actions.Add(new Button(Close) { text = "Cancel" });
-            var save = new Button(Save) { text = "Create Graph" };
+            var save = new Button(Save) { text = "Create Graph", name = "create-graph" };
             save.SetEnabled(report.Ready);
             actions.Add(save);
             root.Add(actions);
         }
 
-        void AddComparison(ScrollView content)
+        static Label Text(string text, string name = null) => new(text)
         {
-            var toolbar = new VisualElement { style = { flexDirection = FlexDirection.Row } };
-            var row = new VisualElement { style = { flexDirection = FlexDirection.Row } };
-            var status = new Label { enableRichText = false, style = { whiteSpace = WhiteSpace.Normal, marginBottom = 6 } };
-            void Reset()
+            name = name, enableRichText = false, style = { whiteSpace = WhiteSpace.Normal, minWidth = 0 }
+        };
+
+        void AddComparison(VisualElement content, Func<WhimShaderImportComparison> render)
+        {
+            var preview = new Box();
+            content.Add(preview);
+            var row = new VisualElement { name = "import-comparison", style = {
+                flexDirection = FlexDirection.Row, display = DisplayStyle.None } };
+            var status = Text("Compare the original and converted forward passes on the same sphere.");
+            status.style.unityTextAlign = TextAnchor.MiddleCenter;
+            var images = new Image[3];
+            var labels = new[] { "Original", "Converted", "Difference ×" + WhimShaderImportComparison.Gain };
+            for (int i = 0; i < labels.Length; i++)
             {
-                row.Clear();
-                ClearComparison();
-                status.text = "Compare the forward pass with defaults or a source material before creating the graph.";
+                var cell = new VisualElement { style = { flexGrow = 1, flexBasis = 0, minWidth = 0 } };
+                var title = Text(labels[i]);
+                title.style.unityTextAlign = TextAnchor.MiddleCenter;
+                title.style.unityFontStyleAndWeight = FontStyle.Bold;
+                cell.Add(title);
+                var image = images[i] = new Image { scaleMode = ScaleMode.ScaleToFit, style = {
+                    width = Length.Percent(100), alignSelf = Align.Center, maxWidth = WhimShaderImportComparison.Size,
+                    display = DisplayStyle.None } };
+                cell.Add(image);
+                row.Add(cell);
             }
-            Reset();
-            toolbar.Add(new Button(() =>
+            preview.Add(row);
+            var prompt = new VisualElement { style = { justifyContent = Justify.Center } };
+            preview.Add(prompt);
+            preview.RegisterCallback<GeometryChangedEvent>(_ =>
             {
-                Reset();
+                // Reserve one square per image before rendering. Compare never allocates on open.
+                float side = Mathf.Min(preview.contentRect.width / images.Length, WhimShaderImportComparison.Size);
+                if (side <= 0 || !float.IsFinite(side)) return;
+                foreach (var image in images) image.style.height = side;
+                prompt.style.minHeight = comparison == null ? side : 0;
+            });
+            prompt.Add(status);
+            var compare = new Button { text = "Compare", name = "compare", style = { alignSelf = Align.Center } };
+            compare.clicked += () =>
+            {
+                foreach (var image in images) { image.image = null; image.style.display = DisplayStyle.None; }
+                ClearComparison();
                 try
                 {
-                    if (NeedsReview())
+                    comparison = render();
+                    if (comparison == null) return;
+                    for (int i = 0; i < images.Length; i++)
                     {
-                        CreateGUI();
-                        ShowNotification(new GUIContent("Import inputs changed. Review the updated report."));
-                        return;
-                    }
-                    var shader = AssetDatabase.LoadAssetAtPath<Shader>(sourcePath);
-                    comparison = WhimShaderImportComparison.Render(report, shader, sourceMaterial);
-                    var labels = new[] { "Original", "Converted", "Difference ×" + WhimShaderImportComparison.Gain };
-                    for (int i = 0; i < labels.Length; i++)
-                    {
-                        var cell = new VisualElement { style = { flexGrow = 1, flexBasis = 0, minWidth = 0,
-                            marginLeft = 2, marginRight = 2 } };
-                        cell.Add(new Label(labels[i]) { style = { unityTextAlign = TextAnchor.MiddleCenter,
-                            unityFontStyleAndWeight = FontStyle.Bold, marginTop = 5, marginBottom = 3 } });
-                        var image = new Image { image = comparison.images[i], scaleMode = ScaleMode.ScaleToFit,
-                            style = { width = Length.Percent(100), alignSelf = Align.Center, maxWidth = WhimShaderImportComparison.Size } };
-                        cell.RegisterCallback<GeometryChangedEvent>(e =>
-                        {
-                            if (e.newRect.width != e.oldRect.width)
-                                image.style.height = Mathf.Min(e.newRect.width, WhimShaderImportComparison.Size);
-                        });
-                        cell.Add(image);
-                        row.Add(cell);
+                        images[i].image = comparison.images[i];
+                        images[i].style.display = DisplayStyle.Flex;
                     }
                     status.text = comparison.Summary;
+                    compare.text = "Compare Again";
+                    row.style.display = DisplayStyle.Flex;
+                    prompt.style.minHeight = 0;
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (Exception ex) when (ex is not OutOfMemoryException && ex is not OperationCanceledException)
                 {
-                    Reset();
                     status.text = "Comparison unavailable. " + ex.Message;
+                    row.style.display = DisplayStyle.None;
+                    compare.text = "Compare";
                 }
-            }) { text = "Compare" });
-            content.Add(toolbar);
-            content.Add(row);
-            content.Add(status);
+            };
+            prompt.Add(compare);
         }
 
         void Save()
@@ -169,7 +245,7 @@ namespace DCFApixels.WhimShader
             {
                 if (!path.EndsWith(".whimshader", StringComparison.OrdinalIgnoreCase) || File.Exists(path))
                     throw new IOException("Choose a new .whimshader path. Existing assets are never overwritten.");
-                if (NeedsReview())
+                if (NeedsReview(Read))
                 {
                     CreateGUI();
                     ShowNotification(new GUIContent("Import inputs changed. Review the updated report."));

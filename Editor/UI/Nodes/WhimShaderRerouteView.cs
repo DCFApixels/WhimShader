@@ -32,7 +32,7 @@ namespace DCFApixels.WhimShader
                 this.owner = owner;
                 this.input = input;
                 name = "reroute-choice";
-                Add(new VisualElement { name = "reroute-dot", pickingMode = PickingMode.Ignore });
+                Add(WhimShaderBranchChoice.Marker("reroute-dot"));
             }
             internal void Select() => owner.Choose(input);
         }
@@ -78,11 +78,12 @@ namespace DCFApixels.WhimShader
             }
             if (rows == 1) ports[0].tooltip = model.InputName(ports[0].slot.id);
             if (rows < 2) return;
+            var choice = WhimShaderBranchChoice.Read(model);
             for (int i = 0; i < rows; i++)
             {
                 var input = ports[i];
                 int id = input.slot.id;
-                bool active = id == model.Selected;
+                bool active = id == choice.input;
                 var radio = choices.Find(c => c.input == id);
                 if (radio == null)
                 {
@@ -92,11 +93,11 @@ namespace DCFApixels.WhimShader
                 }
                 radio.style.top = i * Row;
                 var label = model.InputName(id);
-                input.tooltip = label;
-                radio.tooltip = !input.slot.isConnected ? "Connect a source" : label.Length == 0 ? "Use this input" : label;
+                input.tooltip = radio.tooltip = !input.slot.isConnected ? "Connect a source" :
+                    choice.title + " · " + (label.Length == 0 ? "Input " + (i + 1) : label) +
+                    (active ? " (selected)" : "") + "\n" + choice.hint;
                 radio.EnableInClassList("whimshader-selected", active && input.slot.isConnected);
-                radio.Q("reroute-dot").style.backgroundColor = active && input.slot.isConnected
-                    ? input.portColor : Color.clear;
+                WhimShaderBranchChoice.Paint(radio.Q("reroute-dot"), active && input.slot.isConnected, input.portColor);
                 if (!active)
                     foreach (var edge in input.connections)
                     {

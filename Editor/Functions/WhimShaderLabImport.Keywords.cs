@@ -68,6 +68,7 @@ namespace DCFApixels.WhimShader
                     string directive = m.Groups[1].Value;
                     var args = Regex.Split(m.Value.Substring(m.Value.IndexOf(directive, StringComparison.Ordinal)).Trim(), @"\s+");
                     if (LightingPragma(args)) continue;
+                    report.hasKeywordOptions = true;
                     string pragma = string.Join(" ", args);
                     if (!groups.TryGetValue(pragma, out var group))
                     {
@@ -84,7 +85,7 @@ namespace DCFApixels.WhimShader
                         if (report.mode == ImportMode.PreserveKeywords)
                         {
                             if (permutations > VariantLimit / options.Count)
-                                throw new FormatException($"More than {VariantLimit} keyword variants. Use Bake Variant for the selected material.");
+                                throw report.SuggestBake($"More than {VariantLimit} keyword variants. Use Bake Variant for the selected material or shader defaults.");
                             permutations *= options.Count;
                         }
                         RegisterKeyword(group, directive);
@@ -140,7 +141,7 @@ namespace DCFApixels.WhimShader
             if (report.mode == ImportMode.PreserveKeywords)
             {
                 if (root == "" || group.options.Length > KeywordNode.k_MaxEnumEntries)
-                    throw new FormatException("Use Bake Variant for keyword groups without a common prefix or with more than eight entries. " + group.pragma);
+                    throw report.SuggestBake("Use Bake Variant for keyword groups without a common prefix or with more than eight entries. " + group.pragma);
                 var keyword = group.keyword = new ShaderKeyword(toggle ? KeywordType.Boolean : KeywordType.Enum)
                 {
                     displayName = control == null ? ObjectNames.NicifyVariableName(root.TrimStart('_')) : declarations[control].Name,
@@ -162,7 +163,7 @@ namespace DCFApixels.WhimShader
                     }).ToList();
                 string property = PropertyName(keyword);
                 if (declarations.ContainsKey(property) && !keywordControls.Contains(property))
-                    throw new FormatException($"Keyword property {property} conflicts with a shader property. Use Bake Variant.");
+                    throw report.SuggestBake($"Keyword property {property} conflicts with a shader property. Use Bake Variant.");
                 graph.AddGraphInput(keyword);
                 if (keyword.referenceName != root) throw new FormatException("Cannot preserve keyword symbol " + root);
                 if (control != null && control != property)

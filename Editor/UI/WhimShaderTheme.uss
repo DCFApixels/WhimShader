@@ -28,6 +28,11 @@
     --ws-badge-radius: 3px;
     --ws-field-radius: 2px;
     --ws-reroute-radius: 8px;
+    /* Use the existing Reroute radio metrics for every branch marker. */
+    --ws-choice-size: 10px;
+    --ws-choice-radius: 5px;
+    --ws-choice-ring: rgb(150,150,150);
+    --ws-choice-active: rgb(235,235,235);
     /* GraphView Pill #node-border in Unity 6000.7 */
     --ws-pill-radius: 12px;
     --ws-grip: rgb(128, 128, 128);

@@ -28,6 +28,7 @@ namespace DCFApixels.WhimShader
                 () => { hasUnsavedChanges = true; nextUpdate = 0; Repaint(); }, diagnostics);
             previewService.SourceInvalidated = () => InvalidateSource();
             previewService.CustomPassAdded = CustomPassAdded;
+            previewService.OpenPreviewSettings = node => RevealNodeSettings(node, "node-preview-settings");
             previewService.validationGuard = validationGuard;
             previewService.SetEdgeConnectorListener(new CatalogEdgeListener(this));
         }

@@ -28,6 +28,17 @@
     align-items: center;
     flex-shrink: 0;
 }
+.whimshader-choice-dot {
+    width: var(--ws-choice-size);
+    height: var(--ws-choice-size);
+    flex-shrink: 0;
+    border-radius: var(--ws-choice-radius);
+    border-width: 1px;
+    border-color: var(--ws-choice-ring);
+}
+.whimshader-choice-dot.whimshader-selected { border-color: var(--ws-choice-active); }
+#branch-choice { margin-right: var(--ws-gap); }
+.whimshader-choice-alternative { opacity: 0.72; }
 .whimshader-shader-graph-port-metadata {
     flex-shrink: 0;
     margin-left: 0;

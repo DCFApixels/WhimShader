@@ -72,6 +72,14 @@ namespace DCFApixels.WhimShader
             canvas.AddToSelection(a);
             await Layout();
             Foldout Info() => fields.Q<Foldout>("node-information");
+            Foldout Preview() => fields.Q<Foldout>("node-preview-settings");
+            Foldout Advanced() => fields.Q<Foldout>("node-advanced");
+            Verify(!Preview().value && !Advanced().value && Advanced().Q<EnumField>() != null &&
+                Preview().Q<DropdownField>("node-settings-preview") != null &&
+                Preview().parent.IndexOf(Preview()) < Preview().parent.IndexOf(Advanced()) &&
+                Advanced().parent.IndexOf(Advanced()) < Advanced().parent.IndexOf(Info()),
+                "Preview, Advanced and Information start closed in order");
+            Preview().value = true;
             string Read(string id) => Info().Q<Label>("node-info-" + id)?.text;
             Verify(Info() is { value: false, childCount: 0 }, "Information starts closed without building rows");
             Info().value = true;
@@ -115,6 +123,12 @@ namespace DCFApixels.WhimShader
             await Layout();
             Verify(height.value && previewService.EffectiveMode(add) == WhimShaderPreviewMode.Height &&
                 previewService.EffectiveMode(sine) == WhimShaderPreviewMode.Flat, "Height is local and supplies 2D downstream");
+            Preview().value = false;
+            tabs.activeTab = shaderTab;
+            var shortcut = a.Q<ToolbarButton>("node-preview-height-settings");
+            using (var submit = NavigationSubmitEvent.GetPooled()) { submit.target = shortcut; shortcut.SendEvent(submit); }
+            await Layout();
+            Verify(tabs.activeTab == tab && Preview().value, "Height shortcut opens Preview on the selected node");
             fields.Q<EnumField>("height-channel").value = HeightPreviewRenderer.Channel.Luminance;
             fields.Q<FloatField>("height-scale").value = .75f;
             fields.Q<Toggle>("height-texture").value = false;
@@ -141,6 +155,8 @@ namespace DCFApixels.WhimShader
             canvas.ClearSelection();
             canvas.AddToSelection(b);
             await Layout();
+            Verify(!Preview().value, "preview foldout is per node");
+            Preview().value = true;
             Previews().Single().value = "Image (2D)";
             await Layout();
             Verify(add.m_PreviewMode == PreviewMode.Inherit && sine.m_PreviewMode == PreviewMode.Preview2D,
@@ -158,6 +174,7 @@ namespace DCFApixels.WhimShader
             canvas.ClearSelection();
             canvas.AddToSelection(c);
             await Layout();
+            Preview().value = true;
             Info().value = true;
             await Layout();
             Verify(Read("outputs").Contains("RGBA · Vector4") && Read("outputs").Contains("RGB · Vector3") &&

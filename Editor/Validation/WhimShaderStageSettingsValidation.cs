@@ -102,6 +102,10 @@ namespace DCFApixels.WhimShader
                 "Hidden/WhimShader/Settings").generatedShader;
 
             await SelectNode(route);
+            var preview = Field<Foldout>("node-preview-settings");
+            Check(!preview.value && preview.Q<DropdownField>("switch-preview-pass") != null,
+                "Preview pass is grouped with the other preview settings");
+            preview.value = true;
             Check(Choice("switch-preview-pass").value == "Forward" && Choice("switch-pass-" + custom.id).value == "Default",
                 "Forward and unassigned custom pass");
             Choice("switch-pass-" + custom.id).index = 1;
@@ -170,7 +174,9 @@ namespace DCFApixels.WhimShader
                 nodePalette.Entries().Any(e => e.content.text == "PetalUV") &&
                 !nodePalette.Entries().Any(e => e.content.text == "SurfaceUV") && Generated().Contains("IN.PetalUV"),
                 "rename refreshes both readers, Nodes and generated shader");
-            await SelectNode(WhimGeometryStack.Block(Graph));
+            ShowGeometrySettings(Source());
+            await Layout();
+            Check(Field<Foldout>("geometry-settings-0").value, "Geometry shortcut selects and reveals the source");
             Check(Field<Label>("geometry-vertices").text == "8 / 24", "source shows generator vertex bound");
             History("Change Geometry Copies", () => Choice("geometry-copies").index = 1,
                 () => Source().copies == WhimCopies.One, () => Source().copies == WhimCopies.Two);

@@ -23,6 +23,8 @@ namespace DCFApixels.WhimShader
         internal sealed class Report
         {
             internal string shader, json, error, generatedShader;
+            internal int nodeCount, parameterCount, keywordCount;
+            internal bool hasKeywordOptions, hasStateOptions, suggestBake;
             internal ImportMode mode;
             internal readonly List<VariantGroup> keywords = new();
             internal readonly Dictionary<string, string> stateBindings = new();
@@ -30,14 +32,23 @@ namespace DCFApixels.WhimShader
             internal readonly List<string> converted = new(), retained = new(), review = new();
             internal bool Ready => json != null && error == null;
 
-            internal string Summary()
+            internal FormatException SuggestBake(string message)
             {
-                string Section(string title, List<string> rows) =>
-                    rows.Count == 0 ? "" : "\n\n" + title + "\n• " + string.Join("\n• ", rows);
-                return (shader ?? "ShaderLab") + (Ready ? "\nReady to create a new graph." : "\nImport stopped\n" + error)
-                    + Section("Converted", converted) + Section("Kept in Custom Function", retained)
-                    + Section("Review", review);
+                suggestBake = hasKeywordOptions && mode == ImportMode.PreserveKeywords;
+                return new FormatException(message);
             }
+
+            internal string Details()
+            {
+                return (shader ?? "ShaderLab") + Section("Converted", converted) + Section("Kept in Custom Function", retained);
+            }
+
+            static string Section(string title, List<string> rows) =>
+                rows.Count == 0 ? "" : "\n\n" + title + "\n• " + string.Join("\n• ", rows);
+
+            internal string Summary() => (shader ?? "ShaderLab") +
+                (Ready ? "\nReady to create a new graph." : "\nImport stopped\n" + error)
+                + Section("Converted", converted) + Section("Kept in Custom Function", retained) + Section("Review", review);
         }
 
         readonly Report report = new();
@@ -138,6 +149,10 @@ namespace DCFApixels.WhimShader
             if (string.IsNullOrWhiteSpace(generated)) throw new FormatException("ShaderLab generation failed.");
             Validate();
             report.review.Add("Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
+            report.nodeCount = graph.GetNodes<AbstractMaterialNode>().Count(n =>
+                n is not BlockNode && WhimShaderArrangement.Visible(n));
+            report.parameterCount = graph.properties.Count();
+            report.keywordCount = graph.keywords.Count();
             report.json = MultiJson.Serialize(graph);
             report.generatedShader = generated;
             var details = report.converted.Distinct().ToList();

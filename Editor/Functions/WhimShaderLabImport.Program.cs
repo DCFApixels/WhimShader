@@ -245,7 +245,7 @@ namespace DCFApixels.WhimShader
                     report.converted.Add($"{output.semantic} · {VectorType(output.width)} custom interpolator");
                 }
                 else if (varyings[output.semantic].width != output.width)
-                    throw new FormatException("Varying " + output.semantic + " changes width. Use Bake Variant.");
+                    throw report.SuggestBake("Varying " + output.semantic + " changes width. Use Bake Variant.");
                 stage.body = ReplaceName(stage.body, output.name, block.customName);
                 stage.Output(block.customName, output.width, block);
             }
