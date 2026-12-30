@@ -14,17 +14,29 @@ https://github.com/DCFApixels/WhimShader.git
 
 WhimTex is not a dependency. Its MIT-licensed workspace, visual controls, icons and catalog thumbnail atlas are included here.
 
-## Importing a Lit or Unlit shader
+## Fullscreen effects
+
+Choose **Assets → Create → WhimShader → Fullscreen Shader Graph**. The new graph connects **Blit Source** to **Fragment → Base Color** and **Alpha**. Insert a color operation between them or use **Blit UV** to offset the sampling coordinates. Its **Texel Size** output contains inverse width, inverse height, width and height. **Blit Source** supports Linear and Point filtering with clamp addressing.
+
+The fullscreen graph has one Fragment stack. **Shader Settings** uses the URP Fullscreen controls for blending, depth, stencil and material overrides. In **Shader Preview**, choose a Texture2D in **Blit Source** to try the effect on an image. Clear it to return to the test pattern. Preview input is local to the window. Camera depth, normals, motion and stencil require checking in the destination renderer.
+
+Save the graph, create a material and add a **Full Screen Pass Renderer Feature** to your URP Renderer. Select that material and pass index 0 (**DrawProcedural**). Enable **Fetch Color Buffer** when reading Blit Source. Choose the injection point and request any additional buffers used by the graph. For depth or stencil, enable the depth-stencil attachment. Editing the graph leaves the renderer configuration unchanged.
+
+## Importing shaders
 
 ### Unity Shader Graph
 
-Select a `.shadergraph` or a material that uses it and choose **Assets → Convert to WhimShader**. The source needs a single URP Lit or URP Unlit target with color writes enabled. The converter works on a copy of the graph. Nodes, wires, groups, notes, properties, keywords, Sub Graph references and vertex interpolators stay editable. File-based Custom Functions continue to use their original HLSL sources.
+Select a `.shadergraph` or a material that uses it and choose **Assets → Convert to WhimShader**. The source needs a single URP Lit, Unlit or Fullscreen target with color writes enabled. The converter works on a copy of the graph. Nodes, wires, groups, notes, properties, keywords, Sub Graph references and vertex interpolators stay editable. File-based Custom Functions continue to use their original HLSL sources.
 
 Lit inputs feed **Unity PBR → Fragment Color**. Unlit Base Color feeds **Fragment Color** directly. Check **Warnings** for inactive surface inputs and material-specific overrides. The optional **Material** supplies comparison values only. **Compare** renders the forward pass on a sphere, so meshes with special vertex data such as SDF text may need a separate scene check. **Difference** amplifies absolute RGB error eight times.
 
 The report lists isolated nodes that the original target disallows and which the importer skips. A connection on such a node stops import. Use **Create Graph** to save a new `.whimshader`. Changes to the graph or its dependencies require a fresh review. The source graph and materials are left in place.
 
 ### ShaderLab
+
+The importer detects a single color pass including URP's `Blit.hlsl` and using its `Vert` entry. It maps `Varyings.texcoord`, `_BlitTexture_TexelSize` and `SAMPLE_TEXTURE2D_X` reads from `_BlitTexture` with linear or point clamp samplers. **Compare** uses the same procedural fullscreen triangle and source image for both shaders. Use `Cull Off ZWrite Off ZTest Always`. Split multiple fullscreen passes and custom vertex programs before import.
+
+Scalar and vector global constants can be used in entries and helpers. A simple top-level `if (condition) return color;` before the final color return stays conditional. Early returns mixed with clipping require manual conversion. Three-component fragment colors receive alpha 1.
 
 Select a `.shader` or a material using one in the Project window and choose **Assets → Convert to WhimShader**. The report lists converted settings and parameters, calculations kept in editable Custom Functions and items to review. Use **Copy Report** to keep the text. **Create Graph** saves a new `.whimshader` and opens it. The original shader and existing materials stay untouched. A changed source, include or material triggers a fresh review before saving.
 

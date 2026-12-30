@@ -45,11 +45,17 @@ namespace DCFApixels.WhimShader
         public static void OpenWindow() => GetWindow<WhimShaderWindow>("WhimShader").Show();
 
         [MenuItem("Assets/Create/WhimShader/Shader Graph", priority = 208)]
-        public static void CreateGraphAsset()
+        public static void CreateGraphAsset() => CreateMainGraph(false);
+
+        [MenuItem("Assets/Create/WhimShader/Fullscreen Shader Graph", priority = 210)]
+        public static void CreateFullscreenAsset() => CreateMainGraph(true);
+
+        static void CreateMainGraph(bool fullscreen)
         {
-            string path = EditorUtility.SaveFilePanelInProject("Create Shader Graph", "New Shader", "whimshader", "Choose a graph file.");
+            string path = EditorUtility.SaveFilePanelInProject("Create Shader Graph",
+                fullscreen ? "New Fullscreen Shader" : "New Shader", "whimshader", "Choose a graph file.");
             if (string.IsNullOrEmpty(path)) return;
-            var graph = WhimShaderURP.CreateGraph();
+            var graph = fullscreen ? WhimFullscreen.Create() : WhimShaderURP.CreateGraph();
             try { WriteAtomic(path, MultiJson.Serialize(graph)); }
             finally { DestroyImmediate(graph.owner); }
             AssetDatabase.ImportAsset(path);

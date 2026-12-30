@@ -28,9 +28,10 @@ namespace DCFApixels.WhimShader
             Resources.FindObjectsOfTypeAll<WhimShaderWindow>().Where(w => w.Graph != null).Select(w => new JObject {
                 ["path"] = w.AuthoringPath, ["revision"] = Revision(w.Graph), ["unsaved"] = w.hasUnsavedChanges || w.Graph.owner.isDirty })) });
         public static string Inspect(string path, bool details = false) => Execute(new JObject { ["op"] = "inspect", ["path"] = path, ["details"] = details }.ToString(Formatting.None));
-        public static string Catalog(string query = null, string node = null, int limit = 25) => Safe(() =>
+        public static string Catalog(string query = null, string node = null, int limit = 25) => Catalog(query, node, limit, false);
+        public static string Catalog(string query, string node, int limit, bool fullscreen) => Safe(() =>
         {
-            using var session = new Session(null, true);
+            using var session = new Session(null, true, fullscreen);
             using var catalog = new CatalogScope(session.graph);
             if (!string.IsNullOrEmpty(node)) return Describe(catalog.Find(node).node);
             var matches = catalog.entries.Where(e => string.IsNullOrWhiteSpace(query) ||
@@ -100,13 +101,13 @@ namespace DCFApixels.WhimShader
             internal readonly string path;
             internal readonly WhimShaderDocument document = new();
             readonly bool owns;
-            internal Session(string path, bool create)
+            internal Session(string path, bool create, bool fullscreen = false)
             {
                 this.path = path;
                 if (create)
                 {
-                    graph = WhimShaderURP.CreateGraph(); owns = true;
-                    foreach (var n in graph.GetNodes<UnityPBRNode>().ToArray()) graph.RemoveNode(n);
+                    graph = fullscreen ? WhimFullscreen.Create(withSource: false) : WhimShaderURP.CreateGraph(withPbr: false);
+                    owns = true;
                     return;
                 }
                 window = Resources.FindObjectsOfTypeAll<WhimShaderWindow>().SingleOrDefault(w => string.Equals(w.AuthoringPath, path, StringComparison.OrdinalIgnoreCase));
@@ -142,7 +143,7 @@ namespace DCFApixels.WhimShader
                 return PreviewCore((string)request["path"], (string)request["node"], (string)request["output"],
                     (int?)request["size"] ?? 256, (string)request["mode"], (string)request["channel"], (float?)request["time"] ?? 0);
             }
-            Keys(request, "op", "path", "expectedRevision", "nodes", "parameters", "interpolators", "edges", "fragment", "vertex", "remove", "disconnect", "layout", "save", "dryRun", "shaderSettings", "ids", "details");
+            Keys(request, "op", "path", "target", "expectedRevision", "nodes", "parameters", "interpolators", "edges", "fragment", "vertex", "remove", "disconnect", "layout", "save", "dryRun", "shaderSettings", "ids", "details");
             string op = (string)request["op"] ?? "inspect", path = AssetPath((string)request["path"]);
             Require(new[] { "inspect", "create", "patch", "arrange" }.Contains(op), "op must be inspect, create, patch, arrange or preview.");
             if (op == "arrange") Require(!new[] { "nodes", "edges", "parameters", "interpolators", "remove", "disconnect", "vertex", "fragment", "shaderSettings" }.Any(k => request[k] != null), "arrange only changes positions; use patch for graph edits.");
@@ -154,7 +155,9 @@ namespace DCFApixels.WhimShader
                 Require(!File.Exists(path) && !File.Exists(path + ".meta"), "Create never overwrites an asset.", "already_exists");
                 Require(AssetDatabase.IsValidFolder(Path.GetDirectoryName(path).Replace('\\', '/')), "Destination folder must already exist.");
             }
-            using var session = new Session(path, create);
+            bool fullscreen = string.Equals((string)request["target"], "Fullscreen", StringComparison.OrdinalIgnoreCase);
+            Require(request["target"] == null || create && fullscreen, "Only create supports target: Fullscreen.");
+            using var session = new Session(path, create, fullscreen);
             if (op == "inspect") return Snapshot(session.graph, path, (bool?)request["details"] ?? false, request["ids"] as JArray);
             string revision = Revision(session.graph);
             if (!create) Require((string)request["expectedRevision"] == revision, "Graph changed or expectedRevision is missing. Inspect it again before editing.", "revision_conflict");
@@ -296,7 +299,7 @@ namespace DCFApixels.WhimShader
             if (request["parameters"] is JObject parameters) Parameters(graph, parameters);
             if (request["interpolators"] is JObject declarations)
             {
-                Require(!graph.isSubGraph, "Interpolators require a Vertex stack.");
+                Require(!graph.isSubGraph && !WhimFullscreen.Is(graph), "Interpolators require a Vertex stack.");
                 foreach (var item in declarations.Properties())
                 {
                     Require(item.Value is JObject && item.Name.Length != 0 &&
@@ -440,10 +443,13 @@ namespace DCFApixels.WhimShader
         static MaterialSlot Output(GraphData graph, string stage, string name)
         {
             Require(!graph.isSubGraph, "Sub Graph outputs are addressed through their output node.");
+            bool fullscreen = WhimFullscreen.Is(graph);
+            Require(!fullscreen || stage != "vertex", "Fullscreen has no vertex outputs.");
+            if (fullscreen && Normalize(name) == Normalize("Color")) name = "BaseColor";
             var context = stage == "vertex" ? graph.vertexContext : graph.fragmentContext;
             var block = context.blocks.Select(b => b.value).FirstOrDefault(b => b.isCustomBlock && b.customName == name) ??
                 context.blocks.Select(b => b.value).FirstOrDefault(b => Normalize(b.descriptor.displayName) == Normalize(name) || Normalize(b.descriptor.name) == Normalize(name));
-            if (block == null)
+            if (block == null && !fullscreen)
             {
                 var descriptor = WhimSurfaceSubTarget.SupportedBlocks.FirstOrDefault(d =>
                     d.shaderStage == context.shaderStage &&

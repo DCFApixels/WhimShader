@@ -349,6 +349,14 @@ namespace DCFApixels.WhimShader
         {
             if (name is "mul" or "determinant" or "transpose") return MatrixCall(at, name, args);
             if (args.Any(a => a.type.kind != Kind.Number)) throw Error(at, $"Expected numeric arguments for '{name}'.");
+            if (name is "WhimBlitLinearLOD" or "WhimBlitPointLOD" && args.Length == 2 &&
+                args[1].op == "literal" && args[1].number == 0)
+                return Call(at, name.Substring(0, name.Length - 3), new[] { args[0] });
+            if (name is "WhimBlitLinear" or "WhimBlitPoint")
+            {
+                if (args.Length != 1 || args[0].type.width != 2) throw Error(at, "Blit Source needs float2 UV.");
+                return new Value(new Shape(4, Precision.Single), "blit", args, mask: name);
+            }
             if (branchDepth > 0 && name is ("ddx" or "ddy" or "fwidth" or "sqrt" or "rsqrt" or "log" or "log2" or "log10" or
                 "rcp" or "normalize" or "pow" or "fmod" or "asin" or "acos" or "atan2" or "smoothstep"))
                 throw Error(at, $"Branch would evaluate '{name}' on both paths.");

@@ -12,7 +12,9 @@ namespace DCFApixels.WhimShader
         [CliCommand("whimshader_catalog", "Find nodes with query, or describe one exact node's ports/defaults/settings with node. Compact, bounded results.", MainThreadRequired = true)]
         public static JObject Catalog([CliArg("query", "Name/category substring")] string query = null,
             [CliArg("node", "Exact catalog path or unambiguous node name; returns its schema")] string node = null,
-            [CliArg("limit", "Maximum search results, 1..100")] int limit = 25) => JObject.Parse(WhimShaderApi.Catalog(query, node, limit));
+            [CliArg("limit", "Maximum search results, 1..100")] int limit = 25,
+            [CliArg("fullscreen", "Use the URP Fullscreen node catalog")] bool fullscreen = false) =>
+            JObject.Parse(WhimShaderApi.Catalog(query, node, limit, fullscreen));
 
         [CliCommand("whimshader_inspect", "Read graph nodes, connections, parameters and revision. Uses unsaved state when open.", MainThreadRequired = true)]
         public static JObject Inspect([CliArg("path", "Assets/... .whimshader or .shadersubgraph", Required = true)] string path,

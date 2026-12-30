@@ -16,6 +16,7 @@ namespace DCFApixels.WhimShader
 
         internal static void Prepare(GraphData graph)
         {
+            WhimFullscreen.Prepare(graph);
             WhimGeometryStack.Migrate(graph);
             WhimVertexToFragmentNode.Migrate(graph);
             WhimShaderNodePresentationMetadata.Prepare(graph);

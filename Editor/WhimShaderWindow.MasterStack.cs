@@ -118,6 +118,12 @@ namespace DCFApixels.WhimShader
                 var header = label?.parent;
                 if (header == null) continue;
                 bool vertex = stack.contextData.shaderStage == ShaderStage.Vertex;
+                bool fullscreen = WhimFullscreen.Is(Graph);
+                if (vertex && fullscreen)
+                {
+                    stack.style.display = DisplayStyle.None;
+                    continue;
+                }
                 var blocks = stack.Query<MaterialNodeView>().ToList();
                 var source = vertex ? blocks.FirstOrDefault(v => v.node is BlockNode b &&
                     b.descriptor == WhimSurfaceBlocks.Geometry) : null;
@@ -135,7 +141,12 @@ namespace DCFApixels.WhimShader
                     source.mainContainer.Add(OutputHeader());
                     source.inputContainer.style.display = geometryFolded ? DisplayStyle.None : DisplayStyle.Flex;
                 }
-                else header.Add(OutputHeader());
+                else
+                {
+                    var row = OutputHeader();
+                    if (fullscreen) row.Q<Button>("add-whim-output")?.RemoveFromHierarchy();
+                    header.Add(row);
+                }
                 foreach (var view in blocks)
                     if (view != source)
                         view.style.display = (vertex ? vertexFolded : fragmentFolded) ? DisplayStyle.None : DisplayStyle.Flex;

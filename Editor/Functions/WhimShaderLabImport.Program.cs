@@ -61,7 +61,9 @@ namespace DCFApixels.WhimShader
                 else throw new FormatException($"Unsupported #pragma {pragma}. Resolve shader variants before import.");
             }
             if (vertex == null || fragment == null) throw new FormatException("Both #pragma vertex and #pragma fragment are required.");
-            if (Uses(code, "UniversalFragmentPBR") || Uses(code, "GetMainLight"))
+            if (report.fullscreen && vertex != "Vert")
+                throw new FormatException("Fullscreen import expects Blit.hlsl's Vert entry.");
+            if (!report.fullscreen && (Uses(code, "UniversalFragmentPBR") || Uses(code, "GetMainLight")))
             {
                 var variants = new WhimLightingVariants { imported = true, enabled = lighting.OrderBy(s => s).ToArray() };
                 if (current.custom == null) WhimCustomPass.Target(graph).lightingVariants = variants;
@@ -84,6 +86,7 @@ namespace DCFApixels.WhimShader
                 if (c is ')' or '}' or ']') depth--;
                 if (depth < 0 || depth > 48) throw new FormatException("Invalid or excessive HLSL nesting.");
             }
+            constants.Clear();
             var declarations = ShaderParser.ParseTopLevelDeclarations(code,
                 new H.HLSLParserConfig { PreProcessorMode = PreProcessorMode.DoNothing }, out var errors, out _);
             if (errors.Count != 0) throw new FormatException("HLSL parsing failed. " + errors[0].Text);
@@ -95,6 +98,7 @@ namespace DCFApixels.WhimShader
                     case H.StructDefinitionNode s: structs.Add(s.StructType.Name.GetName(), s.StructType); break;
                     case H.FunctionDefinitionNode: break;
                     case H.VariableDeclarationStatementNode globals:
+                        if (ReadConstant(globals)) break;
                         foreach (var d in globals.Declarators)
                         {
                             string uniform = d.Name.Identifier;
@@ -107,13 +111,15 @@ namespace DCFApixels.WhimShader
             }
             H.FunctionDefinitionNode Find(string name) => functions.SingleOrDefault(f => f.Name.GetName() == name)
                 ?? throw new FormatException("Entry function not found: " + name);
-            var vert = Find(vertex);
+            var vert = report.fullscreen ? null : Find(vertex);
+            if (report.fullscreen && functions.Any(f => f.Name.GetName() == vertex))
+                throw new FormatException("Custom vertex transformations require manual fullscreen conversion.");
             var frag = Find(fragment);
             var helpers = functions.Where(f => f != vert && f != frag).ToArray();
             if (helpers.Any(h => Uses(Text(h.Body), "UniversalFragmentPBR")))
                 throw new FormatException("Move UniversalFragmentPBR to the fragment entry to expose its surface inputs.");
             var shared = string.Join("\n", declarations.Where(d => d is not H.FunctionDefinitionNode || d != vert && d != frag).Select(Text));
-            BindVariantStage("V" + Text(vert) + shared, () => Vertex(vert, helpers));
+            if (vert != null) BindVariantStage("V" + Text(vert) + shared, () => Vertex(vert, helpers));
             BindVariantStage("F" + Text(frag) + shared + string.Join(",", lightingFlags.OrderBy(s => s)), () => Fragment(frag, helpers));
         }
 
@@ -276,6 +282,13 @@ namespace DCFApixels.WhimShader
         string FragmentBody(H.FunctionDefinitionNode f, Stage stage)
         {
             string color = Text(Result(f).Expression);
+            string type = Text(f.ReturnType);
+            string EmitReturn(string expression)
+            {
+                string rgba = Width(type) == 3 ? "float4(WSI_Result, 1.0)" : "WSI_Result";
+                return type + " WSI_Result = " + expression + ";\nWSI_RGBA = " + rgba + ";";
+            }
+            int guards = 0;
             var body = new List<string>();
             var tests = new List<string>();
             string threshold = null;
@@ -283,6 +296,13 @@ namespace DCFApixels.WhimShader
             {
                 H.ExpressionNode value, cutoff;
                 string reject;
+                if (statement is H.IfStatementNode { ElseClause: null } guard &&
+                    SingleReturn(guard.Body) is { Expression: { } early })
+                {
+                    if (++guards > 8) throw new FormatException("Too many early color returns.");
+                    body.Add("if (" + Text(guard.Condition) + ") {\n" + EmitReturn(Text(early)) + "\n} else {");
+                    continue;
+                }
                 if (statement is H.ExpressionStatementNode { Expression: H.FunctionCallExpressionNode call } &&
                     call.Name.GetName() == "clip" && call.Arguments.Count == 1)
                 {
@@ -317,8 +337,14 @@ namespace DCFApixels.WhimShader
             }
             // The Shader Graph port is single precision. Preserve the entry's
             // return conversion before subsequent alpha and color operations.
-            body.Add(Text(f.ReturnType) + " WSI_Result = " + color + ";");
-            body.Add("WSI_RGBA = WSI_Result;");
+            body.Add(EmitReturn(color));
+            if (guards > 0)
+            {
+                if (tests.Count > 0 || threshold != null)
+                    throw new FormatException("Combining early returns and clipping requires manual conversion.");
+                body.Add(new string('}', guards));
+                report.converted.Add("Early color returns → guarded fragment branches");
+            }
             if (tests.Count != 0)
             {
                 // Keep the original alpha for blending. The native alpha test
@@ -328,6 +354,7 @@ namespace DCFApixels.WhimShader
             }
             if (threshold != null)
             {
+                if (report.fullscreen) throw new FormatException("Fullscreen clipping requires manual conversion.");
                 graph.activeTargets.OfType<UniversalTarget>().Single().alphaClip = true;
                 WhimSurfaceSubTarget.SyncOutputs(graph);
                 body.Add("WSI_Threshold = " + threshold + ";");
@@ -342,19 +369,25 @@ namespace DCFApixels.WhimShader
             if (f.Semantic == null || !Regex.IsMatch(f.Semantic.Name.Identifier, @"^(SV_Target|COLOR)0?$", RegexOptions.IgnoreCase))
                 throw new FormatException("Expected one fragment color output (SV_Target).");
             int width = Width(Text(f.ReturnType));
-            if (width != 4) throw new FormatException("Return float4 or half4 color from the fragment entry.");
+            if (width is not (3 or 4)) throw new FormatException("Return a three- or four-component fragment color.");
+            if (width == 3) report.review.Add("Three-component fragment colors are imported with Alpha = 1.");
             if (Uses(Text(f.Body), "UniversalFragmentPBR"))
             {
+                if (report.fullscreen) throw new FormatException("PBR shading requires a surface target.");
                 LitFragment(f, helpers);
                 return;
             }
             var stage = new Stage(current.Title + "Fragment · " + f.Name.GetName());
             var split = new SplitNode();
             graph.AddNode(split);
-            stage.Output("WSI_RGBA", 4, Block(WhimSurfaceBlocks.Color), split);
+            stage.Output("WSI_RGBA", 4, Block(report.fullscreen ? BlockFields.SurfaceDescription.BaseColor : WhimSurfaceBlocks.Color), split);
             stage.body = FragmentBody(f, stage);
-            BindMainLight(stage);
-            BindInputs(stage, f, false);
+            if (report.fullscreen) BindBlitInputs(stage, f);
+            else
+            {
+                BindMainLight(stage);
+                BindInputs(stage, f, false);
+            }
             current.outputs.Add(Block(BlockFields.SurfaceDescription.Alpha), split.GetSlotReference(4));
             Emit(stage, helpers);
         }

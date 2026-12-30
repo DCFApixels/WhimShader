@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Create URP **Fullscreen Shader Graphs** with a Fragment stack, **Blit Source**, **Blit UV**, fullscreen render settings and an image input for preview.
+- Import URP Fullscreen Shader Graphs and single-pass ShaderLab blits. Compare original and converted fullscreen effects on a shared image. ShaderLab conversion also handles global numeric constants, simple early color returns and RGB fragment outputs.
+
 - **Assets → Convert to WhimShader** now imports Unity Shader Graph assets and materials with a single URP Lit or Unlit target. Lit inputs feed **Unity PBR**. Unlit Base Color feeds **Fragment Color** directly. Review **Original / Converted / Difference** before saving a new graph.
 - The import report lists isolated nodes skipped because the source target disallows them. Import stops if any such node has a connection.
 

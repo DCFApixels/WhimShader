@@ -160,6 +160,12 @@ namespace DCFApixels.WhimShader
                 case "sample":
                     result = Sample(value);
                     break;
+                case "blit":
+                    var blit = Add(new WhimBlitSourceNode { filter = value.mask == "WhimBlitPoint" ?
+                        WhimBlitSourceNode.Filter.Point : WhimBlitSourceNode.Filter.Linear }, type.precision);
+                    Connect(Resolve(value.args[0]), blit.FindInputSlot<MaterialSlot>(WhimBlitSourceNode.UV));
+                    result = blit.FindOutputSlot<MaterialSlot>(WhimBlitSourceNode.RGBA);
+                    break;
                 case "matrix":
                 case "combine":
                 case "vector":

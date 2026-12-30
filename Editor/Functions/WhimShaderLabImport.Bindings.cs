@@ -170,8 +170,10 @@ namespace DCFApixels.WhimShader
             if (Uses(stage.body, offset)) stage.Input(offset, "Float2", source.node.GetSlotReference(2));
         }
 
-        void BindGlobals(Stage stage)
+        void BindGlobals(Stage stage, bool helper = false)
         {
+            BindConstants(stage, helper);
+            if (report.fullscreen) BindBlitSamples(stage);
             if (report.mode == ImportMode.BakeVariant)
                 foreach (var pair in stateValues)
                     stage.body = ReplaceName(stage.body, pair.Key, "(" + pair.Value + ".0)");
@@ -245,7 +247,7 @@ namespace DCFApixels.WhimShader
             foreach (var helper in helpers.Where(f => reachable.Contains(f.Name.GetName())))
             {
                 stage.body = Text(helper);
-                BindGlobals(stage);
+                BindGlobals(stage, helper: true);
                 if (Regex.IsMatch(stage.body, @"\b(clip|discard)\b"))
                     throw new FormatException("Move helper clipping to the fragment entry.");
                 definitions.Add((helper.Name.GetName(), stage.body));

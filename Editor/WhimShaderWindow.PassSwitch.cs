@@ -88,7 +88,7 @@ namespace DCFApixels.WhimShader
                 return true;
             }
 
-            if (!CanInsertPassSwitch(input)) return false;
+            if (WhimFullscreen.Is(Graph) || !CanInsertPassSwitch(input)) return false;
             var anchor = editor.graphView.contentViewContainer.WorldToLocal(port.worldBound.center);
             InsertPassActions(menu, flag =>
             {

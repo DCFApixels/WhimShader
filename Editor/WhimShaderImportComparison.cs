@@ -17,9 +17,10 @@ namespace DCFApixels.WhimShader
         internal readonly Texture2D[] images = new Texture2D[3];
         internal int covered, convertedQueue;
         internal float mean, peak, alpha;
+        bool fullscreen;
         internal string Summary => covered == 0 ? "No visible pixels. Check the forward pass and material." :
             $"RGB mean absolute error {mean:G4}   ·   RGB max {peak:G4}   ·   Alpha max {alpha:G4}\n" +
-            $"Forward sphere, {covered:N0} visible pixels. Difference shows absolute RGB ×{Gain}.";
+            $"{(fullscreen ? "Fullscreen" : "Forward sphere")}, {covered:N0} visible pixels. Difference shows absolute RGB ×{Gain}.";
 
         internal static WhimShaderImportComparison Render(WhimShaderLabImport.Report report, Shader source,
             Material material = null, Action checkpoint = null, Mesh mesh = null)
@@ -65,11 +66,14 @@ namespace DCFApixels.WhimShader
                 target = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
                 readback = new Texture2D(Size, Size, TextureFormat.RGBAHalf, false, true) { hideFlags = HideFlags.HideAndDontSave };
                 using var renderer = new WhimPreviewRenderer();
+                using var screen = report.fullscreen ? new WhimFullscreenPreview() : null;
+                result.fullscreen = report.fullscreen;
                 var properties = new MaterialPropertyBlock();
                 Color[] Draw(Material m, string title)
                 {
                     checkpoint?.Invoke();
-                    renderer.RenderMaterial(m, properties, WhimShaderPreviewMode.ThreeD, target, useSRP: true, mesh: mesh);
+                    if (screen != null) screen.Draw(m, properties, target);
+                    else renderer.RenderMaterial(m, properties, WhimShaderPreviewMode.ThreeD, target, useSRP: true, mesh: mesh);
                     Check(m.shader, title);
                     RenderTexture.active = target;
                     readback.ReadPixels(new Rect(0, 0, Size, Size), 0, 0, false);

@@ -45,10 +45,10 @@ namespace DCFApixels.WhimShader
                 this.read = read ?? ReadInclude;
             }
 
-            static bool PipelineHeader(string name) => name == "UnityCG.cginc" ||
+            bool PipelineHeader(string name) => name == "UnityCG.cginc" || (report.fullscreen && name == BlitHeader) ||
                 Regex.IsMatch(name, @"^Packages/com\.unity\.render-pipelines\.universal/ShaderLibrary/(Core|Lighting|SurfaceData|Input|RealtimeLights)\.hlsl$");
 
-            static string Resolve(string from, string name)
+            string Resolve(string from, string name)
             {
                 if (PipelineHeader(name))
                     return name;

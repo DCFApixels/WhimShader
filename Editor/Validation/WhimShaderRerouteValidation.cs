@@ -19,9 +19,9 @@ namespace DCFApixels.WhimShader
             CheckGraphView(monitor, "Reroute", host => host.CheckRerouteView(monitor));
 
         static async Task<object> CheckGraphView(string monitor, string name,
-            System.Func<WhimShaderWindow, Task<object>> check)
+            System.Func<WhimShaderWindow, Task<object>> check, int timeoutSeconds = 30)
         {
-            using var guard = new ValidationMemoryGuard(monitor, 30) { SuspendDraws = true };
+            using var guard = new ValidationMemoryGuard(monitor, timeoutSeconds) { SuspendDraws = true };
             var host = CreateInstance<WhimShaderWindow>();
             try
             {

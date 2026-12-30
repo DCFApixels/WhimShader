@@ -60,6 +60,8 @@ namespace DCFApixels.WhimShader
         {
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             var target = graph.activeTargets.OfType<UniversalTarget>().FirstOrDefault();
+            if (target?.activeSubTarget is UniversalFullscreenSubTarget fullscreen)
+                return WhimFullscreen.Settings(graph, fullscreen, changed, Undo);
             if (target?.activeSubTarget is not WhimSurfaceSubTarget subTarget)
                 return new HelpBox("This graph does not use the Whim Surface target.", HelpBoxMessageType.Info);
             bool wasClipping = target.alphaClip;

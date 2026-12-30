@@ -41,9 +41,20 @@ namespace DCFApixels.WhimShader
                 report.converted.Add("Custom Function nodes · original HLSL and file references");
             }
             var targets = graph.activeTargets.ToArray();
+            if (targets.Length == 1 && WhimFullscreen.Target(graph) is { } fullscreen)
+            {
+                if (fullscreen.fullscreenData.fullscreenMode != UnityEditor.Rendering.Fullscreen.ShaderGraph.FullscreenMode.FullScreen)
+                    throw new FormatException("Custom Render Texture graphs are not fullscreen passes.");
+                report.shader += " · URP Fullscreen";
+                report.fullscreen = true;
+                report.converted.Add("Fullscreen · native nodes, inputs, blend, depth and stencil settings");
+                WhimFullscreen.Sync(graph);
+                Finish(checkpoint);
+                return;
+            }
             if (targets.Length != 1 || targets[0] is not UniversalTarget target ||
                 target.activeSubTarget is not (UniversalLitSubTarget or UniversalUnlitSubTarget))
-                throw new FormatException("Select a Shader Graph with a single URP Lit or Unlit target.");
+                throw new FormatException("Select a Shader Graph with a single URP Lit, Unlit or Fullscreen target.");
             if (target.activeSubTarget is UniversalUnlitSubTarget unlit && !unlit.writesColor)
                 throw new FormatException("An Unlit graph with color writes disabled requires a custom pass.");
             // Shader Graph ignores errors on unused nodes when building its asset.

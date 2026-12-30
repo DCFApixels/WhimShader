@@ -194,6 +194,7 @@ namespace DCFApixels.WhimShader
                 Id(slot.node) + "." + slot.node.FindSlot<MaterialSlot>(slot.slotId).RawDisplayName();
             var result = new JObject { ["path"] = path, ["revision"] = Revision(graph), ["nodes"] = nodes,
                 ["edges"] = new JArray(graph.edges.Where(e => selected == null || selected.Contains(e.outputSlot.node.objectId) || selected.Contains(e.inputSlot.node.objectId)).Select(e => new JArray(EndpointName(e.outputSlot), EndpointName(e.inputSlot)))) };
+            if (WhimFullscreen.Is(graph)) result["target"] = "Fullscreen";
             var interpolators = new JObject();
             foreach (var block in graph.GetNodes<BlockNode>().Where(b => b.isCustomBlock))
                 interpolators[block.customName] = new JObject { ["width"] = (int)block.customWidth,
@@ -302,6 +303,17 @@ namespace DCFApixels.WhimShader
         }
         static void Settings(GraphData graph, JObject settings)
         {
+            if (WhimFullscreen.Target(graph) is { } fullscreen)
+            {
+                Keys(settings, "blend", "depthWrite", "depthTest", "materialOverride");
+                var data = fullscreen.fullscreenData;
+                if (settings["blend"] != null) data.blendMode = EnumValue<UnityEditor.Rendering.Fullscreen.ShaderGraph.FullscreenBlendMode>(settings["blend"]);
+                if (settings["depthWrite"] != null) data.depthWrite = (bool)settings["depthWrite"];
+                if (settings["depthTest"] != null) data.depthTestMode = EnumValue<UnityEngine.Rendering.CompareFunction>(settings["depthTest"]);
+                if (settings["materialOverride"] != null) data.allowMaterialOverride = (bool)settings["materialOverride"];
+                WhimFullscreen.Sync(graph);
+                return;
+            }
             Keys(settings, "surface", "blend", "alphaClip", "castShadows", "receiveShadows", "materialOverride");
             var target = graph.activeTargets.OfType<UniversalTarget>().Single();
             bool wasClipping = target.alphaClip;

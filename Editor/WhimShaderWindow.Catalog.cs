@@ -84,11 +84,14 @@ namespace DCFApixels.WhimShader
         {
             if (provider.target is ContextView stack)
             {
+                if (WhimFullscreen.Is(graph)) yield break;
                 foreach (var entry in AvailableOutputs(stack.contextData)) yield return entry;
                 yield break;
             }
+            bool fullscreen = WhimFullscreen.Is(graph);
             foreach (var entry in provider.currentNodeEntries)
             {
+                if (fullscreen && entry.node is (WhimGeometryNode or WhimShaderPassSwitchNode or CustomInterpolatorNode)) continue;
                 if (entry.node.GetType() == typeof(CustomFunctionNode)) continue;
                 // A connected search exposes one typed shortcut instead of a duplicate leaf in Utility.
                 if (entry.node is WhimShaderRerouteNode && provider.connectedPort != null) continue;

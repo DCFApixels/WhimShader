@@ -43,6 +43,19 @@ Connections use `"alias.Port"`; `"alias"` suffices for a single-output node. Inp
 
 Alternatively: `"edges":[["uv.Out","noise.UV"],["colored.Out","fragment.Color"]]`. `vertex.Position`, `vertex.Normal`, `vertex.Tangent` and fragment blocks address output contexts. Assigning a supported optional output creates it on demand. Inspection uses the same endpoint names.
 
+## Fullscreen
+
+Use `whimshader_catalog --fullscreen true --query blit` to discover fullscreen nodes. Set `"target":"Fullscreen"` when creating a graph. Connect `fragment.Color` (Base Color) and `fragment.Alpha`. There is no Vertex stack or custom interpolator. Supported shader settings include `blend`, `depthWrite`, `depthTest` and `materialOverride`.
+
+```json
+{
+  "op": "create", "target": "Fullscreen", "path": "Assets/ScreenEffect.whimshader",
+  "nodes": {"source": "Blit Source"},
+  "fragment": {"Color": "source.RGBA", "Alpha": "source.A"},
+  "dryRun": true
+}
+```
+
 ## Geometry programs
 
 The Geometry port type accepts connections only. Use the following structure to generate a ribbon per mesh triangle. The two UV components visualize width and height in the fragment output.

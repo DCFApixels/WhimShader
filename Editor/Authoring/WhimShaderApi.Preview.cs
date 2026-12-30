@@ -60,6 +60,8 @@ namespace DCFApixels.WhimShader
                 }
                 var generated = WhimShaderRerouteNode.Generate(graph, root, GenerationMode.Preview, "Hidden/WhimShader/AgentPreview/" + root.objectId, humanReadable: true);
                 string source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, slot.id);
+                using var fullscreen = WhimFullscreen.Is(graph) ? new WhimFullscreenPreview() : null;
+                if (fullscreen != null) source = WhimFullscreenPreview.BindNativeBuffer(source);
                 ShaderUtil.allowAsyncCompilation = false;
                 shader = ShaderUtil.CreateShaderAsset(source, false); shader.hideFlags = HideFlags.HideAndDontSave;
                 material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
@@ -73,6 +75,7 @@ namespace DCFApixels.WhimShader
                 display = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
                 raw.wrapMode = display.wrapMode = TextureWrapMode.Clamp;
                 raw.filterMode = display.filterMode = FilterMode.Bilinear;
+                fullscreen?.Bind(properties.Block);
                 renderer.RenderMaterial(material, properties.Block, settings.mode, raw, false, mesh: graph.previewData.serializedMesh.mesh);
                 renderer.Render(raw, display, settings.mode, settings.EffectiveMask, settings.heightChannel,
                     settings.heightScale, settings.heightTexture, settings.highlightOutOfRange, encodeGamma: false,

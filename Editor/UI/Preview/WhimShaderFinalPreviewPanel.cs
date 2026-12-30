@@ -83,7 +83,7 @@ namespace DCFApixels.WhimShader
         WhimShaderNodePreviewSettings state;
 
         internal WhimShaderFinalPreviewPanel(ShaderGraphWorkspaceLayout workspace, bool subGraph,
-            Action<WhimShaderNodePreviewSettings> changed, Action savePlacement)
+            Action<WhimShaderNodePreviewSettings> changed, Action savePlacement, Action<Texture2D> sourceChanged = null)
             : base(workspace.preview, new Vector2(200, 100))
         {
             this.workspace = workspace;
@@ -137,6 +137,15 @@ namespace DCFApixels.WhimShader
                 meshSettings.Add(stage);
             }
             content.Add(meshSettings);
+            if (sourceChanged != null)
+            {
+                meshModeButton.style.display = DisplayStyle.None;
+                var source = new ObjectField("Blit Source") { name = "fullscreen-source", objectType = typeof(Texture2D),
+                    allowSceneObjects = false, tooltip = "Preview input only. Clear to use the test pattern." };
+                source.AddToClassList(BaseField<UnityEngine.Object>.alignedFieldUssClassName);
+                source.RegisterValueChangedCallback(evt => sourceChanged(evt.newValue as Texture2D));
+                content.Add(source);
+            }
             Surface = new VisualElement { name = "layer-preview-surface" };
             Surface.AddToClassList("whimshader-output-preview-surface");
             Image = new Image { name = "final-preview-image", scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };

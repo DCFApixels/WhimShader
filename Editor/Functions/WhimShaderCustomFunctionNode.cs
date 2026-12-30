@@ -115,6 +115,8 @@ namespace DCFApixels.WhimShader
 
         public new void GenerateNodeFunction(FunctionRegistry registry, GenerationMode generationMode)
         {
+            if (WhimBlitSourceNode.UsesBlit(functionBody) || WhimBlitSourceNode.UsesBlit(appliedSource))
+                WhimBlitSourceNode.Register(registry, generationMode);
             if (!string.IsNullOrEmpty(appliedInclude))
                 registry.RequiresIncludePath(AssetDatabase.GUIDToAssetPath(appliedInclude), shouldIncludeWithPragmas: includePragmas);
             if (!string.IsNullOrEmpty(appliedSource))

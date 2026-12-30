@@ -28,6 +28,7 @@ namespace DCFApixels.WhimShader
         readonly WhimShaderDiagnostics diagnostics;
         internal Action SourceInvalidated;
         readonly GraphData graph;
+        readonly WhimFullscreenPreview fullscreen;
         readonly GraphEditorView editor;
         readonly WhimShaderNodePresentation presentation;
         readonly WhimShaderFinalPreviewPanel finalPanel;
@@ -138,7 +139,15 @@ namespace DCFApixels.WhimShader
             sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(WhimShaderWindow.PackagePath + "/Editor/UI/Preview/WhimShaderPreview.uss");
             addedSheet = sheet != null && !viewport.styleSheets.Contains(sheet);
             if (addedSheet) viewport.styleSheets.Add(sheet);
-            finalPanel = new WhimShaderFinalPreviewPanel(layout, graph.isSubGraph, SetFinalSettings, savePlacement);
+            if (WhimFullscreen.Is(graph)) fullscreen = new WhimFullscreenPreview();
+            finalPanel = new WhimShaderFinalPreviewPanel(layout, graph.isSubGraph, SetFinalSettings, savePlacement,
+                fullscreen == null ? null : texture =>
+                {
+                    fullscreen.source = texture;
+                    final.Invalidate(false);
+                    foreach (var item in entries.Values) item.Invalidate(false);
+                    NextDelay = 0;
+                });
             final = new Entry(this, graph.outputNode, true, finalPanel.Surface, finalPanel.Image);
             finalPanel.PassChanged = SelectPreviewPass;
             finalPanel.HighlightChanged = () =>
@@ -571,6 +580,7 @@ namespace DCFApixels.WhimShader
             finalSlots.Clear();
             if (graph.isSubGraph && graph.outputNode != null) graph.outputNode.GetInputSlots(finalSlots);
             var state = WhimShaderNodePresentationMetadata.ReadFinal(graph);
+            if (fullscreen != null && state.mode == WhimShaderPreviewMode.ThreeD) state.mode = WhimShaderPreviewMode.Flat;
             bool hasSavedFinal = graph.GetNodes<WhimShaderNodePresentationMetadata>().Any(m =>
                 m.previews != null && m.previews.Any(e => e != null && e.nodeId == WhimShaderNodePresentationMetadata.FinalId));
             if (!hasSavedFinal && finalSlots.Count > 0) state.outputSlotId = finalSlots[0].id;
@@ -811,9 +821,17 @@ namespace DCFApixels.WhimShader
                     if (!RefreshProperties() || validationGuard?.Stopped == true) return;
                     properties.ApplyMaterialOnlyProperties(material);
                     using (WhimShaderPerformance.MeasureStage(graph, Stage.Raw))
-                        renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw,
-                            entry.isFinal && !graph.isSubGraph, entry.overlays, graph.previewData.serializedMesh.mesh,
-                            entry.isFinal && hasGeometryStage);
+                    {
+                        if (entry.isFinal && fullscreen != null)
+                            fullscreen.Draw(material, properties.Block, entry.raw, entry.compilePass);
+                        else
+                        {
+                            fullscreen?.Bind(properties.Block);
+                            renderer.RenderMaterial(material, properties.Block, entry.settings.mode, entry.raw,
+                                entry.isFinal && !graph.isSubGraph, entry.overlays, graph.previewData.serializedMesh.mesh,
+                                entry.isFinal && hasGeometryStage);
+                        }
+                    }
                     entry.DrewFrame(); RawRenderCount++;
                     entry.rawDirty = false; entry.heightDirty = entry.displayDirty = true;
                 }
@@ -896,6 +914,7 @@ namespace DCFApixels.WhimShader
                     generated = new Generator(graph, root, GenerationMode.Preview, name, humanReadable: adapt);
                 }
                 source = WhimShaderPreviewSource.Prepare(generated.generatedShader, root, adapt ? slot.id : null);
+                if (fullscreen != null) source = WhimFullscreenPreview.BindNativeBuffer(source);
                 if (entry.isFinal && root == null)
                 {
                     temporaryBlocks = generated.temporaryBlocks;
@@ -987,6 +1006,7 @@ namespace DCFApixels.WhimShader
             if (disposed) return;
             disposed = true;
             ClearPassMarks();
+            fullscreen?.Dispose();
             ClearPrograms();
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
             WhimShaderFunctionImports.SourceChanged -= QueueSourceChange;

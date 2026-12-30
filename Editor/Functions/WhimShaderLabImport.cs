@@ -23,7 +23,7 @@ namespace DCFApixels.WhimShader
         internal sealed class Report
         {
             internal string shader, json, error, generatedShader;
-            internal bool nativeGraph;
+            internal bool nativeGraph, fullscreen;
             internal int nodeCount, parameterCount, keywordCount;
             internal bool hasKeywordOptions, hasStateOptions, suggestBake;
             internal ImportMode mode;
@@ -98,15 +98,22 @@ namespace DCFApixels.WhimShader
             if (!string.IsNullOrEmpty(shader.CustomEditor)) report.review.Add("The shader's custom inspector is replaced by WhimShader.");
             if (!string.IsNullOrEmpty(shader.Fallback)) report.review.Add("Fallback " + shader.Fallback + " is omitted.");
 
-            graph = WhimShaderURP.CreateGraph(withPbr: false);
+            report.fullscreen = programs.Any(p => IsBlitProgram(p.pass.ProgramBlocks.Single().FullCode));
+            if (report.fullscreen && (programs.Count != 1 || sub.Passes.Count != 1))
+                throw new FormatException("Import one fullscreen blit pass at a time. Split mixed or multipass shaders first.");
+            graph = report.fullscreen ? WhimFullscreen.Create(withSource: false) : WhimShaderURP.CreateGraph(withPbr: false);
             foreach (var property in shader.Properties)
                 if (!declarations.TryAdd(property.Uniform, property))
                     throw new FormatException("Duplicate property " + property.Uniform);
             report.converted.Add((report.mode == ImportMode.PreserveKeywords ? "Preserve Keywords" : "Bake Variant") +
                 " · " + (material != null ? material.name : "shader defaults"));
             CollectKeywords(programs);
-            CollectStates(sub, programs);
-            Settings(sub.Commands.Concat(programs[0].pass.Commands));
+            if (report.fullscreen) FullscreenSettings(sub.Commands.Concat(programs[0].pass.Commands));
+            else
+            {
+                CollectStates(sub, programs);
+                Settings(sub.Commands.Concat(programs[0].pass.Commands));
+            }
             foreach (var property in shader.Properties)
                 if (!keywordControls.Contains(property.Uniform) &&
                     (report.mode == ImportMode.PreserveKeywords || !stateValues.ContainsKey(property.Uniform))) AddProperty(property);
@@ -158,7 +165,9 @@ namespace DCFApixels.WhimShader
                 "Hidden/WhimShader/ImportPreview", true).generatedShader;
             if (string.IsNullOrWhiteSpace(generated)) throw new FormatException("ShaderLab generation failed.");
             Validate();
-            report.review.Add("Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
+            report.review.Add(report.fullscreen
+                ? "Use a URP Full Screen Pass Renderer Feature with pass 0. Enable Fetch Color Buffer for Blit Source."
+                : "Whim Surface uses URP fog, exposure and alpha handling. Compare the result in your scene.");
             report.nodeCount = graph.GetNodes<AbstractMaterialNode>().Count(n =>
                 n is not BlockNode && WhimShaderArrangement.Visible(n));
             report.parameterCount = graph.properties.Count();
