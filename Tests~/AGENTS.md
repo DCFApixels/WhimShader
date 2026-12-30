@@ -1,5 +1,7 @@
 # WhimShader validation on the Windows / NVIDIA workstation
 
+Use `./Tests~/Invoke-GuardedCheck.ps1 -Check Panels -Verbose` for the workspace shortcut, tab and section folding, Shader Preview visibility, nested split sizing, anchors and workspace persistence. This opens an isolated test window with shader preview rendering suspended.
+
 For a requested lightweight Custom Function expansion check, use `./Tests~/Invoke-GuardedCheck.ps1 -Check Expansion -Verbose`. It uses the Graph memory limits, reads the bundled ShaderLab and HLSL files, and exercises small in-memory graphs without preview rendering or asset writes. It checks history through the native graph restore action without moving the user's Undo cursor.
 
 Use static checks first. The user reported two PC restarts during preview stress tests. Do not resume GPU or large-graph measurements without a new explicit request. Keep checks sequential and stop on the first out-of-memory error. Never automatically retry, increase the fixture size or chain multiple benchmarks after a failure.

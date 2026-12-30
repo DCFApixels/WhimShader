@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Press **Tab** on the graph canvas or choose **View → Hide Panels (Tab)** to temporarily hide and restore floating panels without changing the saved workspace.
+- Double-click a panel header to collapse it in place. Stacked sections fold into tab rows and side-by-side sections into vertical strips. Click a folded tab to restore its section. The workspace remembers folded sections, split proportions and edge anchors.
+- Shader Preview pauses rendering while hidden or collapsed. Double-click its header to collapse or expand it.
+
 - **Node Settings** shows node-specific controls first. **Preview**, **Advanced** and **Information** start collapsed and remember their state per node while the window is open. Choose the Pass Switch preview under **Preview → Pass** and edit precision and sampling options under **Advanced**.
 - The **⋮** shortcuts on height previews and the Geometry header open the relevant section in **Node Settings**. Right-click the **Source** port to access **Remove Geometry**.
 - **Convert to WhimShader** shows graph counts and renders **Original**, **Converted** and **Difference** on demand. Warnings and the full report start collapsed on success. Errors expand the report, with a **Bake Variant** shortcut when the variant limit is exceeded. Shaders without user keywords hide **Mode** and show **Keep State Bindings** when applicable.

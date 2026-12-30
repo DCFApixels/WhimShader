@@ -14,6 +14,7 @@ public static class WhimShaderChecks
     public static object CustomPasses(string monitor) => WhimShaderURPValidation.CustomPasses(monitor);
     public static Task<object> CustomPassUI(string monitor) => WhimShaderWindow.CheckCustomPassUI(monitor);
     public static Task<object> ShaderSettings(string monitor) => WhimShaderWindow.CheckShaderSettings(monitor);
+    public static Task<object> Panels(string monitor) => WhimShaderWindow.CheckPanels(monitor);
     public static Task<object> ImportUI(string monitor) => WhimShaderExpansionValidation.CheckImportUI(monitor);
     public static Task<object> BranchChoices(string monitor) => WhimShaderWindow.CheckBranchChoices(monitor);
     public static object Outline(string monitor) => WhimShaderURPValidation.Outline(monitor);

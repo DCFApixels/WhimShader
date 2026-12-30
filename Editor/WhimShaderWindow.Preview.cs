@@ -30,6 +30,7 @@ namespace DCFApixels.WhimShader
             previewService.CustomPassAdded = CustomPassAdded;
             previewService.OpenPreviewSettings = node => RevealNodeSettings(node, "node-preview-settings");
             previewService.validationGuard = validationGuard;
+            previewService.SetPanelsHidden(workspace?.TemporarilyHidden == true);
             previewService.SetEdgeConnectorListener(new CatalogEdgeListener(this));
         }
 

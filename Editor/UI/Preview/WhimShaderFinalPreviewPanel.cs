@@ -68,6 +68,11 @@ namespace DCFApixels.WhimShader
         readonly Label title;
         const string HighlightLabel = "Highlight Pass Branches";
         readonly ShaderGraphWorkspaceLayout workspace;
+        readonly UnityEditor.UIElements.Toolbar header;
+        float headerHeight = UnityEditor.EditorGUIUtility.singleLineHeight;
+        bool updating, shown = true;
+        internal bool Collapsed => workspace.collapsePreview;
+        internal bool CanDraw => shown && !Collapsed;
         ToolbarMenu passMenu;
         internal bool HighlightPassBranches => !workspace.hidePassBranches;
         internal Action HighlightChanged;
@@ -88,7 +93,7 @@ namespace DCFApixels.WhimShader
             AddToClassList("whimshader-final-preview");
             var content = new VisualElement { name = "layer-preview" };
             content.AddToClassList("whimshader-output-preview-footer");
-            var header = new UnityEditor.UIElements.Toolbar { name = "layer-preview-header" };
+            header = new UnityEditor.UIElements.Toolbar { name = "layer-preview-header" };
             title = new Label(subGraph ? "Sub Graph Preview" : "Shader Preview") { pickingMode = PickingMode.Ignore };
             header.Add(title);
             header.Add(new ToolbarSpacer { flex = true, pickingMode = PickingMode.Ignore });
@@ -144,10 +149,46 @@ namespace DCFApixels.WhimShader
             Surface.generateVisualContent += DrawCheckerboard;
             Surface.RegisterCallback<GeometryChangedEvent>(_ => Surface.MarkDirtyRepaint());
             content.Add(Surface); Add(content);
-            AddDragHandle(header, HeaderControls);
+            AddDragHandle(header, HeaderControls, click: count => { if (count == 2) ToggleCollapse(); });
+            header.AddManipulator(new ContextualMenuManipulator(e =>
+            {
+                e.menu.AppendAction(Collapsed ? "Expand" : "Collapse", _ => ToggleCollapse());
+                e.StopPropagation();
+            }));
+            header.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                if (e.newRect.height <= 0 || e.newRect.height == headerHeight) return;
+                headerHeight = e.newRect.height;
+                if (Collapsed) SetCompactSize(new Vector2(0, headerHeight));
+            });
             AddDragHandle(Surface);
             AddResizeHandles();
             PlacementChanged += savePlacement;
+            ApplyCollapse();
+        }
+
+        internal void SetShown(bool visible)
+        {
+            if (shown == visible) return;
+            shown = visible;
+            style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (shown) Place();
+            loading.SetUpdating(CanDraw && updating);
+        }
+
+        void ToggleCollapse()
+        {
+            workspace.collapsePreview = !Collapsed;
+            ApplyCollapse();
+            savePlacement?.Invoke();
+        }
+
+        internal void ApplyCollapse()
+        {
+            title.style.display = Collapsed || passMenu == null ? DisplayStyle.Flex : DisplayStyle.None;
+            HeaderControls.style.display = Surface.style.display = Collapsed ? DisplayStyle.None : DisplayStyle.Flex;
+            SetCompactSize(new Vector2(0, Collapsed ? headerHeight : 0));
+            loading.SetUpdating(CanDraw && updating);
             UpdateModeButtons();
         }
 
@@ -188,7 +229,7 @@ namespace DCFApixels.WhimShader
             }
             if (passMenu == null)
             {
-                title.style.display = DisplayStyle.None;
+                if (!Collapsed) title.style.display = DisplayStyle.None;
                 HeaderControls.style.flexShrink = 1;
                 passMenu = new ToolbarMenu { name = "preview-pass" };
                 HeaderControls.Insert(0, passMenu);
@@ -244,7 +285,7 @@ namespace DCFApixels.WhimShader
             heightSettingsButton.style.display = state.mode == WhimShaderPreviewMode.Height ? DisplayStyle.Flex : DisplayStyle.None;
             bool threeD = state.mode == WhimShaderPreviewMode.ThreeD;
             meshSettingsButton.style.display = threeD ? DisplayStyle.Flex : DisplayStyle.None;
-            meshSettings.style.display = threeD && showMeshSettings ? DisplayStyle.Flex : DisplayStyle.None;
+            meshSettings.style.display = !Collapsed && threeD && showMeshSettings ? DisplayStyle.Flex : DisplayStyle.None;
             channels.SetMask(state.EffectiveMask);
         }
         internal void SetState(WhimShaderNodePreviewSettings value, IEnumerable<MaterialSlot> slots)
@@ -262,7 +303,11 @@ namespace DCFApixels.WhimShader
             output.SetValueWithoutNotify(labels.Count == 0 ? string.Empty : labels[selected]);
             output.style.display = labels.Count > 1 ? DisplayStyle.Flex : DisplayStyle.None;
         }
-        internal void SetUpdating(bool pending) => loading.SetUpdating(pending);
+        internal void SetUpdating(bool pending)
+        {
+            updating = pending;
+            loading.SetUpdating(CanDraw && pending);
+        }
         internal void SetMessage(string text, string detail = null)
         {
             message.text = text; message.tooltip = detail;

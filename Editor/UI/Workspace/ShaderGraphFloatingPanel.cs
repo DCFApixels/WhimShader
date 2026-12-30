@@ -21,6 +21,7 @@ namespace DCFApixels.WhimShader
         internal const float SnapDistance = 16f;
         internal readonly ShaderGraphPanelPlacement Placement;
         private Vector2 minimum;
+        private Vector2 compact;
         private VisualElement viewport;
         internal Rect Bounds { get; private set; }
         internal event Action PlacementChanged;
@@ -66,21 +67,42 @@ namespace DCFApixels.WhimShader
 
         internal void AddDragHandle(VisualElement handle, VisualElement ignore = null,
             Func<Vector2, ShaderGraphFloatingPanel> detach = null, Action select = null,
-            Func<Vector2, Vector2, bool> tabDrag = null, Action<Vector2, bool> tabDrop = null)
-            => handle.AddManipulator(new PanelGesture(this, 0, ignore, detach, select, tabDrag, tabDrop));
+            Func<Vector2, Vector2, bool> tabDrag = null, Action<Vector2, bool> tabDrop = null, Action<int> click = null)
+            => handle.AddManipulator(new PanelGesture(this, 0, ignore, detach, select, tabDrag, tabDrop, click));
 
         private Vector2 Available => viewport?.contentRect.size ?? Vector2.zero;
         private void OnViewportGeometry(GeometryChangedEvent evt)
         { if (evt.newRect.size != evt.oldRect.size) Place(); }
         internal void SetMinimum(Vector2 value) { minimum = value; }
 
+        // The saved placement always describes the expanded window. The two pixels
+        // are the 1px borders of .whimshader-shader-graph-floating-panel.
+        internal void SetCompactSize(Vector2 content)
+        {
+            compact = new Vector2(content.x > 0 ? content.x + 2 : 0, content.y > 0 ? content.y + 2 : 0);
+            EnableInClassList("whimshader-shader-graph-panel--collapsed", compact != Vector2.zero);
+            Place();
+        }
+
         internal void Place()
         {
             Vector2 available = Available;
             if (!ShaderGraphWorkspaceUI.Finite(available.x) || !ShaderGraphWorkspaceUI.Finite(available.y) || available.x <= 0 || available.y <= 0) return;
             Rect previous = Bounds;
-            Bounds = Fit(Placement.bounds, Placement.anchor, available, minimum);
             var anchor = Placement.anchor;
+            var bounds = Placement.bounds;
+            var min = minimum;
+            if (compact.x > 0)
+            {
+                bounds.width = min.x = compact.x;
+                if ((anchor & ShaderGraphPanelAnchor.Left) != 0) anchor &= ~ShaderGraphPanelAnchor.Right;
+            }
+            if (compact.y > 0)
+            {
+                bounds.height = min.y = compact.y;
+                if ((anchor & ShaderGraphPanelAnchor.Top) != 0) anchor &= ~ShaderGraphPanelAnchor.Bottom;
+            }
+            Bounds = Fit(bounds, anchor, available, min);
             EnableInClassList("whimshader-shader-graph-panel--left", (anchor & ShaderGraphPanelAnchor.Left) != 0);
             EnableInClassList("whimshader-shader-graph-panel--right", (anchor & ShaderGraphPanelAnchor.Right) != 0);
             EnableInClassList("whimshader-shader-graph-panel--top", (anchor & ShaderGraphPanelAnchor.Top) != 0);
@@ -138,7 +160,10 @@ namespace DCFApixels.WhimShader
                 if ((edges & 8) != 0 && available.y - next.yMax <= SnapDistance)
                 { next.yMax = available.y; Placement.anchor |= ShaderGraphPanelAnchor.Bottom; }
             }
-            Placement.bounds = next; Place(); Placement.bounds = Bounds;
+            if (compact.x > 0) next.width = Placement.bounds.width;
+            if (compact.y > 0) next.height = Placement.bounds.height;
+            Placement.bounds = next; Place();
+            if (compact == Vector2.zero) Placement.bounds = Bounds;
         }
 
         private static ShaderGraphPanelAnchor SnapAxis(ref float position, float room, ShaderGraphPanelAnchor near, ShaderGraphPanelAnchor far)
@@ -156,6 +181,9 @@ namespace DCFApixels.WhimShader
             private readonly VisualElement ignore;
             private readonly Func<Vector2, ShaderGraphFloatingPanel> detach;
             private readonly Action select;
+            private readonly Action<int> click;
+            private int clickCount;
+            private Rect stored;
             private readonly Func<Vector2, Vector2, bool> tabDrag;
             private readonly Action<Vector2, bool> tabDrop;
             private ShaderGraphFloatingPanel moving;
@@ -170,10 +198,11 @@ namespace DCFApixels.WhimShader
 
             internal PanelGesture(ShaderGraphFloatingPanel owner, int edges, VisualElement ignore,
                 Func<Vector2, ShaderGraphFloatingPanel> detach, Action select,
-                Func<Vector2, Vector2, bool> tabDrag = null, Action<Vector2, bool> tabDrop = null)
+                Func<Vector2, Vector2, bool> tabDrag = null, Action<Vector2, bool> tabDrop = null, Action<int> click = null)
             {
                 this.owner = owner; this.edges = edges; this.ignore = ignore; this.detach = detach;
                 this.select = select; this.tabDrag = tabDrag; this.tabDrop = tabDrop;
+                this.click = click;
             }
             protected override void RegisterCallbacksOnTarget()
                 => target.RegisterCallback<PointerDownEvent>(Down, TrickleDown.TrickleDown);
@@ -188,6 +217,7 @@ namespace DCFApixels.WhimShader
                 if (ignore != null && (element == ignore || ignore.Contains(element))) return;
                 if (edges == 0 && element?.ClassListContains("whimshader-shader-graph-panel-resize") == true) return;
                 gestureOwner = owner; owner.GestureStarted?.Invoke();
+                clickCount = e.clickCount;
                 select?.Invoke();
                 moving = owner; capture = owner.viewport; pointer = e.pointerId; dragging = detached = false;
                 downPosition = e.position; origin = capture.WorldToLocal(e.position);
@@ -216,6 +246,7 @@ namespace DCFApixels.WhimShader
                         detached = true;
                         moving = detach?.Invoke(downPosition) ?? gestureOwner;
                         moving.Place(); start = moving.Bounds; startAnchor = moving.Placement.anchor;
+                        stored = moving.Placement.bounds;
                         moving.BringToFront();
                     }
                     moving.Drag(start, delta, edges);
@@ -243,9 +274,9 @@ namespace DCFApixels.WhimShader
                 if (root.HasPointerCapture(id)) root.ReleasePointer(id);
                 try
                 {
-                    if (!dragging) return;
+                    if (!dragging) { if (!cancelled) click?.Invoke(clickCount); return; }
                     if (!detached && tabDrop != null) { tabDrop(position, cancelled); return; }
-                    if (cancelled) { moving.Placement.bounds = start; moving.Placement.anchor = startAnchor; moving.Place(); }
+                    if (cancelled) { moving.Placement.bounds = stored; moving.Placement.anchor = startAnchor; moving.Place(); }
                     if (edges == 0) moving.DragEnded?.Invoke(moving, position, cancelled);
                     moving.PlacementChanged?.Invoke();
                 }

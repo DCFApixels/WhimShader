@@ -145,7 +145,8 @@ namespace DCFApixels.WhimShader
             int index = 0;
             foreach (var kind in pane.node.tabs)
             {
-                if (position.x < tabsByKind[kind].tabHeader.worldBound.center.x) break;
+                var center = tabsByKind[kind].tabHeader.worldBound.center;
+                if (pane.vertical ? position.y < center.y : position.x < center.x) break;
                 index++;
             }
             return index;

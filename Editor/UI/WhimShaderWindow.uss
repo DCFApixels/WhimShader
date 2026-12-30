@@ -111,6 +111,7 @@
 .whimshader-shader-graph-layer-preview #layer-preview-header { flex-shrink: 0; cursor: move-arrow; }
 .whimshader-shader-graph-layer-preview #layer-preview-header > Label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .whimshader-shader-graph-panel-resize { position: absolute; }
+.whimshader-shader-graph-panel--collapsed > .whimshader-shader-graph-panel-resize { display: none; }
 .whimshader-shader-graph-panel-resize--left { left: 0; top: 8px; bottom: 8px; width: 6px; cursor: resize-horizontal; }
 .whimshader-shader-graph-panel-resize--right { right: 0; top: 8px; bottom: 8px; width: 6px; cursor: resize-horizontal; }
 .whimshader-shader-graph-panel-resize--top { left: 8px; right: 8px; top: 0; height: 4px; cursor: resize-vertical; }

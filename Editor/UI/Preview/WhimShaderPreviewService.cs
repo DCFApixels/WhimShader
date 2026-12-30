@@ -31,6 +31,13 @@ namespace DCFApixels.WhimShader
         readonly GraphEditorView editor;
         readonly WhimShaderNodePresentation presentation;
         readonly WhimShaderFinalPreviewPanel finalPanel;
+        bool panelsHidden;
+        internal void SetPanelsHidden(bool hidden)
+        {
+            panelsHidden = hidden;
+            finalPanel.SetShown(!hidden && editor.viewSettings.isPreviewVisible);
+            NextDelay = 0;
+        }
         bool hasGeometryStage;
         readonly WhimPreviewRenderer renderer = new();
         readonly WhimShaderPreviewProperties properties = new();
@@ -623,7 +630,7 @@ namespace DCFApixels.WhimShader
                 }
                 frameTime = Time.realtimeSinceStartup;
                 timeBound = false;
-                finalPanel.style.display = editor.viewSettings.isPreviewVisible ? DisplayStyle.Flex : DisplayStyle.None;
+                finalPanel.SetShown(!panelsHidden && editor.viewSettings.isPreviewVisible);
                 UpdatePassMarks(structure);
                 if (validationGuard?.SuspendDraws != true) Schedule();
             }
@@ -1052,7 +1059,7 @@ namespace DCFApixels.WhimShader
                 get
                 {
                     if (surface.panel == null || !surface.worldBound.Overlaps(owner.viewport.worldBound) || !surface.visible || surface.contentRect.width <= 0 || surface.contentRect.height <= 0 ||
-                        !(isFinal ? owner.editor.viewSettings.isPreviewVisible : node.owner != null && node.previewExpanded)) return false;
+                        !(isFinal ? owner.finalPanel.CanDraw && owner.editor.viewSettings.isPreviewVisible : node.owner != null && node.previewExpanded)) return false;
                     for (var element = surface; element != null && element != owner.viewport; element = element.parent)
                         if (element.resolvedStyle.display == DisplayStyle.None) return false;
                     return true;

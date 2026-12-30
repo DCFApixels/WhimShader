@@ -20,6 +20,22 @@ namespace DCFApixels.WhimShader
         private bool rebuilding;
         private string beforeDragLayout;
         internal event Action Rebuilt;
+        internal event Action<bool> VisibilityChanged;
+        internal bool TemporarilyHidden { get; private set; }
+        internal bool InGesture => gestures != 0;
+
+        internal void HidePanels(bool hide)
+        {
+            if (TemporarilyHidden == hide) return;
+            TemporarilyHidden = hide;
+            foreach (var pair in panels)
+            {
+                pair.Key.style.display = hide || pair.Value.hidden ? DisplayStyle.None : DisplayStyle.Flex;
+                if (!hide && !pair.Value.hidden) pair.Key.Place();
+            }
+            geometryDirty = true;
+            VisibilityChanged?.Invoke(hide);
+        }
 
         internal void AppendPanelToggles(DropdownMenu menu)
         {
@@ -31,13 +47,14 @@ namespace DCFApixels.WhimShader
                 string title = string.Join(" · ", members.ConvertAll(kind => tabsByKind[kind].label));
                 menu.AppendAction(title, _ =>
                 {
-                    SetHidden(panel, !host.hidden);
-                }, _ => host.hidden ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
+                    SetHidden(panel, !TemporarilyHidden && !host.hidden);
+                }, _ => TemporarilyHidden || host.hidden ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
             }
         }
 
         private void SetHidden(ShaderGraphFloatingPanel panel, bool hidden)
         {
+            if (!hidden) HidePanels(false);
             panels[panel].hidden = hidden;
             panel.style.display = hidden ? DisplayStyle.None : DisplayStyle.Flex;
             if (!hidden) { panel.Place(); panel.BringToFront(); }
@@ -47,6 +64,8 @@ namespace DCFApixels.WhimShader
 
         internal void Reveal(ShaderGraphPanelKind kind)
         {
+            HidePanels(false);
+            SetCollapsed(TabPane(kind), false);
             var panel = PanelFor(kind);
             if (panels[panel].hidden) SetHidden(panel, false);
             else panel.BringToFront();
@@ -71,19 +90,28 @@ namespace DCFApixels.WhimShader
             if (!node.IsSplit) return new Vector2(230, 80);
             return MinimumChildren(node, 0);
         }
-        private Vector2 MinimumChildren(ShaderGraphPanelLayoutNode node, int start)
+        private Vector2 MinimumChildren(ShaderGraphPanelLayoutNode node, int start, bool measured = false)
         {
             var result = Vector2.zero;
             for (int i = start; i < node.children.Count; i++)
             {
-                var child = Minimum(node.children[i]);
+                var child = measured ? views[node.children[i]].minimum : Minimum(node.children[i]);
                 result = node.grouping == ShaderGraphPanelGrouping.SideBySide
                     ? new Vector2(result.x + child.x, Mathf.Max(result.y, child.y)) : new Vector2(Mathf.Max(result.x, child.x), result.y + child.y);
             }
+            if (measured) result[node.grouping == ShaderGraphPanelGrouping.SideBySide ? 0 : 1] += views[node.id].DividerSpace(start);
             return result;
         }
         private void AddMenu(DropdownMenu menu, string id)
         {
+            if (views.TryGetValue(id, out var pane) && !pane.node.IsSplit)
+            {
+                void Toggle(string title, bool collapse) => menu.AppendAction(title, _ => SetCollapsed(pane, collapse),
+                    _ => pane.node.collapsed == collapse ? DropdownMenuAction.Status.Hidden : DropdownMenuAction.Status.Normal);
+                Toggle("Collapse", true);
+                Toggle("Expand", false);
+                menu.AppendSeparator();
+            }
             void Mode(string label, ShaderGraphPanelGrouping grouping) => menu.AppendAction(label, _ => Arrange(id, grouping),
                 _ => layout.Find(id)?.grouping == grouping ? DropdownMenuAction.Status.Checked :
                     layout.Members(id).Count < 2 ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
@@ -124,7 +152,11 @@ namespace DCFApixels.WhimShader
         }
         private Rect RegionBounds(string id)
         {
-            var rect = regions[id].worldBound; rect.position = viewport.WorldToLocal(rect.position); return rect;
+            var rect = regions[id].worldBound;
+            rect.position = viewport.WorldToLocal(rect.position);
+            var pane = views[id];
+            if (pane.folded && pane.expandedSize != Vector2.zero) rect.size = pane.expandedSize;
+            return rect;
         }
         private ShaderGraphFloatingPanel DetachTab(ShaderGraphPanelKind kind)
         {
@@ -172,6 +204,7 @@ namespace DCFApixels.WhimShader
             {
                 var members = layout.Members(source.root);
                 other.node.tabs.InsertRange(tabIndex, members); other.node.selected = members[0];
+                other.node.collapsed = false;
             }
             else
             {
@@ -199,6 +232,6 @@ namespace DCFApixels.WhimShader
             layout.hosts.Remove(source); Rebuild(); RequestSave();
         }
 
-        internal void Reset() { layout.Reset(contents.Keys); Rebuild(); RequestSave(); }
+        internal void Reset() { HidePanels(false); layout.Reset(contents.Keys); Rebuild(); RequestSave(); }
     }
 }

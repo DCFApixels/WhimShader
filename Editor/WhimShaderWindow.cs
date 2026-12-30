@@ -282,6 +282,12 @@ namespace DCFApixels.WhimShader
                     [ShaderGraphPanelKind.ShaderSettings] = settingsPanel,
                     [ShaderGraphPanelKind.NodeSettings] = nodeSettings
                 }, layout, SaveWorkspace);
+                workspace.VisibilityChanged += hide =>
+                {
+                    previewService?.SetPanelsHidden(hide);
+                    nextUpdate = 0;
+                };
+                editor.graphView.RegisterCallback<KeyDownEvent>(PanelShortcut, TrickleDown.TrickleDown);
                 BuildToolbar(toolbar);
                 AddColorMode(toolbar);
                 CreateCodePanel();
@@ -327,20 +333,23 @@ namespace DCFApixels.WhimShader
                 menu.AppendAction("Frame Selection", _ => editor.graphView.FrameSelection(), _ =>
                     editor.graphView.selection.Count > 0 ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 menu.AppendSeparator();
+                menu.AppendAction("Hide Panels (Tab)", _ => TogglePanels(), _ => workspace.TemporarilyHidden ?
+                    DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
                 workspace.AppendPanelToggles(menu);
                 menu.AppendAction(subGraph ? "Sub Graph Preview" : "Shader Preview", _ =>
                 {
-                    layout.hidePreview = !layout.hidePreview;
+                    layout.hidePreview = !workspace.TemporarilyHidden && !layout.hidePreview;
                     editor.viewSettings.isPreviewVisible = !layout.hidePreview;
+                    workspace.HidePanels(false);
                     nextUpdate = 0;
                     SaveWorkspace();
-                }, _ => layout.hidePreview ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
+                }, _ => layout.hidePreview || workspace.TemporarilyHidden ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Checked);
                 menu.AppendSeparator();
                 menu.AppendAction("Reset Layout", _ =>
                 {
                     layout.ResetPreview();
                     editor.viewSettings.isPreviewVisible = true;
-                    rootVisualElement.Q<WhimShaderFinalPreviewPanel>()?.Place();
+                    rootVisualElement.Q<WhimShaderFinalPreviewPanel>()?.ApplyCollapse();
                     workspace.Reset();
                     nextUpdate = 0;
                 });
@@ -391,6 +400,26 @@ namespace DCFApixels.WhimShader
             Select(saved >= 0 ? saved : manager.activeIndex, false);
         }
 
+        void PanelShortcut(KeyDownEvent e)
+        {
+            if (e.keyCode != KeyCode.Tab || e.shiftKey || e.altKey || e.ctrlKey || e.commandKey ||
+                EditorGUIUtility.editingTextField || GUIUtility.hotControl != 0 || workspace.InGesture ||
+                DragAndDrop.GetGenericData(NodePaletteDragKey) is NodePaletteDragData ||
+                rootVisualElement.panel.GetCapturingElement(PointerId.mousePointerId) != null) return;
+            // Let fields and controls in the graph keep their own Tab navigation.
+            for (var item = e.target as VisualElement; item != null && item != editor.graphView; item = item.parent)
+                if (item is TextElement or IMGUIContainer or Button || item.ClassListContains("unity-base-field") ||
+                    item.ClassListContains("unity-base-text-field")) return;
+            e.StopImmediatePropagation();
+            TogglePanels();
+        }
+
+        void TogglePanels()
+        {
+            workspace.HidePanels(!workspace.TemporarilyHidden);
+            editor.graphView.Focus();
+        }
+
         void FrameGraph()
         {
             if (editor == null) return;
@@ -433,10 +462,12 @@ namespace DCFApixels.WhimShader
 
         bool pendingSettings;
 
-        static bool HiddenTab(VisualElement content) =>
-            content?.GetFirstAncestorOfType<Tab>() is Tab tab &&
-            (tab.GetFirstAncestorOfType<TabView>() is TabView parent && parent.activeTab != tab ||
-                tab.GetFirstAncestorOfType<ShaderGraphFloatingPanel>()?.style.display.value == DisplayStyle.None);
+        static bool HiddenPanel(VisualElement content) =>
+            content?.GetFirstAncestorOfType<TabView>()?.userData is ShaderGraphPanelLayoutNode { collapsed: true } ||
+            content?.GetFirstAncestorOfType<ShaderGraphFloatingPanel>()?.style.display.value == DisplayStyle.None;
+
+        static bool HiddenTab(VisualElement content) => HiddenPanel(content) ||
+            content?.GetFirstAncestorOfType<Tab>() is Tab tab && tab.GetFirstAncestorOfType<TabView>()?.activeTab != tab;
 
         void RefreshSettingsPanel(bool deferHidden = false)
         {
@@ -699,7 +730,8 @@ namespace DCFApixels.WhimShader
             if (!HiddenTab(nodePalette)) nodePalette?.RefreshIfNeeded();
             historyTiming?.Panels();
             UpdatePreviews();
-            nodeSettings.Sync(informationChanged);
+            if (HiddenPanel(nodeSettings)) nodeSettings.StagesDirty |= informationChanged;
+            else nodeSettings.Sync(informationChanged);
             historyTiming?.Previews();
             Graph.ClearChanges();
             UpdateCodePanel();

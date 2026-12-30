@@ -14,6 +14,7 @@ namespace DCFApixels.WhimShader
         public ShaderGraphPanelGrouping grouping;
         public List<ShaderGraphPanelKind> tabs = new();
         public ShaderGraphPanelKind selected;
+        public bool collapsed;
         public List<string> children = new();
         public List<float> weights = new();
         internal bool IsSplit => grouping == ShaderGraphPanelGrouping.Sections || grouping == ShaderGraphPanelGrouping.SideBySide;
@@ -38,6 +39,7 @@ namespace DCFApixels.WhimShader
         // An absent field in an existing workspace keeps highlighting enabled.
         public bool hidePassBranches;
         public bool hidePreview;
+        public bool collapsePreview;
         static readonly Rect PreviewBounds = new(0, 0, 256, 276);
         const ShaderGraphPanelAnchor PreviewAnchor = ShaderGraphPanelAnchor.Right | ShaderGraphPanelAnchor.Bottom;
         public ShaderGraphPanelPlacement preview = new(PreviewBounds, PreviewAnchor);
@@ -48,6 +50,7 @@ namespace DCFApixels.WhimShader
             preview.bounds = PreviewBounds;
             preview.anchor = PreviewAnchor;
             hidePreview = false;
+            collapsePreview = false;
         }
 
         internal ShaderGraphPanelLayoutNode Find(string id) => treeNodes.Find(n => n != null && n.id == id);

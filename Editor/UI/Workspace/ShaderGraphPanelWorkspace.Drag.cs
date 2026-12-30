@@ -81,7 +81,7 @@ namespace DCFApixels.WhimShader
             var pane = DropTarget(moving, position, out var grouping, out bool before, out var rect);
             if (pane == null)
             { HideDropHint(); return; }
-            if (grouping == ShaderGraphPanelGrouping.Tabs) ShowTabPreview(pane, position, moving, null);
+            if (grouping == ShaderGraphPanelGrouping.Tabs && !pane.vertical) ShowTabPreview(pane, position, moving, null);
             else { ClearTabPreview(); ShowDropHint(grouping, before, rect); }
         }
         private void ShowDropHint(ShaderGraphPanelGrouping grouping, bool before, Rect rect)
@@ -113,7 +113,7 @@ namespace DCFApixels.WhimShader
                 draggedTabOffset = Mathf.Clamp(start.x - header.xMin, 0, header.width);
             }
             var pane = TabPane(kind);
-            if (pane == null || pane.node.tabs.Count < 2 || !pane.header.worldBound.Contains(position))
+            if (pane == null || pane.vertical || pane.node.tabs.Count < 2 || !pane.header.worldBound.Contains(position))
             { ClearTabPreview(); return false; }
             ShowTabPreview(pane, position, null, kind);
             return true;
